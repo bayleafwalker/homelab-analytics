@@ -7,11 +7,21 @@ import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
 
 const DISMISS_KEY = "onboarding_checklist_dismissed";
 
+/**
+ * The badge shows when the user minimised the checklist or the core sources are
+ * ready, unless the user expanded it since this mount.
+ */
+export function showsCompactBadge({ compact, allCoreActive, expanded }) {
+  return !expanded && (compact || allCoreActive);
+}
+
 /** @param {{ freshDatasets: string[], nextSuggestion: {dataset: string, label: string, uploadPath: string} | null }} props */
 export function OnboardingChecklist({ freshDatasets, nextSuggestion }) {
   const [dismissed, setDismissed] = useState(false);
   const [compact, setCompact] = useState(false);
   const [mounted, setMounted] = useState(false);
+  // In memory only: a remount or reload returns to the automatic collapse.
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -40,6 +50,7 @@ export function OnboardingChecklist({ freshDatasets, nextSuggestion }) {
       // ignore
     }
     setCompact(true);
+    setExpanded(false);
   }
 
   function expand() {
@@ -50,6 +61,7 @@ export function OnboardingChecklist({ freshDatasets, nextSuggestion }) {
     }
     setCompact(false);
     setDismissed(false);
+    setExpanded(true);
   }
 
   // Avoid hydration mismatch by not rendering until mounted
@@ -66,8 +78,7 @@ export function OnboardingChecklist({ freshDatasets, nextSuggestion }) {
   const allCoreActive = requiredDone >= requiredTotal;
   const allActive = activeCount >= steps.length;
 
-  // Compact badge: show when all core sources are active
-  if (compact || allCoreActive) {
+  if (showsCompactBadge({ compact, allCoreActive, expanded })) {
     return (
       <article className="panel section" style={{ padding: "10px 16px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -107,7 +118,7 @@ export function OnboardingChecklist({ freshDatasets, nextSuggestion }) {
 
   return (
     <article className="panel section">
-      <div className="sectionHeader">
+      <div className="sectionHeader" style={{ flexWrap: "wrap" }}>
         <div>
           <div className="eyebrow">Onboarding</div>
           <h2>Get started — connect your data sources</h2>

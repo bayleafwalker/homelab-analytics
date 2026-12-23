@@ -69,7 +69,7 @@ function load(mountedInitial) {
     const html = renderToStaticMarkup(
       React.createElement(OnboardingChecklist, { freshDatasets, nextSuggestion: null }),
     );
-    assert.equal(state.calls, 3, "exactly 3 useState calls per render");
+    assert.equal(state.calls, 4, "exactly 4 useState calls per render");
     return html;
   };
 }
@@ -124,3 +124,142 @@ test("both cores + optional -> compact 3/5", () =>
 test("all five -> compact 5/5", () => compact(SOURCES.map((s) => s.dataset), 5));
 test("duplicate core + unknown -> full 1/5 core 1/2", () =>
   full(["account_transactions", "account_transactions", "unknown"], 1, 1));
+
+// #2904: drive the real component through its own buttons. The hook host keeps
+// state between renders and runs effects once, which is one mount; a new host
+// is a remount or reload. `stored` stands in for localStorage across mounts.
+function mount(freshDatasets, stored = new Map(), { storageFails = false } = {}) {
+  const cells = [];
+  let cursor = 0;
+  let effects = [];
+  let mountedOnce = false;
+  const host = {
+    ...React,
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in cells)) cells[i] = initial;
+      return [cells[i], (next) => { cells[i] = next; }];
+    },
+    useEffect(effect) {
+      if (!mountedOnce) effects.push(effect);
+    },
+  };
+  const { OnboardingChecklist } = compile("components/onboarding-checklist.js", {
+    react: host,
+    "@/lib/onboarding-sources": sources,
+  });
+  const storage = {
+    getItem: (key) => { if (storageFails) throw new Error("denied"); return stored.get(key) ?? null; },
+    setItem: (key, value) => { if (storageFails) throw new Error("denied"); stored.set(key, value); },
+    removeItem: (key) => { if (storageFails) throw new Error("denied"); stored.delete(key); },
+  };
+  let datasets = freshDatasets;
+  function withStorage(fn) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
+    try {
+      return fn();
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+      else delete globalThis.localStorage;
+    }
+  }
+  function tree() {
+    cursor = 0;
+    return OnboardingChecklist({ freshDatasets: datasets, nextSuggestion: null });
+  }
+  tree();
+  withStorage(() => effects.forEach((effect) => effect()));
+  effects = [];
+  mountedOnce = true;
+
+  function buttons(node, found = []) {
+    if (Array.isArray(node)) node.forEach((child) => buttons(child, found));
+    else if (React.isValidElement(node)) {
+      if (node.type === "button") found.push(node);
+      buttons(node.props.children, found);
+    }
+    return found;
+  }
+  return {
+    stored,
+    view() {
+      const element = tree();
+      if (element === null) return "dismissed";
+      const t = text(renderToStaticMarkup(element));
+      return t.includes(HEADING) ? "full" : "badge";
+    },
+    click(label) {
+      const button = buttons(tree()).find(
+        (b) => b.props.children === label || (label === "Dismiss" && b.props["aria-label"]),
+      );
+      assert.ok(button, `no ${label} button`);
+      withStorage(() => button.props.onClick());
+    },
+    setDatasets(next) { datasets = next; },
+  };
+}
+
+const CORE = ["account_transactions", "subscriptions"];
+
+test("Expand reveals the checklist while core sources stay ready", () => {
+  const page = mount(CORE);
+  assert.equal(page.view(), "badge");
+  page.click("Expand");
+  assert.equal(page.view(), "full");
+  page.setDatasets([...CORE, "budgets"]);
+  assert.equal(page.view(), "full");
+});
+
+test("the expansion is not stored: a remount collapses again", () => {
+  const first = mount(CORE);
+  first.click("Expand");
+  assert.equal(first.stored.size, 0);
+  assert.equal(mount(CORE, first.stored).view(), "badge");
+});
+
+test("Minimise after Expand collapses and persists", () => {
+  const page = mount(CORE);
+  page.click("Expand");
+  page.click("Minimise");
+  assert.equal(page.view(), "badge");
+  assert.equal(mount([], page.stored).view(), "badge");
+});
+
+test("Dismiss after Expand persists", () => {
+  const page = mount(CORE);
+  page.click("Expand");
+  page.click("Dismiss");
+  assert.equal(page.view(), "dismissed");
+  assert.equal(mount(CORE, page.stored).view(), "dismissed");
+});
+
+test("automatic collapse still follows the sources without Expand", () => {
+  const page = mount([]);
+  assert.equal(page.view(), "full");
+  page.setDatasets(CORE);
+  assert.equal(page.view(), "badge");
+  page.setDatasets([]);
+  assert.equal(page.view(), "full");
+});
+
+test("Expand works when storage is unavailable", () => {
+  const page = mount(CORE, new Map(), { storageFails: true });
+  page.click("Expand");
+  assert.equal(page.view(), "full");
+});
+
+test("showsCompactBadge: an expansion overrides both collapse reasons", () => {
+  const { showsCompactBadge } = compile("components/onboarding-checklist.js", {
+    "@/lib/onboarding-sources": sources,
+  });
+  for (const compact of [false, true]) {
+    for (const allCoreActive of [false, true]) {
+      assert.equal(
+        showsCompactBadge({ compact, allCoreActive, expanded: false }),
+        compact || allCoreActive,
+      );
+      assert.equal(showsCompactBadge({ compact, allCoreActive, expanded: true }), false);
+    }
+  }
+});
