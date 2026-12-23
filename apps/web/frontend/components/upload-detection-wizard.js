@@ -2,6 +2,9 @@
 
 import React, { useMemo, useRef, useState } from "react";
 
+import { DryRunPreview } from "@/components/dry-run-preview";
+import { requestDryRun } from "@/lib/source-upload";
+
 const MANUAL_TARGETS = [
   { uploadPath: "/upload/account-transactions", label: "Account transactions" },
   { uploadPath: "/upload/ha-states", label: "HA states (JSON)" },
@@ -48,25 +51,6 @@ function mappingStatus(matchedColumns, missingColumns) {
     return "Ready to ingest";
   }
   return `Needs review (${missingColumns.length} missing field${missingColumns.length === 1 ? "" : "s"})`;
-}
-
-function formatIssueLocation(issue) {
-  const parts = [];
-  if (issue?.column) {
-    parts.push(`column ${issue.column}`);
-  }
-  if (issue?.row_number) {
-    parts.push(`row ${issue.row_number}`);
-  }
-  return parts.join(" / ");
-}
-
-function formatDateRangeLabel(dateRange) {
-  if (!dateRange?.start || !dateRange?.end) {
-    return "n/a";
-  }
-  const column = dateRange?.column ? ` (${dateRange.column})` : "";
-  return `${dateRange.start} to ${dateRange.end}${column}`;
 }
 
 export function UploadDetectionWizard({ activeSourceAssets }) {
@@ -159,27 +143,15 @@ export function UploadDetectionWizard({ activeSourceAssets }) {
     setDryRunLoading(true);
     setDryRunAccepted(false);
     try {
-      const formData = new FormData();
-      formData.set("file", file);
-      formData.set("upload_path", resolvedUploadPath);
-      if (requiresSourceAsset) {
-        formData.set("source_asset_id", sourceAssetId);
-      }
-      const response = await fetch("/upload/dry-run", {
-        method: "POST",
-        body: formData
+      const preview = await requestDryRun({
+        file,
+        uploadPath: resolvedUploadPath,
+        sourceAssetId: requiresSourceAsset ? sourceAssetId : ""
       });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload?.error || "Dry-run preview failed.");
-      }
       if (requestId !== dryRunRequestIdRef.current) {
         return;
       }
-      setDryRunPreview(payload?.preview || null);
-      if (!payload?.preview) {
-        setDryRunError("Dry-run preview did not return any data.");
-      }
+      setDryRunPreview(preview);
     } catch (error) {
       if (requestId !== dryRunRequestIdRef.current) {
         return;
@@ -270,9 +242,6 @@ export function UploadDetectionWizard({ activeSourceAssets }) {
     selectedFileName &&
     (!needsSourceAsset || Boolean(sourceAssetId));
   const canSubmit = canRunDryRun && Boolean(dryRunPreview) && dryRunAccepted;
-  const dryRunIssues = Array.isArray(dryRunPreview?.issues)
-    ? dryRunPreview.issues
-    : [];
 
   return (
     <article className="panel section">
@@ -429,50 +398,7 @@ export function UploadDetectionWizard({ activeSourceAssets }) {
       {dryRunError ? <div className="errorBanner">{dryRunError}</div> : null}
 
       {dryRunPreview ? (
-        <div className="stack compactStack uploadWizardPreview">
-          <div className="metricLabel">Dry-run preview</div>
-          <div className="metaGrid uploadWizardMeta">
-            <div className="metaItem">
-              <div className="metricLabel">Target</div>
-              <div>{dryRunPreview?.target?.title || "n/a"}</div>
-            </div>
-            <div className="metaItem">
-              <div className="metricLabel">Row count</div>
-              <div>{Number(dryRunPreview?.row_count || 0)}</div>
-            </div>
-            <div className="metaItem">
-              <div className="metricLabel">Date range</div>
-              <div>{formatDateRangeLabel(dryRunPreview?.date_range)}</div>
-            </div>
-            <div className="metaItem">
-              <div className="metricLabel">Detected issues</div>
-              <div className={dryRunIssues.length > 0 ? "warnText" : "muted"}>
-                {dryRunIssues.length}
-              </div>
-            </div>
-          </div>
-          {dryRunIssues.length > 0 ? (
-            <div className="stack compactStack uploadWizardIssueList">
-              <div className="metricLabel">Dry-run issues</div>
-              <div className="entityList">
-                {dryRunIssues.map((issue, index) => (
-                  <article className="entityCard" key={`${issue.code || "issue"}-${index}`}>
-                    <div className="entityHeader">
-                      <div>
-                        <div className="metricLabel">{issue.code || "validation_issue"}</div>
-                        <h3>{issue.message || "Validation issue detected."}</h3>
-                      </div>
-                      {formatIssueLocation(issue) ? (
-                        <span className="statusPill status-rejected">
-                          {formatIssueLocation(issue)}
-                        </span>
-                      ) : null}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </div>
-          ) : null}
+        <DryRunPreview preview={dryRunPreview}>
           {dryRunAccepted ? (
             <div className="successBanner uploadWizardDecision">
               Dry-run accepted. Upload is now enabled.
@@ -482,7 +408,7 @@ export function UploadDetectionWizard({ activeSourceAssets }) {
               Decision point: accept the preview to continue or retry dry-run after fixing inputs.
             </div>
           )}
-        </div>
+        </DryRunPreview>
       ) : null}
 
       {candidate ? (

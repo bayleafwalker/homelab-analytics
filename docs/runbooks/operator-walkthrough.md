@@ -82,7 +82,7 @@ If the run did not land, the primary action becomes **Inspect run and remediate*
 
 **Sources** (`/sources`, operator or admin) lists every registered source asset. Each row shows:
 
-- an age-based status (`Fresh`, `Nd ago`, `Nd ago — stale`, `Never loaded`)
+- an age-based status (`Fresh`, `Nd ago`, `Nd ago — stale`, `Never loaded`), or `Latest run rejected` / `Latest run failed`
 - the latest run status
 - the source name the run arrived under
 - row actions
@@ -95,7 +95,7 @@ To see the degraded branch, upload a file that misses required columns to the sa
 
 - `/upload` shows the validation issues and **Run recorded: `<run_id>`**.
 - **Run detail** (`/runs/<run_id>`) shows the rejected run with **Retry run**, **Upload corrected file** and **Source remediation** → `/sources`.
-- **Sources** marks that asset's run `rejected` and offers **Inspect run** and **Upload corrected file**. The upload link lands on the matching card on `/upload`.
+- **Sources** marks that asset's run `rejected` and offers **Inspect run** and **Upload file**. The upload opens over the page: choose the file, **Preview file**, then **Confirm upload**. The row refreshes in place and links the new run. The file is read with that source's own column mapping; for other formats use `/upload`.
 - The monthly finance read keeps serving the last good publication. A rejected file never reaches promotion.
 
 ![Rejected run detail](../product/screenshots/finance-loop/07-rejected-run.png)
