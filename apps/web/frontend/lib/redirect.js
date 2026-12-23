@@ -16,6 +16,7 @@ import { NextResponse } from "next/server";
 export function redirectTo(location, init = {}) {
   return new NextResponse(null, {
     status: init.status ?? 307,
-    headers: { location: String(location) }
+    // Headers only carry visible ASCII. Encode the rest; existing %xx stays.
+    headers: { location: String(location).replace(/[^\x21-\x7e]+/g, encodeURIComponent) }
   });
 }

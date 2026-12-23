@@ -86,3 +86,8 @@ test("no route handler or helper builds a redirect from the request URL", () => 
   }
   assert.deepEqual(offenders, []);
 });
+
+test("characters a header cannot carry are encoded, existing escapes are kept", () => {
+  const location = redirect.redirectTo("/runs/\u20ac x?a=%2F\nb").headers.get("location");
+  assert.equal(location, "/runs/%E2%82%AC%20x?a=%2F%0Ab");
+});
