@@ -1,9 +1,9 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
 import { resolutionRedirect, resolutionReason } from "@/lib/agent-proposal-resolution";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * Approve one proposal from the agent inbox, recording the operator's reason.
@@ -25,7 +25,7 @@ export async function POST(request, { params }) {
       body: { reason }
     }
   );
-  return NextResponse.redirect(
+  return redirectTo(
     resolutionRedirect(request, "approved", response.status, params.actionId),
     { status: 303 }
   );

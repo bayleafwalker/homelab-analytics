@@ -1,9 +1,9 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
 import { resolutionRedirect, resolutionReason } from "@/lib/agent-proposal-resolution";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * Reject (dismiss) one proposal from the agent inbox with the operator's
@@ -23,7 +23,7 @@ export async function POST(request, { params }) {
       body: { reason }
     }
   );
-  return NextResponse.redirect(
+  return redirectTo(
     resolutionRedirect(request, "dismissed", response.status, params.actionId),
     { status: 303 }
   );

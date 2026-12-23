@@ -1,8 +1,7 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
-
 import { backendJsonRequest, backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * Shared POST handlers for schedule-dispatch control actions.
@@ -21,12 +20,9 @@ function parseOptionalInteger(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-/**
- * @param {Request} request
- * @param {string} location
- */
-function redirectTo(request, location) {
-  return NextResponse.redirect(new URL(location, request.url), { status: 303 });
+/** @param {string} location */
+function seeOther(location) {
+  return redirectTo(location, { status: 303 });
 }
 
 /**
@@ -48,11 +44,11 @@ export function createScheduleDispatchHandler({ basePath }) {
     });
 
     if (!response.ok) {
-      return redirectTo(request, `${basePath}?error=schedule-dispatch-failed`);
+      return seeOther(`${basePath}?error=schedule-dispatch-failed`);
     }
 
     const notice = scheduleId ? "schedule-dispatch-created" : "due-dispatches-enqueued";
-    return redirectTo(request, `${basePath}?notice=${notice}`);
+    return seeOther(`${basePath}?notice=${notice}`);
   };
 }
 
@@ -80,10 +76,10 @@ export function createScheduleDispatchRetryHandler({ failureLocation, successLoc
     );
 
     if (!response.ok) {
-      return redirectTo(request, failureLocation(params.dispatchId));
+      return seeOther(failureLocation(params.dispatchId));
     }
 
     const retriedDispatchId = data?.dispatch?.dispatch_id || null;
-    return redirectTo(request, successLocation(params.dispatchId, retriedDispatchId));
+    return seeOther(successLocation(params.dispatchId, retriedDispatchId));
   };
 }

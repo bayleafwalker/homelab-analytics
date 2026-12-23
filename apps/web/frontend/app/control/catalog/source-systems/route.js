@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /** @param {Request} request */
 export async function POST(request) {
@@ -21,13 +21,13 @@ export async function POST(request) {
   });
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/catalog?error=source-system-failed", request.url),
+    return redirectTo(
+      "/control/catalog?error=source-system-failed",
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL("/control/catalog?notice=source-system-created", request.url),
+  return redirectTo(
+    "/control/catalog?notice=source-system-created",
     { status: 303 }
   );
 }

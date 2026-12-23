@@ -54,8 +54,6 @@ export function resolutionNotice(resolution, status) {
  */
 export function resolutionRedirect(request, resolution, status, actionId) {
   const { kind, key } = resolutionNotice(resolution, status);
-  const target = new URL("/control/agents", request.url);
-  target.searchParams.set(kind, key);
-  target.searchParams.set("action_id", actionId);
-  return target;
+  const query = new URLSearchParams({ [kind]: key, action_id: actionId });
+  return `/control/agents?${query}`;
 }

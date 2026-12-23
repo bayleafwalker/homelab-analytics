@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /** @param {FormDataEntryValue | null} value */
 function parseOptionalInteger(value) {
@@ -52,13 +52,13 @@ export async function POST(request, { params }) {
   );
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/execution?error=ingestion-definition-update-failed", request.url),
+    return redirectTo(
+      "/control/execution?error=ingestion-definition-update-failed",
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL("/control/execution?notice=ingestion-definition-updated", request.url),
+  return redirectTo(
+    "/control/execution?notice=ingestion-definition-updated",
     { status: 303 }
   );
 }

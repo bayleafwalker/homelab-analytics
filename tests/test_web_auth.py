@@ -365,7 +365,7 @@ def test_nextjs_frontend_exposes_login_and_logout_routes() -> None:
     # on the redirect either way.
     assert "end_session_url" in logout_route
     assert 'url.protocol === "https:" || url.protocol === "http:"' in logout_route
-    assert 'new URL("/login", request.url)' in logout_route
+    assert '|| "/login"' in logout_route
     assert "copyBackendSetCookies(response, redirectResponse.headers)" in logout_route
     assert 'status: "ready"' in ready_route
     assert "auth_mode" not in ready_route

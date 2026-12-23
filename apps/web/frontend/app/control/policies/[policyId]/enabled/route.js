@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * Enable or disable one policy.
@@ -25,19 +25,13 @@ export async function POST(request, { params }) {
   });
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL(
-        `/control/policies?error=${enabled ? "enable-failed" : "disable-failed"}`,
-        request.url
-      ),
+    return redirectTo(
+      `/control/policies?error=${enabled ? "enable-failed" : "disable-failed"}`,
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL(
-      `/control/policies?notice=${enabled ? "policy-enabled" : "policy-disabled"}`,
-      request.url
-    ),
+  return redirectTo(
+    `/control/policies?notice=${enabled ? "policy-enabled" : "policy-disabled"}`,
     { status: 303 }
   );
 }

@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest, copyBackendSetCookies } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * The IdP end-session URL from the backend logout payload, if any.
@@ -36,8 +36,8 @@ export async function POST(request) {
   const response = await backendRequest("post", "/auth/logout", {
     cookieHeader: request.headers.get("cookie") || ""
   });
-  const target = (await endSessionUrl(response)) || new URL("/login", request.url);
-  const redirectResponse = NextResponse.redirect(target, {
+  const target = (await endSessionUrl(response)) || "/login";
+  const redirectResponse = redirectTo(target, {
     status: 303
   });
   // The app session cookies are cleared before leaving for the IdP.

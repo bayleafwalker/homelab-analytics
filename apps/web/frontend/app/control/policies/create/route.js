@@ -1,9 +1,9 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
 import { ruleDocumentFromForm } from "@/lib/policy-rule-form";
+import { redirectTo } from "@/lib/redirect";
 
 /** @param {Request} request */
 export async function POST(request) {
@@ -20,13 +20,13 @@ export async function POST(request) {
   });
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/policies?error=create-failed", request.url),
+    return redirectTo(
+      "/control/policies?error=create-failed",
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL("/control/policies?notice=policy-created", request.url),
+  return redirectTo(
+    "/control/policies?notice=policy-created",
     { status: 303 }
   );
 }

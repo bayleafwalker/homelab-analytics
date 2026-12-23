@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
@@ -25,11 +25,11 @@ export async function POST(request, { params }) {
   });
 
   if (!response.ok) {
-    return NextResponse.redirect(new URL("/control?error=update-failed", request.url), {
+    return redirectTo("/control?error=update-failed", {
       status: 303
     });
   }
-  return NextResponse.redirect(new URL("/control?notice=user-updated", request.url), {
+  return redirectTo("/control?notice=user-updated", {
     status: 303
   });
 }

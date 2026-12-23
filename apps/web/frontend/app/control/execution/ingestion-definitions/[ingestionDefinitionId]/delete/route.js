@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
@@ -20,13 +20,13 @@ export async function POST(request, { params }) {
     }
   );
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/execution?error=ingestion-definition-delete-failed", request.url),
+    return redirectTo(
+      "/control/execution?error=ingestion-definition-delete-failed",
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL("/control/execution?notice=ingestion-definition-deleted", request.url),
+  return redirectTo(
+    "/control/execution?notice=ingestion-definition-deleted",
     { status: 303 }
   );
 }

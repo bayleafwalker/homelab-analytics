@@ -1,9 +1,9 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
 import { ruleDocumentFromForm } from "@/lib/policy-rule-form";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
@@ -22,13 +22,13 @@ export async function POST(request, { params }) {
   });
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/policies?error=update-failed", request.url),
+    return redirectTo(
+      "/control/policies?error=update-failed",
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL("/control/policies?notice=policy-updated", request.url),
+  return redirectTo(
+    "/control/policies?notice=policy-updated",
     { status: 303 }
   );
 }
