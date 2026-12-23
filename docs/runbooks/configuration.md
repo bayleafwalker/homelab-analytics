@@ -142,7 +142,44 @@ Deprecation rollout:
 | `HOMELAB_ANALYTICS_HA_URL` | unset | Home Assistant base URL. With a token, starts the live state bridge and lets `backfill-ha-history` read recorder history |
 | `HOMELAB_ANALYTICS_HA_TOKEN` | unset | HA long-lived access token for the bridge, history backfill and (if enabled) actions |
 | `HOMELAB_ANALYTICS_HA_ACTIONS_ENABLED` | `true` | `false` keeps HA read-only: no persistent notifications and no operator-approved service calls, while the bridge and history reads still run |
-| `HOMELAB_ANALYTICS_BATTERY_PLAN_PROFILE` | unset | Path to a JSON profile (`entity_map`, `household_timezone`, optional `decision_months`, `freshness_limit_minutes`, `max_skipped_window_ratio`) for the read-only Kotiakku battery-plan outcome. `entity_map` needs only `battery_savings`: month coverage is attested by the integration's monthly window counters, and mapped HA measurement entities (`grid_power_kw`, flows, `spot_price_cents_per_kwh`) are optional corroboration that never gates a month. `max_skipped_window_ratio` (default `0`, at most `0.01`) is the declared share of a month's windows the source may have skipped; the verdict discloses the skipped count; unset publishes an `insufficient_evidence` row with remediation. Used by `refresh-battery-plan-outcome` |
+| `HOMELAB_ANALYTICS_BATTERY_PLAN_PROFILE` | unset | Path to a JSON profile (`entity_map`, `household_timezone`, optional `decision_months` or `first_decision_month`, `freshness_limit_minutes`, `max_skipped_window_ratio`) for the read-only Kotiakku battery-plan outcome. `entity_map` needs only `battery_savings`: month coverage is attested by the integration's monthly window counters, and mapped HA measurement entities (`grid_power_kw`, flows, `spot_price_cents_per_kwh`) are optional corroboration that never gates a month. `max_skipped_window_ratio` (default `0`, at most `0.01`) is the declared share of a month's windows the source may have skipped; the verdict discloses the skipped count; unset publishes an `insufficient_evidence` row with remediation. Used by `refresh-battery-plan-outcome` and the unattended assessment below. See [battery-plan assessment months](#battery-plan-assessment-months) |
+| `HOMELAB_ANALYTICS_ASSESSMENT_INTERVAL_SECONDS` | `21600` | How often the worker loop (`watch-schedule-dispatches`) checks whether a closed month's battery-plan assessment is new or changed. Does nothing without a profile; `0` turns it off |
+
+### Battery-plan assessment months
+
+The profile decides which closed months are assessed, in the household timezone:
+
+| Profile | Months |
+|---|---|
+| `"decision_months": ["2026-07", "2026-08"]` | Exactly these. The list has to be extended by hand |
+| `"first_decision_month": "2026-07"` | Every closed month from July 2026 on. A month without evidence is published as `insufficient_evidence` |
+| neither | The closed months of the last 12 that the source has evidence for or that are already published, and always the latest closed month |
+
+`decision_months` wins when both are set. A malformed `first_decision_month`
+makes the whole profile invalid.
+
+The worker loop runs the assessment when no dispatch is in flight, at start and
+then every `HOMELAB_ANALYTICS_ASSESSMENT_INTERVAL_SECONDS`:
+
+- It writes only when a month is new, changed or no longer selected. Unchanged
+  months keep their rows and `assessment_id`.
+- If the source is stale, unavailable or no longer holds a month, the published
+  result stays. A month that is not published yet waits for up to 24 hours and
+  is then published as `insufficient_evidence`. While waiting, or after a
+  failure, it looks again after 15 minutes.
+- An insufficient first result is held back for the first 24 hours after a month
+  closes, because the source may still be processing its last windows.
+- A failure, for example when another process holds the warehouse lock, is logged
+  and never stops the loop. `homelab_analytics_worker_assessments_total` counts
+  runs by outcome.
+
+`refresh-battery-plan-outcome` still publishes whatever it finds at once,
+including a stale result. Run it with the worker stopped or accept that it may
+fail with a warehouse lock error: DuckDB admits one writing process at a time.
+
+Each changed result is also added to the outcome-reference feed
+(`export-outcome-references`, `GET /control/decisions/outcome-references`) as an
+`hla-assessment-reference/v1` event. It is not a decision.
 
 ## Supported defaults: authentication
 

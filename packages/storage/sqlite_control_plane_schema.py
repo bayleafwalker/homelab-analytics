@@ -369,6 +369,18 @@ def initialize_sqlite_control_plane_schema(connection: sqlite3.Connection) -> No
         CREATE INDEX IF NOT EXISTS idx_decision_lifecycle_events_decision
             ON decision_lifecycle_events (decision_id, occurred_at);
 
+        CREATE TABLE IF NOT EXISTS assessment_outcome_revisions (
+            event_id TEXT PRIMARY KEY,
+            assessment_key TEXT NOT NULL,
+            period TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            supersedes TEXT,
+            content_fingerprint TEXT NOT NULL,
+            envelope TEXT NOT NULL,
+            recorded_at TEXT NOT NULL,
+            UNIQUE (assessment_key, period, revision)
+        );
+
         CREATE TABLE IF NOT EXISTS pack_installations (
             pack_key TEXT PRIMARY KEY,
             display_name TEXT NOT NULL,

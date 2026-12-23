@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 from typing import Any
@@ -293,6 +294,93 @@ def assess_kotiakku_battery_plan_evidence(
     }
 
 
+def load_kotiakku_history(
+    store: DuckDBStore, *, entity_map: Mapping[str, str], assessed_at: datetime
+) -> list[dict[str, Any]] | None:
+    """Read the mapped HA history once for any number of months (read-only).
+
+    ``None`` means the history table does not exist. The savings entity's
+    attributes carry every month's evidence, so they are loaded only for the
+    snapshot an assessment uses; earlier rows keep their timestamps alone.
+    """
+    if not store.fetchall(
+        "SELECT 1 FROM information_schema.tables WHERE table_name = ?",
+        [FACT_HA_STATE_CHANGE_TABLE],
+    ):
+        return None
+    source_entity_id = entity_map.get("battery_savings")
+    mapped_ids = sorted(set(entity_map.values()))
+    if source_entity_id is None:
+        return []
+    placeholders = ", ".join("?" for _ in mapped_ids)
+    rows = store.fetchall_dicts(
+        f"""
+        SELECT entity_id, state,
+               CASE WHEN entity_id = ? THEN NULL ELSE attributes END AS attributes,
+               changed_at, ingested_at, run_id, rowid AS history_rowid
+        FROM {FACT_HA_STATE_CHANGE_TABLE}
+        WHERE entity_id IN ({placeholders})
+        ORDER BY ingested_at, changed_at
+        """,
+        [source_entity_id, *mapped_ids],
+    )
+    latest = _latest_source_snapshot(
+        [row for row in rows if row["entity_id"] == source_entity_id],
+        assessed_at=assessed_at,
+    )
+    if latest is not None:
+        latest["attributes"] = store.fetchall(
+            f"SELECT attributes FROM {FACT_HA_STATE_CHANGE_TABLE} WHERE rowid = ?",
+            [latest["history_rowid"]],
+        )[0][0]
+    return rows
+
+
+def kotiakku_evidence_months(
+    history: list[dict[str, Any]] | None,
+    *,
+    entity_map: Mapping[str, str],
+    assessed_at: datetime,
+) -> frozenset[str]:
+    """Months the source's latest snapshot carries window evidence for."""
+    source_entity_id = entity_map.get("battery_savings")
+    latest = _latest_source_snapshot(
+        [row for row in history or [] if row.get("entity_id") == source_entity_id],
+        assessed_at=assessed_at,
+    )
+    evidence = _attributes(latest).get("monthly_battery_evidence") if latest else None
+    if not isinstance(evidence, dict):
+        return frozenset()
+    return frozenset(str(month) for month, item in evidence.items() if isinstance(item, dict))
+
+
+def assess_kotiakku_battery_plan_from_history(
+    history: list[dict[str, Any]] | None,
+    *,
+    entity_map: dict[str, str],
+    decision_month: str,
+    household_timezone: str,
+    assessed_at: datetime,
+    freshness_limit: timedelta = timedelta(minutes=15),
+    max_skipped_window_ratio: Decimal = Decimal(0),
+) -> dict[str, Any]:
+    """Assess one month from history read by :func:`load_kotiakku_history`."""
+    if history is None and not _validate_profile(entity_map, decision_month, assessed_at):
+        return _empty_assessment(
+            decision_month, entity_map, "source_history_table_missing"
+        )
+    return assess_kotiakku_battery_plan_evidence(
+        source_rows=history or [],
+        measurement_rows=history or [],
+        entity_map=entity_map,
+        decision_month=decision_month,
+        household_timezone=household_timezone,
+        assessed_at=assessed_at,
+        freshness_limit=freshness_limit,
+        max_skipped_window_ratio=max_skipped_window_ratio,
+    )
+
+
 def assess_kotiakku_battery_plan_from_store(
     store: DuckDBStore,
     *,
@@ -304,41 +392,11 @@ def assess_kotiakku_battery_plan_from_store(
     max_skipped_window_ratio: Decimal = Decimal(0),
 ) -> dict[str, Any]:
     """Read the configured HA histories and assess one closed month."""
-    if _validate_profile(entity_map, decision_month, assessed_at):
-        return assess_kotiakku_battery_plan_evidence(
-            source_rows=[],
-            measurement_rows=[],
-            entity_map=entity_map,
-            decision_month=decision_month,
-            household_timezone=household_timezone,
-            assessed_at=assessed_at,
-            freshness_limit=freshness_limit,
-            max_skipped_window_ratio=max_skipped_window_ratio,
-        )
-
-    table_exists = store.fetchall(
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?",
-        [FACT_HA_STATE_CHANGE_TABLE],
-    )[0][0]
-    if not table_exists:
-        return _empty_assessment(
-            decision_month, entity_map, "source_history_table_missing"
-        )
-
-    mapped_ids = sorted(set(entity_map.values()))
-    placeholders = ", ".join("?" for _ in mapped_ids)
-    rows = store.fetchall_dicts(
-        f"""
-        SELECT entity_id, state, attributes, changed_at, ingested_at, run_id
-        FROM {FACT_HA_STATE_CHANGE_TABLE}
-        WHERE entity_id IN ({placeholders})
-        ORDER BY ingested_at, changed_at
-        """,
-        mapped_ids,
-    )
-    return assess_kotiakku_battery_plan_evidence(
-        source_rows=rows,
-        measurement_rows=rows,
+    profile_error = _validate_profile(entity_map, decision_month, assessed_at)
+    return assess_kotiakku_battery_plan_from_history(
+        None
+        if profile_error
+        else load_kotiakku_history(store, entity_map=entity_map, assessed_at=assessed_at),
         entity_map=entity_map,
         decision_month=decision_month,
         household_timezone=household_timezone,

@@ -148,6 +148,9 @@ class AppSettings:
     metrics_token: str | None = None
     worker_metrics_host: str = "0.0.0.0"
     worker_metrics_port: int = 0
+    # Unattended battery-plan assessment in the worker loop; 0 turns it off.
+    # Without a battery-plan profile it does nothing.
+    assessment_interval_seconds: int = 21600
     backup_interval_seconds: int = 0
     backup_retention_count: int = 7
     # As-of history: reference months of snapshots kept per publication.
@@ -539,6 +542,9 @@ class AppSettings:
         metrics_token = env.get("HOMELAB_ANALYTICS_METRICS_TOKEN") or None
         worker_metrics_host = env.get("HOMELAB_ANALYTICS_WORKER_METRICS_HOST", "0.0.0.0")
         worker_metrics_port = int(env.get("HOMELAB_ANALYTICS_WORKER_METRICS_PORT", "0"))
+        assessment_interval_seconds = int(
+            env.get("HOMELAB_ANALYTICS_ASSESSMENT_INTERVAL_SECONDS", "21600")
+        )
         backup_interval_seconds = int(
             env.get("HOMELAB_ANALYTICS_BACKUP_INTERVAL_SECONDS", "0")
         )
@@ -667,6 +673,7 @@ class AppSettings:
             metrics_token=metrics_token,
             worker_metrics_host=worker_metrics_host,
             worker_metrics_port=worker_metrics_port,
+            assessment_interval_seconds=assessment_interval_seconds,
             backup_interval_seconds=backup_interval_seconds,
             backup_retention_count=backup_retention_count,
             reporting_snapshot_retention_months=reporting_snapshot_retention_months,

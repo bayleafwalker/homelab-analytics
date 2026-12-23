@@ -12,6 +12,7 @@ from tests.control_plane_test_support import (
     assert_action_proposal_changes_feed,
     assert_action_proposal_resolution_is_exclusive,
     assert_action_proposal_store_behaviour,
+    assert_assessment_outcome_log_behaviour,
     assert_auth_audit_behaviour,
     assert_control_plane_protocol_conformance,
     assert_control_plane_store_round_trip,
@@ -93,6 +94,7 @@ def test_control_plane_store_manages_decision_ledger(
     control_plane_store: ControlPlaneStore,
 ) -> None:
     assert_decision_ledger_behaviour(control_plane_store)
+    assert_assessment_outcome_log_behaviour(control_plane_store)
 
 
 def test_control_plane_store_persists_action_proposal_queue(

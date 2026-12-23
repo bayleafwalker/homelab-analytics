@@ -55,6 +55,7 @@ from packages.storage.ingestion_catalog import (
     validate_transformation_handler_key,
 )
 from packages.storage.sqlite_action_proposal_store import SQLiteActionProposalStoreMixin
+from packages.storage.sqlite_assessment_outcomes import SQLiteAssessmentOutcomeMixin
 from packages.storage.sqlite_asset_definition_catalog import (
     SQLiteAssetDefinitionCatalogMixin,
 )
@@ -137,6 +138,7 @@ class IngestionConfigRepository(
     SQLiteAuthControlPlaneMixin,
     SQLitePolicyRegistryMixin,
     SQLiteDecisionLedgerMixin,
+    SQLiteAssessmentOutcomeMixin,
     SQLitePackLifecycleMixin,
     SQLiteActionProposalStoreMixin,
 ):

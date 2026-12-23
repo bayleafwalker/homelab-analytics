@@ -1874,3 +1874,40 @@ def assert_action_proposal_changes_feed(store: Any) -> None:
         narrowed = registry.list_changes(after_position=start, limit=50, action_id=action_id)
         assert [item.event_id for item in narrowed] == [item.event_id for item in mine]
     assert registry.list_changes(after_position=position, limit=10) == []
+
+
+def assert_assessment_outcome_log_behaviour(store: Any) -> None:
+    """Append-only assessment revision log: order, conflicts and filtering."""
+    from packages.storage.assessment_outcomes import (
+        AssessmentOutcomeRevision,
+        AssessmentOutcomeStore,
+    )
+
+    assert isinstance(store, AssessmentOutcomeStore)
+
+    def revision(event_id: str, key: str, period: str, number: int) -> AssessmentOutcomeRevision:
+        return AssessmentOutcomeRevision(
+            event_id=event_id,
+            assessment_key=key,
+            period=period,
+            revision=number,
+            supersedes=None if number == 1 else "ase-1",
+            content_fingerprint=f"fp-{event_id}",
+            envelope='{"a":1}',
+            recorded_at=datetime(2026, 2, 3, 9, 30, tzinfo=UTC),
+        )
+
+    first = revision("ase-1", "review", "2026-01", 1)
+    second = revision("ase-2", "review", "2026-01", 2)
+    other = revision("ase-3", "another", "2026-01", 1)
+    assert store.append_assessment_outcome_revision(first) is True
+    assert store.append_assessment_outcome_revision(second) is True
+    assert store.append_assessment_outcome_revision(other) is True
+    # The same event, or another event claiming a taken revision, is refused.
+    assert store.append_assessment_outcome_revision(first) is False
+    assert (
+        store.append_assessment_outcome_revision(revision("ase-4", "review", "2026-01", 2))
+        is False
+    )
+    assert store.list_assessment_outcome_revisions(assessment_key="review") == [first, second]
+    assert store.list_assessment_outcome_revisions() == [other, first, second]

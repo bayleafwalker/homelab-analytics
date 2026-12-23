@@ -19,6 +19,10 @@ from packages.domains.utilities.pipelines.battery_plan_models import (
     MART_BATTERY_PLAN_OUTCOME_TABLE,
     MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE,
 )
+from packages.domains.utilities.pipelines.battery_plan_outcome import (
+    BatteryPlanOutcomeRows,
+    write_battery_plan_outcome,
+)
 from packages.pipelines.mart_read_registry import read_warehouse_mart
 from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.transformation_service import TransformationService
@@ -45,12 +49,20 @@ def publish_battery_plan_outcome(
     reporting_service: ReportingService | None,
     *,
     control_plane: SourceLineageStore | None = None,
+    assessed: BatteryPlanOutcomeRows | None = None,
 ) -> BatteryPlanPublicationResult:
-    # The refresh handler rebuilds both marts together, so one refresh key
-    # keeps a summary row and its value rows from the same assessment.
-    refreshed = transformation_service.refresh_publications(
-        [MART_BATTERY_PLAN_OUTCOME_TABLE]
-    )
+    """Assess and publish; ``assessed`` publishes rows already decided on instead."""
+    if assessed is not None:
+        with transformation_service.store.atomic() as store:
+            write_battery_plan_outcome(store, assessed)
+        refreshed = [MART_BATTERY_PLAN_OUTCOME_TABLE]
+        transformation_service.record_publication_confidence(refreshed)
+    else:
+        # The refresh handler rebuilds both marts together, so one refresh key
+        # keeps a summary row and its value rows from the same assessment.
+        refreshed = transformation_service.refresh_publications(
+            [MART_BATTERY_PLAN_OUTCOME_TABLE]
+        )
     rows = read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_TABLE)
     run_ids = sorted(
         {
