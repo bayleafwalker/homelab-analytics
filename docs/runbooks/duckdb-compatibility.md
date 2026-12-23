@@ -4,11 +4,17 @@
 
 ## Current source baseline
 
-`pyproject.toml` pins DuckDB to **1.5.1**, matching the existing `uv.lock`
+`pyproject.toml` pins DuckDB to **2.0.0**, matching the `uv.lock`
 resolution. The shared Python image used by the API and worker installs with
 `pip install .`; it does not consume `uv.lock`. CI also installs the project
 through pip. An exact project dependency keeps those installations on the same
 engine as locked development. The web image is a separate Node/Next.js image.
+
+**Why 2.0.0 (checked 23 December 2026):** the deployed v0.1.9 image was built
+before the pin existed and resolved DuckDB 2.0.0. The live warehouse file header
+reads `v2.0.0`, storage version 999, and so do the three retained backups. Main
+pinned 1.5.1 at the time; deploying that build would have paired a 1.x engine
+with a 2.0-format file. Keep the pin at 2.0.0 or later while that file is in use.
 
 This is a reproducibility baseline, not an assertion about the running image or
 the version that created an existing warehouse. Merging the pin does not change
@@ -47,7 +53,7 @@ docker run --rm --network none --entrypoint python "$ANALYTICS_IMAGE" \
 ```
 
 If the running engine is newer than this source baseline, do not deploy the
-1.5.1 build until compatibility with a retained copy is established. If a
+older build until compatibility with a retained copy is established. If a
 warehouse was created by 2.0, or creation history is unknown, stop any proposed
 downgrade. Preserve the existing compatible image and data. Plan either a
 verified rebuild from retained inputs or a separately checked logical migration;
