@@ -97,6 +97,7 @@ class DecisionLifecycleEvent:
     actor: DecisionActor
     occurred_at: datetime
     created_at: datetime
+    recorded_seq: int | None = None  # see DecisionFollowUpRecord
 
 
 @dataclass(frozen=True)
@@ -208,6 +209,9 @@ class DecisionFollowUpRecord:
     attribution_uncertainty: str | None = None
     missing_evidence: str = "[]"  # JSON list
     attention_minutes: int | None = None
+    # Position in the decision's recording order, counted together with its
+    # lifecycle events. ``None`` for rows written before it was stored.
+    recorded_seq: int | None = None
 
 
 @runtime_checkable
@@ -227,7 +231,9 @@ class DecisionLedgerStore(Protocol):
         self, follow_up: DecisionFollowUpCreate
     ) -> DecisionFollowUpRecord: ...
 
-    def list_decision_follow_ups(self, decision_id: str) -> list[DecisionFollowUpRecord]: ...
+    def list_decision_follow_ups(self, decision_id: str) -> list[DecisionFollowUpRecord]:
+        """In recording order; rows without ``recorded_seq`` first, by observation."""
+        ...
 
     def append_decision_lifecycle_event(
         self, event: DecisionLifecycleEventCreate
@@ -239,7 +245,9 @@ class DecisionLedgerStore(Protocol):
         """
         ...
 
-    def list_decision_lifecycle_events(self, decision_id: str) -> list[DecisionLifecycleEvent]: ...
+    def list_decision_lifecycle_events(self, decision_id: str) -> list[DecisionLifecycleEvent]:
+        """In recording order; rows without ``recorded_seq`` first, by occurrence."""
+        ...
 
 
 def aware_utc(value: datetime) -> datetime:

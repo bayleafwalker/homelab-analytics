@@ -529,6 +529,7 @@ def initialize_sqlite_control_plane_schema(connection: sqlite3.Connection) -> No
     _ensure_action_proposal_changes_feed(connection)
     _ensure_decision_follow_up_attribution_columns(connection)
     _ensure_decision_record_retrospective_columns(connection)
+    _ensure_decision_recording_order_columns(connection)
     _seed_builtin_transformation_packages(connection)
 
 
@@ -736,6 +737,14 @@ def _ensure_decision_record_retrospective_columns(connection: sqlite3.Connection
     for column_name in ("decided_at", "retrospective_basis"):
         if column_name not in columns:
             connection.execute(f"ALTER TABLE decision_records ADD COLUMN {column_name} TEXT")
+
+
+def _ensure_decision_recording_order_columns(connection: sqlite3.Connection) -> None:
+    """Mirror migration 0018_decision_recording_order on existing databases."""
+    for table in ("decision_follow_ups", "decision_lifecycle_events"):
+        columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+        if "recorded_seq" not in columns:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN recorded_seq INTEGER")
 
 
 def _ensure_worker_heartbeat_table(connection: sqlite3.Connection) -> None:

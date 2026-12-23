@@ -558,14 +558,51 @@ def evaluate_follow_up_success(
     return measure.evaluate(follow_up.realized_value_eur, follow_up.realized_value_status)
 
 
+LedgerEntry = DecisionFollowUpRecord | DecisionLifecycleEvent
+
+
+def entry_moment(entry: LedgerEntry) -> datetime:
+    """When it was observed or happened, which can be earlier than when it was recorded."""
+    return (
+        entry.observed_at if isinstance(entry, DecisionFollowUpRecord) else entry.occurred_at
+    )
+
+
+def recording_order(
+    follow_ups: Sequence[DecisionFollowUpRecord],
+    events: Sequence[DecisionLifecycleEvent],
+    *,
+    legacy_key: Callable[[LedgerEntry], datetime] = lambda entry: entry.created_at,
+) -> list[LedgerEntry]:
+    """Both histories as one, in the order they were recorded.
+
+    Entries written before ``recorded_seq`` was stored come first, ordered by
+    ``legacy_key``.
+    """
+    entries: list[LedgerEntry] = [*follow_ups, *events]
+    legacy = [entry for entry in entries if entry.recorded_seq is None]
+    numbered = [(entry.recorded_seq, entry) for entry in entries if entry.recorded_seq is not None]
+    return [
+        *sorted(legacy, key=legacy_key),
+        *(entry for _, entry in sorted(numbered, key=lambda item: item[0])),
+    ]
+
+
 def derive_commitment_state(
     record: DecisionRecord,
     follow_ups: Sequence[DecisionFollowUpRecord],
     events: Sequence[DecisionLifecycleEvent],
     *,
     today: date,
+    timeline: Sequence[LedgerEntry] | None = None,
 ) -> dict[str, Any]:
-    """Derived lifecycle view: state, next review, open supersessions, reasons."""
+    """Derived lifecycle view: state, next review, open supersessions, reasons.
+
+    History applies in recording order: a review entered after a correction was
+    traced answers it, even when the observation itself is older.
+    """
+    if timeline is None:
+        timeline = recording_order(follow_ups, events)
     commitment = record.commitment
     if commitment is not None:
         cadence = commitment.review_cadence_days
@@ -576,24 +613,19 @@ def derive_commitment_state(
     stopped = False
     stop_event: DecisionLifecycleEvent | None = None
     open_supersessions: list[DecisionLifecycleEvent] = []
-    timeline: list[tuple[datetime, str, Any]] = [
-        *((follow_up.observed_at, "follow_up", follow_up) for follow_up in follow_ups),
-        *((event.occurred_at, event.event_kind, event) for event in events),
-    ]
-    timeline.sort(key=lambda item: item[0])
-    for occurred_at, kind, item in timeline:
-        if kind == "follow_up":
+    for item in timeline:
+        if isinstance(item, DecisionFollowUpRecord):
             open_supersessions = []
-            next_review = max(next_review, occurred_at.date() + timedelta(days=cadence))
-        elif kind == "evidence_superseded":
+            next_review = max(next_review, item.observed_at.date() + timedelta(days=cadence))
+        elif item.event_kind == "evidence_superseded":
             open_supersessions.append(item)
-        elif kind == "stopped":
+        elif item.event_kind == "stopped":
             stopped = True
             stop_event = item
-        elif kind == "reopened":
+        elif item.event_kind == "reopened":
             stopped = False
             stop_event = None
-            next_review = max(next_review, occurred_at.date() + timedelta(days=cadence))
+            next_review = max(next_review, item.occurred_at.date() + timedelta(days=cadence))
     superseded_by = [json.loads(event.details) for event in events if event.event_kind == "evidence_superseded"]
     stop_conditions_met = (
         json.loads(commitment.stop_conditions_met) if commitment is not None else []

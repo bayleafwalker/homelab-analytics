@@ -15,7 +15,9 @@ operation names, idempotency keys matching ``^[A-Za-z0-9._:-]{8,128}$`` and a
 ``next_cursor``).
 
 Identity and corrections: a decision's history (record, follow-ups,
-lifecycle events) is replayed into revisions. Revision ``n`` has a stable
+lifecycle events) is replayed into revisions in the order it was recorded, so
+an entry added later always adds a revision, whatever time it was observed at,
+and never changes one already exported. Revision ``n`` has a stable
 ``event_id`` derived from its content, so re-exporting (a retry) yields the
 same logical event; any correction — a follow-up, an evidence supersession, a
 stop or reopen — produces a new revision whose ``supersedes`` names the
@@ -43,8 +45,11 @@ from typing import Any
 
 from packages.application.use_cases.assessment_source_check import source_check_payload
 from packages.application.use_cases.decision_ledger import (
+    LedgerEntry,
     derive_commitment_state,
+    entry_moment,
     evaluate_follow_up_success,
+    recording_order,
 )
 from packages.storage.assessment_outcomes import AssessmentOutcomeStore
 from packages.storage.decision_ledger import (
@@ -69,29 +74,23 @@ def build_outcome_references(
     events: Sequence[DecisionLifecycleEvent],
 ) -> list[dict[str, Any]]:
     """Every revision of the decision's outcome reference, oldest first."""
-    timeline: list[tuple[Any, int, Any]] = [
-        *((item.observed_at, 0, item) for item in follow_ups),
-        *((item.occurred_at, 1, item) for item in events),
-    ]
-    timeline.sort(key=lambda entry: (entry[0], entry[1]))
+    exported = recording_order(follow_ups, events, legacy_key=entry_moment)
+    legacy_count = sum(1 for entry in exported if entry.recorded_seq is None)
+    states: list[tuple[list[LedgerEntry], date]] = [([], record.created_at.date())]
+    for count, entry in enumerate(exported, start=1):
+        # Earlier releases dated a revision by the observation, and those stay as sent.
+        moment = entry_moment(entry) if entry.recorded_seq is None else entry.created_at
+        states.append((exported[:count], moment.date()))
+        if count == legacy_count:
+            settled = _settled_legacy_state(record, states[-1])
+            if settled is not None:
+                states.append(settled)
     revisions: list[dict[str, Any]] = []
-    seen_follow_ups: list[DecisionFollowUpRecord] = []
-    seen_events: list[DecisionLifecycleEvent] = []
-    states: list[tuple[list[DecisionFollowUpRecord], list[DecisionLifecycleEvent], date]] = [
-        ([], [], record.created_at.date())
-    ]
-    for moment, _, item in timeline:
-        if isinstance(item, DecisionFollowUpRecord):
-            seen_follow_ups = [*seen_follow_ups, item]
-        else:
-            seen_events = [*seen_events, item]
-        states.append((seen_follow_ups, seen_events, moment.date()))
     previous_event_id: str | None = None
-    for index, (state_follow_ups, state_events, as_of) in enumerate(states, start=1):
+    for index, (timeline, as_of) in enumerate(states, start=1):
         envelope = _envelope(
             record,
-            state_follow_ups,
-            state_events,
+            timeline,
             revision=index,
             supersedes=previous_event_id,
             as_of=as_of,
@@ -99,6 +98,41 @@ def build_outcome_references(
         previous_event_id = envelope["event_id"]
         revisions.append(envelope)
     return revisions
+
+
+def _settled_legacy_state(
+    record: DecisionRecord, state: tuple[list[LedgerEntry], date]
+) -> tuple[list[LedgerEntry], date] | None:
+    """One more revision where the old replay order left a superseded value newest.
+
+    Entries recorded before ``recorded_seq`` were exported by observation time.
+    Those revisions stay as sent; when recording order gives another result, it
+    follows them as a correction.
+    """
+    exported, as_of = state
+    follow_ups, events = _split(exported)
+    recorded = recording_order(follow_ups, events)
+
+    def result(timeline: Sequence[LedgerEntry]) -> list[Any]:
+        envelope = _envelope(record, timeline, revision=0, supersedes=None, as_of=as_of)
+        return [
+            envelope["evidence_pointer"]["superseded_by"],
+            *(
+                envelope[key]
+                for key in ("result", "cost", "lifecycle_state", "evidence_status", "evidence_effect")
+            ),
+        ]
+
+    return (recorded, as_of) if result(recorded) != result(exported) else None
+
+
+def _split(
+    timeline: Sequence[LedgerEntry],
+) -> tuple[list[DecisionFollowUpRecord], list[DecisionLifecycleEvent]]:
+    return (
+        [entry for entry in timeline if isinstance(entry, DecisionFollowUpRecord)],
+        [entry for entry in timeline if isinstance(entry, DecisionLifecycleEvent)],
+    )
 
 
 def latest_outcome_reference(
@@ -188,14 +222,16 @@ def _assessment_events(
 
 def _envelope(
     record: DecisionRecord,
-    follow_ups: Sequence[DecisionFollowUpRecord],
-    events: Sequence[DecisionLifecycleEvent],
+    timeline: Sequence[LedgerEntry],
     *,
     revision: int,
     supersedes: str | None,
     as_of: date,
 ) -> dict[str, Any]:
-    lifecycle = derive_commitment_state(record, follow_ups, events, today=as_of)
+    follow_ups, events = _split(timeline)
+    lifecycle = derive_commitment_state(
+        record, follow_ups, events, today=as_of, timeline=timeline
+    )
     latest = follow_ups[-1] if follow_ups else None
     success = evaluate_follow_up_success(record, latest) if latest is not None else None
     result = _result(latest, success)

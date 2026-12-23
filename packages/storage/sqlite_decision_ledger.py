@@ -41,6 +41,21 @@ _FOLLOW_UP_COLUMNS = """
     confounders, attribution_uncertainty, missing_evidence, attention_minutes
 """
 
+# Rows written before ``recorded_seq`` existed come first, in the order they
+# were always exported in.
+FOLLOW_UP_ORDER = "ORDER BY recorded_seq IS NOT NULL, recorded_seq, observed_at, follow_up_id"
+LIFECYCLE_EVENT_ORDER = (
+    "ORDER BY recorded_seq IS NOT NULL, recorded_seq, occurred_at, created_at, event_id"
+)
+# One statement holds SQLite's write lock, so the next number cannot be taken twice.
+_NEXT_RECORDED_SEQ = """
+    (SELECT COALESCE(MAX(seq), 0) + 1 FROM (
+        SELECT recorded_seq AS seq FROM decision_follow_ups WHERE decision_id = ?
+        UNION ALL
+        SELECT recorded_seq FROM decision_lifecycle_events WHERE decision_id = ?
+    ))
+"""
+
 _COMMITMENT_COLUMN_NAMES: tuple[str, ...] = (
     "decision_id",
     "purpose",
@@ -182,6 +197,7 @@ def deserialize_lifecycle_event(row: Any) -> DecisionLifecycleEvent:
         actor=_actor(row),
         occurred_at=coerce_datetime(row["occurred_at"]),
         created_at=coerce_datetime(row["created_at"]),
+        recorded_seq=row["recorded_seq"],
     )
 
 
@@ -235,6 +251,7 @@ def deserialize_follow_up(row: Any) -> DecisionFollowUpRecord:
         attention_minutes=(
             int(row["attention_minutes"]) if row["attention_minutes"] is not None else None
         ),
+        recorded_seq=row["recorded_seq"],
     )
 
 
@@ -344,8 +361,9 @@ class SQLiteDecisionLedgerMixin:
         with self._connect() as connection:
             connection.execute(
                 f"""
-                INSERT INTO decision_follow_ups ({_FOLLOW_UP_COLUMNS})
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO decision_follow_ups ({_FOLLOW_UP_COLUMNS}, recorded_seq)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        {_NEXT_RECORDED_SEQ})
                 """,
                 (
                     follow_up.follow_up_id,
@@ -367,12 +385,14 @@ class SQLiteDecisionLedgerMixin:
                     int(follow_up.actor.actor_authenticated),
                     aware_utc(follow_up.created_at).isoformat(),
                     *follow_up_attribution_params(follow_up, decimal_as_text=True),
+                    follow_up.decision_id,
+                    follow_up.decision_id,
                 ),
             )
             connection.commit()
             connection.row_factory = sqlite3.Row
             row = connection.execute(
-                f"SELECT {_FOLLOW_UP_COLUMNS} FROM decision_follow_ups WHERE follow_up_id = ?",
+                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups WHERE follow_up_id = ?",
                 (follow_up.follow_up_id,),
             ).fetchone()
         return deserialize_follow_up(row)
@@ -381,8 +401,8 @@ class SQLiteDecisionLedgerMixin:
         with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
-                f"SELECT {_FOLLOW_UP_COLUMNS} FROM decision_follow_ups"
-                " WHERE decision_id = ? ORDER BY observed_at, follow_up_id",
+                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups"
+                f" WHERE decision_id = ? {FOLLOW_UP_ORDER}",
                 (decision_id,),
             ).fetchall()
         return [deserialize_follow_up(row) for row in rows]
@@ -394,15 +414,19 @@ class SQLiteDecisionLedgerMixin:
         with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             cursor = connection.execute(
-                f"INSERT INTO decision_lifecycle_events ({_LIFECYCLE_EVENT_COLUMNS})"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                f"INSERT INTO decision_lifecycle_events ({_LIFECYCLE_EVENT_COLUMNS}, recorded_seq)"
+                f" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {_NEXT_RECORDED_SEQ})"
                 " ON CONFLICT (dedupe_key) DO NOTHING",
-                lifecycle_event_params(event, native_types=False),
+                (
+                    *lifecycle_event_params(event, native_types=False),
+                    event.decision_id,
+                    event.decision_id,
+                ),
             )
             created = cursor.rowcount == 1
             connection.commit()
             row = connection.execute(
-                f"SELECT {_LIFECYCLE_EVENT_COLUMNS} FROM decision_lifecycle_events"
+                f"SELECT {_LIFECYCLE_EVENT_COLUMNS}, recorded_seq FROM decision_lifecycle_events"
                 " WHERE dedupe_key = ?",
                 (event.dedupe_key,),
             ).fetchone()
@@ -412,8 +436,8 @@ class SQLiteDecisionLedgerMixin:
         with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
-                f"SELECT {_LIFECYCLE_EVENT_COLUMNS} FROM decision_lifecycle_events"
-                " WHERE decision_id = ? ORDER BY occurred_at, created_at, event_id",
+                f"SELECT {_LIFECYCLE_EVENT_COLUMNS}, recorded_seq FROM decision_lifecycle_events"
+                f" WHERE decision_id = ? {LIFECYCLE_EVENT_ORDER}",
                 (decision_id,),
             ).fetchall()
         return [deserialize_lifecycle_event(row) for row in rows]

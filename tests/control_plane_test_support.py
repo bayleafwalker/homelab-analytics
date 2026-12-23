@@ -1424,6 +1424,33 @@ def assert_decision_ledger_behaviour(store: Any) -> None:
     _assert_decision_commitment_lifecycle(store, actor)
 
 
+def _assert_decision_recording_order(store: Any, actor: Any) -> None:
+    """Both histories share one order: that of recording, not of observation."""
+    from packages.storage.decision_ledger import DecisionFollowUpCreate
+
+    [event] = store.list_decision_lifecycle_events("dec-contract-2")
+    for name, hour in (("z", 9), ("a", 9), ("m", 8)):  # a tie, then an earlier observation
+        store.add_decision_follow_up(
+            DecisionFollowUpCreate(
+                follow_up_id=f"fup-order-{name}",
+                decision_id="dec-contract-2",
+                observed_at=datetime(2026, 4, 1, hour, tzinfo=UTC),
+                observation_period=None,
+                realized_result=name,
+                realized_value_eur=None,
+                realized_value_status=None,
+                evidence_effect="inconclusive",
+                notes=None,
+                actor=actor,
+                created_at=datetime(2026, 4, 2, tzinfo=UTC),
+            )
+        )
+    listed = store.list_decision_follow_ups("dec-contract-2")
+    assert [item.realized_result for item in listed] == ["z", "a", "m"]
+    numbers = [event.recorded_seq, *(item.recorded_seq for item in listed)]
+    assert numbers == sorted(set(numbers))
+
+
 def _assert_decision_commitment_lifecycle(store: Any, actor: Any) -> None:
     """Commitment terms persist with the record; lifecycle events dedupe."""
     from packages.storage.decision_ledger import (
@@ -1504,6 +1531,7 @@ def _assert_decision_commitment_lifecycle(store: Any, actor: Any) -> None:
     assert created_again is False
     assert duplicate.event_id == "dle-contract-1"
     assert store.list_decision_lifecycle_events("dec-contract-2") == [stored]
+    _assert_decision_recording_order(store, actor)
     assert store.list_decision_lifecycle_events("dec-contract-1") == []
     try:
         store.append_decision_lifecycle_event(
