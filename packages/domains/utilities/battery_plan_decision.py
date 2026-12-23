@@ -32,6 +32,7 @@ from packages.platform.decision_definitions import (
     DecisionReviewTrigger,
     DecisionStopCondition,
     DecisionSuccessMeasure,
+    DecisionWithheldEvidence,
 )
 
 BATTERY_PLAN_DECISION_KEY = "kotiakku_battery_plan_review"
@@ -144,6 +145,12 @@ BATTERY_PLAN_DECISION = DecisionDefinition(
         DecisionEvidenceComponent("tariff_snapshot", "Month tariff snapshot", "tariff_snapshot"),
         DecisionEvidenceComponent("entity_mapping", "Kotiakku HA entity mapping", "entity_mapping"),
         DecisionEvidenceComponent("cost_basis", "Battery cost basis", "cost_basis"),
+    ),
+    # See battery_plan_disclosure.py; v0.1.9 still published this figure.
+    withheld_evidence=(
+        DecisionWithheldEvidence(
+            "insufficient_evidence", "source_windows", "estimated_savings_eur"
+        ),
     ),
     review_triggers=(
         DecisionReviewTrigger(

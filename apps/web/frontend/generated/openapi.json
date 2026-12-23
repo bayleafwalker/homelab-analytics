@@ -1467,6 +1467,34 @@
         "title": "AssessmentSourceCheckView",
         "type": "object"
       },
+      "AssessmentsStoppedView": {
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "message",
+          "since",
+          "checked_at"
+        ],
+        "title": "AssessmentsStoppedView",
+        "type": "object"
+      },
       "AssistantAnswerResponseModel": {
         "additionalProperties": false,
         "properties": {
@@ -1787,6 +1815,16 @@
       },
       "BatteryPlanOutcomeResponse": {
         "properties": {
+          "assessments_stopped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentsStoppedView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "decision": {
             "additionalProperties": true,
             "title": "Decision",
@@ -21688,7 +21726,7 @@
     },
     "/reports/battery-plan-outcome": {
       "get": {
-        "description": "Review-only outcome for the named battery-plan decision.\n\n``rows`` are verdict rows (one per decision month); ``values`` are the\nper-value disclosures. Freshness is that of the assessment;\n``source_checks`` names months whose result was kept, or is not\npublished yet, because the source could not be read lately. Estimates\nare never realized savings and the response authorizes no action.",
+        "description": "Review-only outcome for the named battery-plan decision.\n\n``rows`` are verdict rows (one per decision month); ``values`` are the\nper-value disclosures. Freshness is that of the assessment;\n``source_checks`` names months whose result was kept, or is not\npublished yet, because the source could not be read lately;\n``assessments_stopped`` says that no month is assessed any more, because\nthe profile cannot be used. Estimates are never realized savings and the\nresponse authorizes no action.",
         "operationId": "get_battery_plan_outcome_reports_battery_plan_outcome_get",
         "parameters": [
           {

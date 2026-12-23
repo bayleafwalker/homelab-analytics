@@ -166,6 +166,22 @@ class DecisionEvidenceComponent:
 
 
 @dataclass(frozen=True)
+class DecisionWithheldEvidence:
+    """An evidence field the publication does not state under a verdict.
+
+    A decision can have pinned a value where the current row has none: an earlier
+    release stated it, or the month became insufficient through age alone. The
+    removal is not a correction, so the field is not compared then. Changed
+    evidence still shows in the other fields, and a month that leaves the
+    verdict shows by stating the figure again.
+    """
+
+    verdict: str
+    component: str
+    field: str
+
+
+@dataclass(frozen=True)
 class DecisionReviewTrigger:
     key: str
     description: str
@@ -220,6 +236,7 @@ class DecisionDefinition:
     evidence_components: tuple[DecisionEvidenceComponent, ...] = field(kw_only=True)
     review_triggers: tuple[DecisionReviewTrigger, ...] = field(kw_only=True)
     stop_conditions: tuple[DecisionStopCondition, ...] = field(kw_only=True)
+    withheld_evidence: tuple[DecisionWithheldEvidence, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         keys = [option.key for option in self.outcome_options]
@@ -238,6 +255,9 @@ class DecisionDefinition:
                 raise ValueError(
                     f"Trigger {trigger.key} names undeclared evidence components {sorted(unknown)}"
                 )
+        undeclared = {item.component for item in self.withheld_evidence} - component_keys
+        if undeclared:
+            raise ValueError(f"Withheld evidence names undeclared components {sorted(undeclared)}")
         if not any(trigger.kind == "timed" for trigger in self.review_triggers):
             raise ValueError(f"Decision {self.decision_key} needs a timed review trigger")
         if not self.stop_conditions:
@@ -264,6 +284,17 @@ class DecisionDefinition:
             if component.key == key:
                 return component
         return None
+
+    def withholds_evidence(self, verdict: str) -> bool:
+        return any(item.verdict == verdict for item in self.withheld_evidence)
+
+    def comparable_evidence(self, components: dict[str, Any], *verdicts: str) -> dict[str, Any]:
+        """``components`` without what is withheld under any of ``verdicts``."""
+        result = dict(components)
+        for item in self.withheld_evidence:
+            if item.verdict in verdicts and isinstance(result.get(item.component), dict):
+                result[item.component] = {**result[item.component], item.field: None}
+        return result
 
     def stop_condition(self, key: str) -> DecisionStopCondition | None:
         for condition in self.stop_conditions:

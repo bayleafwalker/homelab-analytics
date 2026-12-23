@@ -898,7 +898,8 @@ export async function getBatteryPlanOutcome(
     values: getResponseArray(payload, "values"),
     decision: getResponseField(payload, "decision"),
     publicationKeys: getResponseArray(payload, "publication_keys"),
-    sourceChecks: getResponseArray(payload, "source_checks")
+    sourceChecks: getResponseArray(payload, "source_checks"),
+    assessmentsStopped: getResponseField(payload, "assessments_stopped")
   };
 }
 

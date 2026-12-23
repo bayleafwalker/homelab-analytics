@@ -106,8 +106,8 @@ function month(overrides = {}) {
   };
 }
 
-async function render(row, { values = [], sourceChecks = [] } = {}) {
-  outcome = { rows: row ? [row] : [], values, sourceChecks, decision: {}, publicationKeys: [] };
+async function render(row, { values = [], sourceChecks = [], assessmentsStopped = null } = {}) {
+  outcome = { rows: row ? [row] : [], values, sourceChecks, assessmentsStopped, decision: {}, publicationKeys: [] };
   const html = renderToStaticMarkup(await Page({ searchParams: {} }));
   return html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -171,4 +171,13 @@ test("kept and waiting months say so", async () => {
   assert.match(text, /2026-10\. Not published yet\. C\./);
   assert.doesNotMatch(await render(month()), /Kept from/);
   assert.match(await render(null, { sourceChecks: [waiting] }), /Not published yet/);
+});
+
+test("an unusable profile is announced above results and without any", async () => {
+  const assessmentsStopped = { reason: "profile_invalid", message: "Profile broken, first seen D." };
+  for (const row of [month(), null]) {
+    const text = await render(row, { assessmentsStopped });
+    assert.match(text, /Assessments have stopped\. Profile broken, first seen D\./);
+  }
+  assert.doesNotMatch(await render(month()), /Assessments have stopped/);
 });

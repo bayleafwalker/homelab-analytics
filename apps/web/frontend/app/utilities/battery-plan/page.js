@@ -172,6 +172,12 @@ export default async function BatteryPlanPage({ searchParams }) {
           </div>
         ) : null}
 
+        {outcome.assessmentsStopped ? (
+          <div className="errorBanner">
+            <strong>Assessments have stopped.</strong> {outcome.assessmentsStopped.message}
+          </div>
+        ) : null}
+
         {outcome.sourceChecks
           .filter((check) => check.state === "waiting")
           .map((check) => (

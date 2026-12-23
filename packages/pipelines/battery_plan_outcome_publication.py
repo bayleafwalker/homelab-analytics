@@ -51,7 +51,12 @@ def publish_battery_plan_outcome(
     control_plane: SourceLineageStore | None = None,
     assessed: BatteryPlanOutcomeRows | None = None,
 ) -> BatteryPlanPublicationResult:
-    """Assess and publish; ``assessed`` publishes rows already decided on instead."""
+    """Assess and publish; ``assessed`` publishes rows already decided on instead.
+
+    A refresh that leaves the marts as they were (unusable profile, or no closed
+    month selected) publishes nothing and reports nothing as refreshed.
+    """
+    earlier = _assessment_ids(transformation_service)
     if assessed is not None:
         with transformation_service.store.atomic() as store:
             write_battery_plan_outcome(store, assessed)
@@ -63,6 +68,9 @@ def publish_battery_plan_outcome(
         refreshed = transformation_service.refresh_publications(
             [MART_BATTERY_PLAN_OUTCOME_TABLE]
         )
+        # A rebuilt row has a new id, because the id covers the assessment time.
+        if earlier and _assessment_ids(transformation_service) == earlier:
+            refreshed, reporting_service, control_plane = [], None, None
     rows = read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_TABLE)
     run_ids = sorted(
         {
@@ -109,3 +117,8 @@ def publish_battery_plan_outcome(
             for row in rows
         ],
     )
+
+
+def _assessment_ids(transformation_service: TransformationService) -> set[str]:
+    rows = read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_TABLE)
+    return {str(row["assessment_id"]) for row in rows}

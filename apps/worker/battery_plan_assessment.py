@@ -13,7 +13,8 @@ writes the marts; a CronJob would be one more writer competing for the lock
    run did not finish, and closes it again.
 
 Months whose source cannot be read are recorded as source checks in the control
-plane, so readers see that a result was kept and a wait survives a restart.
+plane, so readers see that a result was kept and a wait survives a restart. So is
+a profile that cannot be used, because then nothing is assessed at all.
 
 A failure is logged and retried later; it never leaves the loop.
 """
@@ -30,12 +31,14 @@ from packages.application.use_cases.assessment_outcome_reference import (
     pending_assessment_revisions,
     record_assessment_outcomes,
 )
+from packages.application.use_cases.assessment_source_check import record_profile_status
 from packages.domains.utilities.battery_plan_decision import BATTERY_PLAN_DECISION_KEY
 from packages.domains.utilities.pipelines.battery_plan_models import (
     MART_BATTERY_PLAN_OUTCOME_TABLE,
     MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE,
 )
 from packages.domains.utilities.pipelines.battery_plan_outcome import (
+    BATTERY_PLAN_PROFILE_ENV,
     BatteryPlanEvidenceProfile,
     BatteryPlanOutcomeRows,
     BatteryPlanProfileResolution,
@@ -84,6 +87,14 @@ def publish_and_record_battery_plan(
     # Imported here: the command handlers import this module.
     from apps.worker.command_handlers.decision_commands import trace_decision_evidence
 
+    profile_status = transformation_service.battery_plan_profile_loader().status
+    if assessed is None:
+        record_profile_status(
+            control_plane,
+            assessment_key=BATTERY_PLAN_DECISION_KEY,
+            status=profile_status,
+            now=transformation_service.clock(),
+        )
     earlier_events = _record_published(transformation_service, control_plane)
     result = publish_battery_plan_outcome(
         transformation_service,
@@ -98,7 +109,7 @@ def publish_and_record_battery_plan(
     if assessed is None:
         _drop_answered_checks(control_plane, result.outcomes)
     return {
-        "profile_status": transformation_service.battery_plan_profile_loader().status,
+        "profile_status": profile_status,
         "refreshed": result.refreshed,
         "published": result.published,
         "lineage_run_ids": result.lineage_run_ids,
@@ -155,6 +166,7 @@ class BatteryPlanAssessmentRunner:
         # Kept in memory: a restart only causes one more check. How long a month
         # has waited is stored, so restarts cannot postpone it for ever.
         self._next_due: datetime | None = None
+        self._profile_status: str | None = None
 
     def maybe_run(self, *, now: datetime | None = None) -> dict[str, Any] | None:
         interval = self._settings.assessment_interval_seconds
@@ -165,10 +177,12 @@ class BatteryPlanAssessmentRunner:
         self._next_due = moment + timedelta(seconds=interval)
         try:
             resolution = self._profile_loader()
+            self._note_profile(resolution.status, moment)
             if resolution.status == "unconfigured":
                 return None
             if resolution.profile is None:
-                self._logger.warning("battery-plan profile is invalid; nothing assessed")
+                # Look again soon: the file can be corrected without a restart.
+                self._next_due = moment + retry
                 result: dict[str, Any] = {"status": "profile_invalid"}
             else:
                 result = self._run(resolution, resolution.profile, moment)
@@ -185,6 +199,29 @@ class BatteryPlanAssessmentRunner:
             labels={"outcome": str(result["status"])},
         )
         return result
+
+    def _note_profile(self, status: str, now: datetime) -> None:
+        """Tell readers, and log once per change rather than once per check."""
+        if status != self._profile_status:
+            if status == "unconfigured":
+                self._logger.info(
+                    "%s is not set; battery-plan assessments are off", BATTERY_PLAN_PROFILE_ENV
+                )
+            elif status != "configured":
+                self._logger.warning(
+                    "battery-plan profile is missing, unreadable or malformed;"
+                    " assessments have stopped (%s)",
+                    BATTERY_PLAN_PROFILE_ENV,
+                )
+            elif self._profile_status is not None:
+                self._logger.info("battery-plan profile is usable; assessments resume")
+            self._profile_status = status
+        record_profile_status(
+            self._control_plane,
+            assessment_key=BATTERY_PLAN_DECISION_KEY,
+            status=status,
+            now=now,
+        )
 
     def _run(
         self,

@@ -13,6 +13,11 @@ period:
   superseded and superseding row references, the source version and the
   review triggers that fired. The commitment becomes ``review_required``.
 
+A figure that the current row withholds (``DecisionWithheldEvidence``) is not
+compared, and one pinned under a withholding verdict counts as not stated. So
+neither the release that began to withhold it nor a rollback reads as a
+correction.
+
 Only the decision's own period is compared, so corrections to other periods
 leave it valid. Event ``dedupe_key`` = decision + superseding fingerprint, so a
 repeated delivery of the same revision records no duplicate review. The
@@ -38,6 +43,7 @@ from packages.platform.decision_definitions import (
 from packages.storage.decision_ledger import (
     DecisionActor,
     DecisionLedgerStore,
+    DecisionLifecycleEvent,
     DecisionLifecycleEventCreate,
     DecisionRecord,
 )
@@ -47,6 +53,15 @@ TRACE_ACTOR = DecisionActor(
     actor_role=None,
     actor_auth_provider="system",
     actor_authenticated=False,
+)
+
+
+_SOURCE_VERSION_KEYS = (
+    "assessment_id",
+    "assessed_at",
+    "source_run_ids",
+    "tariff_snapshot_id",
+    "source_report_ingested_at",
 )
 
 
@@ -140,6 +155,47 @@ def _component_label(definition: DecisionDefinition, component: str) -> str:
     return declared.label if declared is not None else component
 
 
+def _source_version(lineage: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: lineage[key] for key in _SOURCE_VERSION_KEYS if key in lineage}
+
+
+def _recorded_by_other_release(
+    store: DecisionLedgerStore,
+    record: DecisionRecord,
+    current: DecisionSubjectEvidence,
+    changed: tuple[str, ...],
+) -> DecisionLifecycleEvent | None:
+    """The event another release recorded for this same correction, if any.
+
+    Its fingerprint covers the figure withheld here, so ``dedupe_key`` cannot
+    match. The same row does; so does the same source version with the same
+    changes, because a manual refresh gives an unchanged result a new row.
+    """
+
+    def source(version: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            key: value
+            for key, value in _source_version(version).items()
+            if key not in ("assessment_id", "assessed_at")
+        }
+
+    for event in store.list_decision_lifecycle_events(record.decision_id):
+        if event.event_kind != "evidence_superseded":
+            continue
+        details = json.loads(event.details)
+        if (
+            details["superseding_schema_version"] == current.schema_version
+            or details["verdict_after"] != current.verdict
+        ):
+            continue
+        if details["superseding_row_ref"] == current.row_ref or (
+            details["changed_components"] == list(changed)
+            and source(details["source_version"]) == source(current.lineage_reference)
+        ):
+            return event
+    return None
+
+
 def _trace_one(
     store: DecisionLedgerStore,
     record: DecisionRecord,
@@ -160,15 +216,29 @@ def _trace_one(
     pinned = pinned_evidence_components(record, snapshot_components)
     if pinned is None or definition is None:
         return base(status="untraceable"), set()
+    before = definition.comparable_evidence(pinned, record.subject_verdict, current.verdict)
+    after = definition.comparable_evidence(current.evidence_components, current.verdict)
     changed = tuple(
         sorted(
             component
-            for component in set(pinned) | set(current.evidence_components)
-            if pinned.get(component) != current.evidence_components.get(component)
+            for component in set(before) | set(after)
+            if before.get(component) != after.get(component)
         )
     )
     if not changed:
         return base(status="unchanged"), set()
+    if definition.withholds_evidence(current.verdict):
+        recorded = _recorded_by_other_release(store, record, current, changed)
+        if recorded is not None:
+            return (
+                base(
+                    status="already_recorded",
+                    changed_components=changed,
+                    superseding_row_ref=current.row_ref,
+                    event_id=recorded.event_id,
+                ),
+                set(),
+            )
     kinds = tuple(
         sorted(
             {
@@ -206,17 +276,7 @@ def _trace_one(
         "triggered_reviews": triggers,
         "verdict_before": record.subject_verdict,
         "verdict_after": current.verdict,
-        "source_version": {
-            key: current.lineage_reference.get(key)
-            for key in (
-                "assessment_id",
-                "assessed_at",
-                "source_run_ids",
-                "tariff_snapshot_id",
-                "source_report_ingested_at",
-            )
-            if key in current.lineage_reference
-        },
+        "source_version": _source_version(current.lineage_reference),
         "traced_at": traced_at.isoformat(),
     }
     event, created = store.append_decision_lifecycle_event(

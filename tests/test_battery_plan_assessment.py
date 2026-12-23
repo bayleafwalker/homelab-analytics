@@ -7,7 +7,8 @@ import json
 import logging
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -26,6 +27,7 @@ from apps.worker.battery_plan_assessment import (
 from apps.worker.command_handlers.decision_commands import handle_export_outcome_references
 from apps.worker.command_parser import build_parser
 from apps.worker.main import main
+from packages.application.use_cases import decision_evidence_trace
 from packages.application.use_cases.assessment_outcome_reference import (
     pending_assessment_revisions,
     record_assessment_outcomes,
@@ -41,14 +43,18 @@ from packages.domains.finance.pipelines.account_transaction_service import (
 )
 from packages.domains.homelab.pipelines.ha_models import FACT_HA_STATE_CHANGE_TABLE
 from packages.domains.homelab.pipelines.ha_service import ensure_ha_storage
+from packages.domains.utilities.pipelines import battery_plan_outcome
 from packages.domains.utilities.pipelines.battery_plan_outcome import (
     BATTERY_PLAN_PROFILE_ENV,
     BatteryPlanProfileResolution,
     get_battery_plan_outcome,
     parse_battery_plan_profile,
 )
+from packages.pipelines import household_decisions, reporting_service
+from packages.pipelines.household_decisions import get_decision_definition, read_decision_subject
 from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.transformation_service import TransformationService
+from packages.platform.decision_definitions import DecisionDefinition
 from packages.shared.metrics import MetricsRegistry
 from packages.shared.settings import AppSettings
 from packages.storage.duckdb_store import DuckDBStore, WarehouseBusyError
@@ -211,6 +217,11 @@ class Household:
         result = self.runner().maybe_run(now=now)
         assert result is not None
         return result
+
+    def run_if_any(self, now: datetime) -> dict[str, Any] | None:
+        """``run``, but a missing profile gives no result."""
+        self.now = now
+        return self.runner().maybe_run(now=now)
 
     def rows(self) -> dict[str, dict[str, Any]]:
         store = DuckDBStore.open(str(self.path), read_only=True)
@@ -1062,3 +1073,311 @@ def test_result_of_an_unfinished_run_survives_a_changed_source(household: Househ
     assert [
         float(event["data"]["estimates"]["values"][0]["value"]) for event in (first, second)
     ] == [55, 52]
+
+
+# --- Second review: decisions saved on v0.1.9, and an unusable profile --------
+
+GAPS = ("monthly_window_counters_incomplete",)
+
+
+def _decide(household: Household, month: str = "2026-03", **kwargs: Any) -> Any:
+    transformation, reporting = household.services(NOW)
+    try:
+        return record_decision(
+            household.control_plane,
+            definition_lookup=get_decision_definition,
+            subject_reader=lambda key, period: read_decision_subject(key, reporting, period),
+            request=DecisionRequest(
+                decision_key=KEY,
+                subject_period=month,
+                outcome="keep_current_plan",
+                rationale="Keep.",
+                **kwargs,
+            ),
+            actor=OPERATOR,
+            now=NOW,
+        )
+    finally:
+        transformation.store.close()
+
+
+@contextmanager
+def _release_v0_1_9(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Rows and decisions state the source's figure whatever the verdict."""
+
+    def disclose(summary: Any, values: Any) -> Any:
+        return dict(summary), [dict(value) for value in values]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(battery_plan_outcome, "disclose_outcome", disclose)
+        patch.setattr(reporting_service, "outcome_rows_for_readers", lambda rows: rows)
+        patch.setattr(reporting_service, "outcome_values_for_readers", lambda rows, values: values)
+        patch.setattr(
+            household_decisions,
+            "BATTERY_PLAN_OUTCOME_PUBLICATION",
+            replace(household_decisions.BATTERY_PLAN_OUTCOME_PUBLICATION, schema_version="1.0.0"),
+        )
+        patch.setattr(
+            decision_evidence_trace,
+            "_recorded_by_other_release",
+            lambda *args: None,
+            raising=False,
+        )
+        patch.setattr(
+            DecisionDefinition,
+            "comparable_evidence",
+            lambda self, components, *verdicts: components,
+            raising=False,
+        )
+        yield
+
+
+def _superseded(household: Household, decision: Any) -> list[dict[str, Any]]:
+    return [
+        json.loads(event.details)
+        for event in household.control_plane.list_decision_lifecycle_events(decision.decision_id)
+        if event.event_kind == "evidence_superseded"
+    ]
+
+
+def _decided_on_v0_1_9(household: Household, monkeypatch: pytest.MonkeyPatch) -> Any:
+    household.snapshot({"2026-03": _month("60.0", "2026-03", skipped=916)})
+    with _release_v0_1_9(monkeypatch):
+        household.refresh()
+        assert float(household.rows()["2026-03"]["estimated_savings_eur"]) == 60
+        decision = _decide(household, evidence_gaps_acknowledged=GAPS)
+    pinned = json.loads(decision.commitment.evidence_components)
+    assert pinned["source_windows"]["estimated_savings_eur"] == "60"
+    return decision
+
+
+def test_withholding_a_saving_does_not_supersede_a_decision(
+    household: Household, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decision = _decided_on_v0_1_9(household, monkeypatch)
+    feed = [event for event in household.events() if event["data"].get("decision_ref")]
+    assert household.run()["changed_months"] == ["2026-03"]
+    assert household.rows()["2026-03"]["estimated_savings_eur"] is None
+    assert _superseded(household, decision) == []
+
+    # Back to v0.1.9, which states the figure again, and forward once more.
+    later = NOW + timedelta(minutes=1)
+    with _release_v0_1_9(monkeypatch):
+        household.refresh(later)
+        assert _superseded(household, decision) == []
+    household.run(later)
+    household.refresh(later + timedelta(minutes=1))
+    assert _superseded(household, decision) == []
+    assert [e for e in household.events() if e["data"].get("decision_ref")] == feed
+
+
+def test_correction_recorded_by_v0_1_9_is_not_recorded_again(
+    household: Household, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decision = _decided_on_v0_1_9(household, monkeypatch)
+    corrected = NOW + timedelta(minutes=10)
+    household.snapshot({"2026-03": _month("61.0", "2026-03", skipped=900)}, at=corrected)
+    with _release_v0_1_9(monkeypatch):
+        household.refresh(corrected)
+    assert len(_superseded(household, decision)) == 1
+    household.run(corrected)
+    # A refresh gives the same result a new row; it is still the same correction.
+    household.refresh(corrected + timedelta(minutes=1))
+    assert len(_superseded(household, decision)) == 1
+
+    # The next real correction is a new one.
+    again = NOW + timedelta(minutes=20)
+    household.snapshot({"2026-03": _month("61.0", "2026-03", skipped=800)}, at=again)
+    household.run(again)
+    assert len(_superseded(household, decision)) == 2
+
+
+def test_real_changes_still_supersede_a_v0_1_9_decision(
+    household: Household, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decision = _decided_on_v0_1_9(household, monkeypatch)
+    # The source completes the month and offers the same figure.
+    later = NOW + timedelta(minutes=5)
+    household.snapshot({"2026-03": _month("60.0", "2026-03")}, at=later)
+    household.run(later)
+    [details] = _superseded(household, decision)
+    assert details["verdict_before"] == "insufficient_evidence"
+    assert details["verdict_after"] == "benefit_estimated"
+    assert "verdict_changed" in details["triggered_reviews"]
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "changed"),
+    [
+        (("insufficient_evidence", "60"), ("insufficient_evidence", None), False),
+        (("insufficient_evidence", None), ("insufficient_evidence", "60"), False),
+        # The same figure on both sides, and only the verdict differs.
+        (("insufficient_evidence", "60"), ("benefit_estimated", "60"), True),
+        # Insufficient through age alone: the same evidence, only withheld.
+        (("benefit_estimated", "60"), ("insufficient_evidence", None), False),
+        (("benefit_estimated", "60"), ("benefit_estimated", "61"), True),
+        (("benefit_estimated", "60"), ("benefit_estimated", "60"), False),
+    ],
+)
+def test_only_a_withheld_saving_is_left_out_of_the_comparison(
+    before: tuple[str, str | None], after: tuple[str, str | None], changed: bool
+) -> None:
+    definition = get_decision_definition(KEY)
+    assert definition is not None
+
+    def side(saving: str | None, *verdicts: str) -> dict[str, Any]:
+        components = {
+            "source_windows": {"complete_window_count": "1", "estimated_savings_eur": saving}
+        }
+        return definition.comparable_evidence(components, *verdicts)
+
+    assert (side(before[1], before[0], after[0]) != side(after[1], after[0])) is changed
+
+
+def test_changed_saving_of_an_estimated_month_supersedes(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    decision = _decide(household)
+    household.run()
+    assert _superseded(household, decision) == []
+    household.snapshot({"2026-03": _month("52.0", "2026-03")}, at=NOW + timedelta(minutes=5))
+    household.run(NOW + timedelta(minutes=5))
+    assert len(_superseded(household, decision)) == 1
+
+
+def test_stale_manual_refresh_does_not_supersede_a_decision(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    decision = _decide(household)
+    household.refresh(NOW + timedelta(hours=6))
+    assert household.rows()["2026-03"]["verdict"] == "insufficient_evidence"
+    assert _superseded(household, decision) == []
+
+
+def test_estimated_month_that_loses_windows_supersedes(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    decision = _decide(household)
+    later = NOW + timedelta(minutes=5)
+    household.snapshot({"2026-03": _month("55.0", "2026-03", skipped=916)}, at=later)
+    household.run(later)
+    [details] = _superseded(household, decision)
+    assert details["verdict_after"] == "insufficient_evidence"
+
+
+@pytest.mark.parametrize("status", ["invalid", "unconfigured"])
+def test_unusable_profile_is_announced_until_it_is_valid_again(
+    household: Household, status: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    assert _api(household)["assessments_stopped"] is None
+    rows, events, good = household.rows(), household.events(), household.profile
+
+    household.profile = BatteryPlanProfileResolution(None, status)
+    found = NOW + timedelta(hours=1)
+    household.run_if_any(found)
+    household.run_if_any(found + timedelta(hours=6))  # a new process, as after a restart
+    payload = _api(household)
+    stopped = payload["assessments_stopped"]
+    assert stopped["reason"] == f"profile_{status}"
+    assert stopped["since"] == found.isoformat()
+    assert stopped["checked_at"] == (found + timedelta(hours=6)).isoformat()
+    assert "first seen 2026-04-10 13:00 UTC. Assessments have stopped" in stopped["message"]
+    assert payload["source_checks"] == []
+    assert (household.rows(), household.events()) == (rows, events)
+
+    household.profile = good
+    household.run(found + timedelta(hours=7))
+    payload = _api(household)
+    assert payload["assessments_stopped"] is None
+    # The source went stale meanwhile; that note is separate.
+    assert [check["state"] for check in payload["source_checks"]] == ["kept"]
+
+
+def test_kept_notes_survive_a_broken_profile(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    household.run(NOW + timedelta(hours=6))
+    household.profile = BatteryPlanProfileResolution(None, "invalid")
+    household.run(NOW + timedelta(hours=7))
+    payload = _api(household)
+    assert payload["assessments_stopped"] is not None
+    assert [check["month"] for check in payload["source_checks"]] == ["2026-03"]
+    [event] = household.events()
+    assert event["source_check"]["state"] == "kept"
+
+
+def test_profile_never_set_up_is_one_log_line_and_no_notice(
+    household: Household, caplog: pytest.LogCaptureFixture
+) -> None:
+    household.profile = BatteryPlanProfileResolution(None, "unconfigured")
+    runner = household.runner()
+    with caplog.at_level(logging.INFO, logger="test"):
+        for hours in (0, 6, 12):
+            assert runner.maybe_run(now=NOW + timedelta(hours=hours)) is None
+    [record] = caplog.records
+    assert record.getMessage() == (
+        f"{BATTERY_PLAN_PROFILE_ENV} is not set; battery-plan assessments are off"
+    )
+    assert _api(household)["assessments_stopped"] is None
+
+
+def test_corrected_profile_is_noticed_without_waiting_for_the_interval(
+    household: Household, caplog: pytest.LogCaptureFixture
+) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    good, household.profile = household.profile, BatteryPlanProfileResolution(None, "invalid")
+    runner = household.runner()
+    with caplog.at_level(logging.WARNING, logger="test"):
+        runner.maybe_run(now=NOW)
+        runner.maybe_run(now=NOW + timedelta(minutes=15))
+    assert len(caplog.records) == 1
+    household.profile = good
+    household.now = NOW + timedelta(minutes=30)
+    household.snapshot({"2026-03": _month("55.0", "2026-03")}, at=household.now)
+    result = runner.maybe_run(now=household.now)
+    assert result is not None and result["status"] == "published"
+
+
+def _refresh_command(
+    household: Household, monkeypatch: pytest.MonkeyPatch, profile: object
+) -> tuple[int, dict[str, Any], str]:
+    path = household.settings.data_dir / "profile.json"
+    path.write_text(json.dumps(profile), encoding="utf-8")
+    monkeypatch.setenv(BATTERY_PLAN_PROFILE_ENV, str(path))
+    output, errors = io.StringIO(), io.StringIO()
+    code = main(
+        ["refresh-battery-plan-outcome"],
+        stdout=output,
+        stderr=errors,
+        settings=household.settings,
+    )
+    return code, json.loads(output.getvalue()), errors.getvalue()
+
+
+def test_manual_refresh_fails_and_claims_nothing_with_an_invalid_profile(
+    household: Household, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = {"entity_map": {"battery_savings": SAVINGS_ENTITY}, "household_timezone": TIMEZONE}
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    code, result, _ = _refresh_command(household, monkeypatch, good)
+    assert (code, result["refreshed"]) == (0, ["mart_battery_plan_outcome"])
+    rows = household.rows()
+
+    code, result, errors = _refresh_command(
+        household, monkeypatch, {**good, "household_timezone": "Europe/Helsinky"}
+    )
+    assert code == 1
+    assert (result["refreshed"], result["published"]) == ([], [])
+    assert result["profile_status"] == "invalid"
+    assert BATTERY_PLAN_PROFILE_ENV in errors
+    assert household.rows() == rows
+    assert _api(household)["assessments_stopped"]["reason"] == "profile_invalid"
+
+    # Nothing to assess is not a failure, but not a refresh either.
+    code, result, _ = _refresh_command(
+        household, monkeypatch, {**good, "first_decision_month": "2090-01"}
+    )
+    assert (code, result["refreshed"]) == (0, [])
+    assert _api(household)["assessments_stopped"] is None

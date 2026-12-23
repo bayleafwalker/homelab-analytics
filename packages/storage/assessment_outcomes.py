@@ -9,7 +9,9 @@ correction can name the event it supersedes. Rows are never updated.
 Source checks are separate and mutable: for a month whose source could not be
 read at the latest unattended check they say whether the published result was
 kept or the first result is still waited for, and since when. They describe the
-source now, not the result, so they are never part of an event.
+source now, not the result, so they are never part of an event. One more row,
+with ``ASSESSMENTS_STOPPED_PERIOD`` as its period, says that no month is
+assessed at all, because the profile cannot be used.
 """
 
 from __future__ import annotations
@@ -32,11 +34,14 @@ class AssessmentOutcomeRevision:
     recorded_at: datetime
 
 
+ASSESSMENTS_STOPPED_PERIOD = "*"
+
+
 @dataclass(frozen=True)
 class AssessmentSourceCheck:
     assessment_key: str
     period: str
-    state: str  # kept | waiting
+    state: str  # kept | waiting; or, for all months, profile_invalid | profile_unconfigured
     reason_codes: tuple[str, ...]
     since: datetime  # first check in this state
     assessed_at: str | None  # of the kept result; None while waiting

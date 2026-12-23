@@ -48,7 +48,9 @@ ledger.
   a run that stopped after writing the marts loses no result.
 - **Withheld figures.** An `insufficient_evidence` month has no saving or net
   benefit in the marts, API or page. Rows written by earlier releases are
-  corrected when read, and in the marts at the next run.
+  corrected when read, and in the marts at the next run. A decision that pinned
+  such a figure is not superseded by its removal; a changed source or verdict
+  still supersedes it.
 - **Why the control plane.** Both export paths already read it, it survives a
   warehouse rebuild, and it needs no warehouse handle. The existing
   `reporting_publication_snapshot` table was not used: it keeps one snapshot per

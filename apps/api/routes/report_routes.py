@@ -15,6 +15,8 @@ from apps.api.response_models import (
 )
 from packages.application.use_cases.assessment_source_check import (
     AssessmentSourceCheckView,
+    AssessmentsStoppedView,
+    assessments_stopped,
     list_source_checks,
 )
 from packages.application.use_cases.domain_cards import DomainCard, compose_domain_cards
@@ -327,6 +329,7 @@ BATTERY_PLAN_OUTCOME_RESPONSE_MODEL = build_rows_response_model(
         "values": (list[BATTERY_PLAN_OUTCOME_VALUE_ROW_MODEL], ...),  # type: ignore[valid-type]
         "publication_keys": (list[str], ...),
         "source_checks": (list[AssessmentSourceCheckView], ...),
+        "assessments_stopped": (AssessmentsStoppedView | None, None),
     },
 )
 UTILITY_COST_TREND_RESPONSE_MODEL = build_rows_response_model(
@@ -883,8 +886,10 @@ def register_report_routes(
         ``rows`` are verdict rows (one per decision month); ``values`` are the
         per-value disclosures. Freshness is that of the assessment;
         ``source_checks`` names months whose result was kept, or is not
-        published yet, because the source could not be read lately. Estimates
-        are never realized savings and the response authorizes no action.
+        published yet, because the source could not be read lately;
+        ``assessments_stopped`` says that no month is assessed any more, because
+        the profile cannot be used. Estimates are never realized savings and the
+        response authorizes no action.
         """
         if resolved_reporting_service is None:
             raise HTTPException(status_code=404, detail="Requires a transformation service.")
@@ -907,6 +912,11 @@ def register_report_routes(
                 control_plane_store,
                 assessment_key=BATTERY_PLAN_DECISION.decision_key,
                 month=decision_month,
+            ),
+            "assessments_stopped": assessments_stopped(
+                control_plane_store,
+                assessment_key=BATTERY_PLAN_DECISION.decision_key,
+                has_results=bool(rows),
             ),
         }
 

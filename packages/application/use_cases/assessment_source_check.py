@@ -1,6 +1,7 @@
-"""What readers are told when a month's source could not be read lately.
+"""What readers are told when results are older than they look.
 
-One wording for the API, the battery-plan page and the outcome feed.
+Either a month's source could not be read lately, or the profile cannot be used
+and nothing is assessed at all. One wording for the API, the battery-plan page and the outcome feed.
 """
 
 from __future__ import annotations
@@ -12,7 +13,11 @@ from pydantic import BaseModel
 from packages.domains.utilities.pipelines.battery_plan_reconcile import (
     SOURCE_NOT_CURRENT_REASONS,
 )
-from packages.storage.assessment_outcomes import AssessmentOutcomeStore, AssessmentSourceCheck
+from packages.storage.assessment_outcomes import (
+    ASSESSMENTS_STOPPED_PERIOD,
+    AssessmentOutcomeStore,
+    AssessmentSourceCheck,
+)
 
 
 class AssessmentSourceCheckView(BaseModel):
@@ -28,6 +33,77 @@ class AssessmentSourceCheckView(BaseModel):
     reason_codes: list[str]
 
 
+class AssessmentsStoppedView(BaseModel):
+    reason: str  # profile_invalid | profile_unconfigured
+    message: str
+    since: str  # first check that found it
+    checked_at: str
+
+
+_STOPPED_CAUSES = {
+    "profile_invalid": "The battery-plan profile is missing, unreadable or malformed",
+    "profile_unconfigured": "No battery-plan profile is configured",
+}
+
+
+def record_profile_status(
+    store: object, *, assessment_key: str, status: str, now: datetime
+) -> None:
+    """Note that assessments have stopped, or clear the note once they can run."""
+    if not isinstance(store, AssessmentOutcomeStore):
+        return
+    checks = store.list_assessment_source_checks(assessment_key=assessment_key)
+    months = [check for check in checks if check.period != ASSESSMENTS_STOPPED_PERIOD]
+    if status == "configured":
+        if months != checks:
+            store.replace_assessment_source_checks(assessment_key, months)
+        return
+    state = f"profile_{status}"
+    since = next(
+        (
+            check.since
+            for check in checks
+            if check.period == ASSESSMENTS_STOPPED_PERIOD and check.state == state
+        ),
+        now,
+    )
+    stopped = AssessmentSourceCheck(
+        assessment_key=assessment_key,
+        period=ASSESSMENTS_STOPPED_PERIOD,
+        state=state,
+        reason_codes=(),
+        since=since,
+        assessed_at=None,
+        source_last_period_end=None,
+        checked_at=now,
+    )
+    store.replace_assessment_source_checks(assessment_key, [*months, stopped])
+
+
+def assessments_stopped(
+    store: object, *, assessment_key: str, has_results: bool
+) -> AssessmentsStoppedView | None:
+    if not isinstance(store, AssessmentOutcomeStore):
+        return None
+    for check in store.list_assessment_source_checks(assessment_key=assessment_key):
+        if check.period != ASSESSMENTS_STOPPED_PERIOD:
+            continue
+        # Never set up is not a fault; set up once and then removed is news.
+        if check.state == "profile_unconfigured" and not has_results:
+            return None
+        since = _when(check.since)
+        return AssessmentsStoppedView(
+            reason=check.state,
+            message=(
+                f"{_STOPPED_CAUSES[check.state]}, first seen {since}. Assessments have "
+                "stopped; any results shown are from before."
+            ),
+            since=check.since.isoformat(),
+            checked_at=check.checked_at.isoformat(),
+        )
+    return None
+
+
 def list_source_checks(
     store: object, *, assessment_key: str, month: str | None = None
 ) -> list[AssessmentSourceCheckView]:
@@ -36,7 +112,7 @@ def list_source_checks(
     return [
         _view(check)
         for check in store.list_assessment_source_checks(assessment_key=assessment_key)
-        if month is None or check.period == month
+        if check.period != ASSESSMENTS_STOPPED_PERIOD and month in (None, check.period)
     ]
 
 

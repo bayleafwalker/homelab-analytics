@@ -160,6 +160,12 @@ unknown `household_timezone`, makes the whole profile invalid. An invalid
 profile, or one that selects no closed month, leaves published months as they
 are.
 
+While the profile is missing, unreadable or malformed, assessments stop. The
+page and `assessments_stopped` in `GET /reports/battery-plan-outcome` say so and
+since when; the same applies when the variable is unset but results exist. The
+worker logs the change once, looks again after 15 minutes and clears the notice
+when the profile is valid. An unset variable is read again only after a restart.
+
 The worker loop runs the assessment when no dispatch is in flight, at start and
 then every `HOMELAB_ANALYTICS_ASSESSMENT_INTERVAL_SECONDS`:
 
@@ -179,7 +185,8 @@ then every `HOMELAB_ANALYTICS_ASSESSMENT_INTERVAL_SECONDS`:
   and never stops the loop. `homelab_analytics_worker_assessments_total` counts
   runs by outcome.
 
-`refresh-battery-plan-outcome` still publishes whatever it finds at once,
+`refresh-battery-plan-outcome` exits 1 when the profile is unset or invalid.
+Otherwise it still publishes whatever it finds at once,
 including a stale result. Run it with the worker stopped or accept that it may
 fail with a warehouse lock error: DuckDB admits one writing process at a time.
 
