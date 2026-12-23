@@ -73,10 +73,8 @@ export function packActionNotice(status, refused = false) {
  * @param {string} packKey
  */
 export function packActionRedirect(request, outcome, packKey) {
-  const target = new URL("/control/packs", request.url);
-  target.searchParams.set(outcome.kind, outcome.key);
-  target.searchParams.set("pack", packKey);
-  return target;
+  const query = new URLSearchParams({ [outcome.kind]: outcome.key, pack: packKey });
+  return `/control/packs?${query}`;
 }
 
 /**

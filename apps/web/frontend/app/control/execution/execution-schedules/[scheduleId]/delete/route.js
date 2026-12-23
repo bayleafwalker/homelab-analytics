@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
@@ -14,13 +14,13 @@ export async function POST(request, { params }) {
     params: { path: { schedule_id: params.scheduleId } }
   });
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/execution?error=execution-schedule-delete-failed", request.url),
+    return redirectTo(
+      "/control/execution?error=execution-schedule-delete-failed",
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL("/control/execution?notice=execution-schedule-deleted", request.url),
+  return redirectTo(
+    "/control/execution?notice=execution-schedule-deleted",
     { status: 303 }
   );
 }

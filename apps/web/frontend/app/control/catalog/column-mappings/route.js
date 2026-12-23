@@ -1,9 +1,9 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
 import { parseRulesSpec } from "@/lib/config-spec";
+import { redirectTo } from "@/lib/redirect";
 
 /** @param {Request} request */
 export async function POST(request) {
@@ -15,8 +15,8 @@ export async function POST(request) {
       parseRulesSpec(formData.get("rules_spec"))
     );
   } catch {
-    return NextResponse.redirect(
-      new URL("/control/catalog?error=column-mapping-failed", request.url),
+    return redirectTo(
+      "/control/catalog?error=column-mapping-failed",
       { status: 303 }
     );
   }
@@ -31,13 +31,13 @@ export async function POST(request) {
     }
   });
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/catalog?error=column-mapping-failed", request.url),
+    return redirectTo(
+      "/control/catalog?error=column-mapping-failed",
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL("/control/catalog?notice=column-mapping-created", request.url),
+  return redirectTo(
+    "/control/catalog?notice=column-mapping-created",
     { status: 303 }
   );
 }

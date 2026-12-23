@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 function normalizeIssue(issue) {
   return {
@@ -66,15 +66,15 @@ export async function proxyUploadRequest(
     payload = null;
   }
   if (!response.ok || !payload?.run?.run_id) {
-    const redirectUrl = new URL(`/upload?error=${failureCode}`, request.url);
+    const query = new URLSearchParams({ error: failureCode });
     const feedback = buildUploadFeedback(response, payload, failureCode);
     if (feedback.detail || feedback.issues.length > 0 || feedback.runId) {
-      redirectUrl.searchParams.set("feedback", encodeUploadFeedback(feedback));
+      query.set("feedback", encodeUploadFeedback(feedback));
     }
-    return NextResponse.redirect(redirectUrl, { status: 303 });
+    return redirectTo(`/upload?${query}`, { status: 303 });
   }
-  return NextResponse.redirect(
-    new URL(`/ingest-summary/${payload.run.run_id}`, request.url),
+  return redirectTo(
+    `/ingest-summary/${payload.run.run_id}`,
     { status: 303 }
   );
 }

@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendJsonRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
@@ -15,20 +15,20 @@ export async function POST(request, { params }) {
   });
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL(`/runs/${params.runId}?error=retry-failed`, request.url),
+    return redirectTo(
+      `/runs/${params.runId}?error=retry-failed`,
       { status: 303 }
     );
   }
 
   const retriedRunId = data?.run?.run_id;
   if (!retriedRunId) {
-    return NextResponse.redirect(new URL(`/runs/${params.runId}`, request.url), {
+    return redirectTo(`/runs/${params.runId}`, {
       status: 303
     });
   }
-  return NextResponse.redirect(
-    new URL(`/runs/${retriedRunId}?notice=retry-created&retry_of=${params.runId}`, request.url),
+  return redirectTo(
+    `/runs/${retriedRunId}?notice=retry-created&retry_of=${params.runId}`,
     { status: 303 }
   );
 }

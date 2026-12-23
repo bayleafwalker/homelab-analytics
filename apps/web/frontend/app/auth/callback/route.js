@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest, copyBackendSetCookies } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /** @param {import("next/server").NextRequest} request */
 export async function GET(request) {
@@ -20,7 +20,7 @@ export async function GET(request) {
     }
   });
   const location = response.headers.get("location") || "/login?error=oidc-failed";
-  const redirectResponse = NextResponse.redirect(new URL(location, request.url), {
+  const redirectResponse = redirectTo(location, {
     status: response.status === 302 || response.status === 303 ? response.status : 303
   });
   copyBackendSetCookies(response, redirectResponse.headers);

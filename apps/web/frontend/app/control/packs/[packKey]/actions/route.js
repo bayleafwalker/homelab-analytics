@@ -1,6 +1,5 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
 import {
@@ -9,6 +8,7 @@ import {
   packActionNotice,
   packActionRedirect
 } from "@/lib/pack-lifecycle";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * Apply one pack lifecycle change confirmed from the dry-run preview.
@@ -22,7 +22,7 @@ import {
 export async function POST(request, { params }) {
   const { action, version, reason } = await packActionForm(request);
   if (!isPackAction(action) || !reason) {
-    return NextResponse.redirect(
+    return redirectTo(
       packActionRedirect(request, packActionNotice(422), params.packKey),
       { status: 303 }
     );
@@ -37,7 +37,7 @@ export async function POST(request, { params }) {
     const payload = await response.json().catch(() => null);
     refused = Boolean(payload?.detail?.plan);
   }
-  return NextResponse.redirect(
+  return redirectTo(
     packActionRedirect(request, packActionNotice(response.status, refused), params.packKey),
     { status: 303 }
   );

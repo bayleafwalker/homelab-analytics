@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendJsonRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
@@ -19,21 +19,15 @@ export async function POST(request, { params }) {
   );
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL(
-        `/homelab?notice=approval-resolution-failed&action_id=${encodeURIComponent(params.actionId)}`,
-        request.url
-      ),
+    return redirectTo(
+      `/homelab?notice=approval-resolution-failed&action_id=${encodeURIComponent(params.actionId)}`,
       { status: 303 }
     );
   }
 
   const resolvedActionId = data?.action_id || params.actionId;
-  return NextResponse.redirect(
-    new URL(
-      `/homelab?notice=approval-approved&action_id=${encodeURIComponent(resolvedActionId)}`,
-      request.url
-    ),
+  return redirectTo(
+    `/homelab?notice=approval-approved&action_id=${encodeURIComponent(resolvedActionId)}`,
     { status: 303 }
   );
 }

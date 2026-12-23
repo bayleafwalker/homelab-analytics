@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendJsonRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
@@ -21,14 +21,14 @@ export async function POST(request, { params }) {
   );
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/execution?error=ingestion-process-failed", request.url),
+    return redirectTo(
+      "/control/execution?error=ingestion-process-failed",
       { status: 303 }
     );
   }
   const runId = data?.result?.run_ids?.[0];
-  return NextResponse.redirect(
-    new URL(runId ? `/runs/${runId}` : "/control/execution", request.url),
+  return redirectTo(
+    runId ? `/runs/${runId}` : "/control/execution",
     { status: 303 }
   );
 }

@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * Form-post handlers shared by the decision pages under /utilities. Every
@@ -29,7 +29,7 @@ export function toAwareTimestamp(value) {
  * @param {string} value
  */
 function back(request, pagePath, key, value) {
-  return NextResponse.redirect(new URL(`${pagePath}?${key}=${value}`, request.url), {
+  return redirectTo(`${pagePath}?${key}=${value}`, {
     status: 303
   });
 }

@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest, copyBackendSetCookies } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Response} response
@@ -11,7 +11,7 @@ import { backendRequest, copyBackendSetCookies } from "@/lib/backend";
  */
 function redirectWithBackendCookies(response, request, fallbackPath) {
   const location = response.headers.get("location") || fallbackPath;
-  const redirectResponse = NextResponse.redirect(new URL(location, request.url), {
+  const redirectResponse = redirectTo(location, {
     status: response.status === 302 || response.status === 303 ? response.status : 303
   });
   copyBackendSetCookies(response, redirectResponse.headers);
@@ -40,12 +40,12 @@ export async function POST(request) {
 
   if (response.status !== 200) {
     const error = response.status === 429 ? "locked-out" : "invalid-credentials";
-    return NextResponse.redirect(new URL(`/login?error=${error}`, request.url), {
+    return redirectTo(`/login?error=${error}`, {
       status: 303
     });
   }
 
-  const redirectResponse = NextResponse.redirect(new URL("/", request.url), {
+  const redirectResponse = redirectTo("/", {
     status: 303
   });
   copyBackendSetCookies(response, redirectResponse.headers);

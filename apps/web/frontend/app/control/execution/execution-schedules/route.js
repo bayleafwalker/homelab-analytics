@@ -1,8 +1,8 @@
 // @ts-check
 
-import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
+import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {FormDataEntryValue | null} value
@@ -30,13 +30,13 @@ export async function POST(request) {
   });
 
   if (!response.ok) {
-    return NextResponse.redirect(
-      new URL("/control/execution?error=execution-schedule-failed", request.url),
+    return redirectTo(
+      "/control/execution?error=execution-schedule-failed",
       { status: 303 }
     );
   }
-  return NextResponse.redirect(
-    new URL("/control/execution?notice=execution-schedule-created", request.url),
+  return redirectTo(
+    "/control/execution?notice=execution-schedule-created",
     { status: 303 }
   );
 }
