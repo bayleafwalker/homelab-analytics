@@ -15,7 +15,9 @@ Which months: an explicit ``decision_months`` list is used as given. Without
 one, closed household-local months are selected: every month from
 ``first_decision_month`` when that is set, otherwise the months of the last
 ``DEFAULT_LOOKBACK_MONTHS`` that the source has evidence for or that are already
-published, and always the latest closed month so a gap is stated.
+published, and always the latest closed month so a gap is stated. A month that
+has not closed is never assessed, and when no closed month is selected the
+published marts are left alone.
 
 Verdict guard: only a fully qualified assessment (no reason codes, fresh
 source, complete coverage) can yield ``benefit_estimated``; everything else is
@@ -35,13 +37,14 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from packages.domains.utilities.battery_plan_decision import (
     BATTERY_PLAN_DECISION,
     BATTERY_PLAN_FRESHNESS_LIMIT_MINUTES,
     BATTERY_PLAN_MIN_COVERAGE_PCT,
 )
+from packages.domains.utilities.pipelines.battery_plan_disclosure import disclose_outcome
 from packages.domains.utilities.pipelines.battery_plan_models import (
     MART_BATTERY_PLAN_OUTCOME_COLUMNS,
     MART_BATTERY_PLAN_OUTCOME_TABLE,
@@ -59,7 +62,7 @@ BATTERY_PLAN_PROFILE_ENV = "HOMELAB_ANALYTICS_BATTERY_PLAN_PROFILE"
 # Without an explicit month list or start month, closed months older than this
 # are not assessed.
 DEFAULT_LOOKBACK_MONTHS = 12
-_FIRST_MONTH_PATTERN = re.compile(r"20\d{2}-(0[1-9]|1[0-2])")
+_MONTH_PATTERN = re.compile(r"20\d{2}-(0[1-9]|1[0-2])")
 
 _FLOW_VALUES: tuple[tuple[str, str, str, str], ...] = (
     ("grid_power_kwh", "Net grid energy", "kWh", "grid_power_kw"),
@@ -217,15 +220,18 @@ def parse_battery_plan_profile(document: object) -> BatteryPlanProfileResolution
         not isinstance(entity_map, dict)
         or not all(isinstance(k, str) and isinstance(v, str) for k, v in entity_map.items())
         or not isinstance(timezone_name, str)
+        or not _is_timezone(timezone_name)
         or not isinstance(months, list)
-        or not all(isinstance(month, str) for month in months)
+        or not all(
+            isinstance(month, str) and _MONTH_PATTERN.fullmatch(month) for month in months
+        )
         or not isinstance(freshness, int)
         or isinstance(freshness, bool)
         or freshness <= 0
         or skip_ratio is None
         or not (
             first_month is None
-            or (isinstance(first_month, str) and _FIRST_MONTH_PATTERN.fullmatch(first_month))
+            or (isinstance(first_month, str) and _MONTH_PATTERN.fullmatch(first_month))
         )
     ):
         return BatteryPlanProfileResolution(None, "invalid")
@@ -240,6 +246,14 @@ def parse_battery_plan_profile(document: object) -> BatteryPlanProfileResolution
         ),
         "configured",
     )
+
+
+def _is_timezone(name: str) -> bool:
+    try:
+        ZoneInfo(name)
+    except (LookupError, ValueError, OSError):
+        return False
+    return True
 
 
 def _skip_ratio(value: object) -> Decimal | None:
@@ -353,10 +367,17 @@ def refresh_battery_plan_outcome(
 ) -> int:
     """Assess the selected months and rebuild both marts. Returns row count."""
     inputs = read_battery_plan_inputs(store, resolution=resolution, assessed_at=assessed_at)
-    return write_battery_plan_outcome(
-        store,
-        assess_battery_plan_outcome(inputs, resolution=resolution, assessed_at=assessed_at),
-    )
+    rows = assess_battery_plan_outcome(inputs, resolution=resolution, assessed_at=assessed_at)
+    # Without a usable profile nothing is assessed: say what to configure, but
+    # only where no real result would be lost to a typo.
+    if resolution.profile is None and any(
+        row["profile_status"] == "configured" for row in inputs.published.summaries
+    ):
+        return len(inputs.published.summaries)
+    if not rows.summaries:
+        ensure_battery_plan_storage(store)
+        return len(inputs.published.summaries)
+    return write_battery_plan_outcome(store, rows)
 
 
 def get_battery_plan_outcome(
@@ -401,15 +422,11 @@ def _assessments(
                 BATTERY_PLAN_FRESHNESS_LIMIT_MINUTES,
             )
         ]
-    try:
-        timezone = ZoneInfo(profile.household_timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        timezone = None
-    months = profile.decision_months or _closed_months(
-        profile,
-        inputs,
-        assessed_at=assessed_at,
-        latest=_previous_closed_month(assessed_at, timezone or UTC),
+    latest = _previous_closed_month(assessed_at, ZoneInfo(profile.household_timezone))
+    months = (
+        tuple(month for month in profile.decision_months if month <= latest)
+        if profile.decision_months
+        else _closed_months(profile, inputs, assessed_at=assessed_at, latest=latest)
     )
     results = []
     for month in dict.fromkeys(months):
@@ -613,7 +630,7 @@ def build_battery_plan_outcome_rows(
         "source_run_ids_json": _json(list(lineage.get("source_run_ids") or [])),
         "source_report_ingested_at": lineage.get("source_report_ingested_at"),
     }
-    return summary, value_rows
+    return disclose_outcome(summary, value_rows)
 
 
 def _guarded_verdict(

@@ -12,6 +12,9 @@ writes the marts; a CronJob would be one more writer competing for the lock
 3. opens the warehouse for writing only when a result changed or an earlier
    run did not finish, and closes it again.
 
+Months whose source cannot be read are recorded as source checks in the control
+plane, so readers see that a result was kept and a wait survives a restart.
+
 A failure is logged and retried later; it never leaves the loop.
 """
 
@@ -19,7 +22,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -41,6 +44,8 @@ from packages.domains.utilities.pipelines.battery_plan_outcome import (
     read_battery_plan_inputs,
 )
 from packages.domains.utilities.pipelines.battery_plan_reconcile import (
+    SOURCE_NOT_CURRENT_REASONS,
+    HeldMonth,
     reconcile_battery_plan_outcome,
 )
 from packages.pipelines.battery_plan_outcome_publication import (
@@ -51,16 +56,13 @@ from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.transformation_service import TransformationService
 from packages.shared.metrics import MetricsRegistry, metrics_registry
 from packages.shared.settings import AppSettings
-from packages.storage.assessment_outcomes import AssessmentOutcomeStore
+from packages.storage.assessment_outcomes import AssessmentOutcomeStore, AssessmentSourceCheck
 from packages.storage.control_plane import ControlPlaneStore
 from packages.storage.duckdb_store import DuckDBStore
 
 # After a failure, or while a month waits for its source, look again no sooner
 # than this (or the interval, if shorter).
 RETRY_SECONDS = 900
-# A source that stays unreadable this long is itself the finding: months not
-# published yet are then published as insufficient evidence.
-MAX_SOURCE_WAIT = timedelta(hours=24)
 
 ServiceBuilder = Callable[[], tuple[TransformationService, ReportingService]]
 
@@ -75,11 +77,14 @@ def publish_and_record_battery_plan(
     """Publish, trace corrected decisions, then log changed results.
 
     The log comes last: a result missing from it marks a run that did not
-    finish, and the next unattended run publishes again.
+    finish, and the next unattended run publishes again. What the marts hold is
+    logged before it is overwritten, so a result is not lost when the source
+    changes between the unfinished run and the next one.
     """
     # Imported here: the command handlers import this module.
     from apps.worker.command_handlers.decision_commands import trace_decision_evidence
 
+    earlier_events = _record_published(transformation_service, control_plane)
     result = publish_battery_plan_outcome(
         transformation_service,
         reporting_service,
@@ -89,18 +94,43 @@ def publish_and_record_battery_plan(
     trace = trace_decision_evidence(
         control_plane, reporting_service, decision_key=BATTERY_PLAN_DECISION_KEY
     )
+    events = [*earlier_events, *_record_published(transformation_service, control_plane)]
+    if assessed is None:
+        _drop_answered_checks(control_plane, result.outcomes)
     return {
+        "profile_status": transformation_service.battery_plan_profile_loader().status,
         "refreshed": result.refreshed,
         "published": result.published,
         "lineage_run_ids": result.lineage_run_ids,
         "outcomes": result.outcomes,
         "decision_evidence_trace": trace,
-        "assessment_events": record_assessment_outcomes(
-            control_plane,
-            read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_TABLE),
-            read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE),
-        ),
+        "assessment_events": events,
     }
+
+
+def _record_published(
+    transformation_service: TransformationService, control_plane: ControlPlaneStore
+) -> list[str]:
+    return record_assessment_outcomes(
+        control_plane,
+        read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_TABLE),
+        read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE),
+    )
+
+
+def _drop_answered_checks(
+    control_plane: ControlPlaneStore, outcomes: list[dict[str, object]]
+) -> None:
+    """A manual refresh publishes what it finds; only untouched rows stay kept."""
+    if not isinstance(control_plane, AssessmentOutcomeStore):
+        return
+    assessed_at = {row["decision_month"]: row["assessed_at"] for row in outcomes}
+    checks = control_plane.list_assessment_source_checks(assessment_key=BATTERY_PLAN_DECISION_KEY)
+    remaining = [
+        check for check in checks if assessed_at.get(check.period) == check.assessed_at
+    ]
+    if remaining != checks:
+        control_plane.replace_assessment_source_checks(BATTERY_PLAN_DECISION_KEY, remaining)
 
 
 class BatteryPlanAssessmentRunner:
@@ -122,10 +152,9 @@ class BatteryPlanAssessmentRunner:
         self._logger = logger
         self._registry = registry
         self._profile_loader = profile_loader
-        # Kept in memory: a restart only causes one more check, and a check
-        # that finds nothing changed writes nothing.
+        # Kept in memory: a restart only causes one more check. How long a month
+        # has waited is stored, so restarts cannot postpone it for ever.
         self._next_due: datetime | None = None
-        self._source_not_current_since: datetime | None = None
 
     def maybe_run(self, *, now: datetime | None = None) -> dict[str, Any] | None:
         interval = self._settings.assessment_interval_seconds
@@ -172,26 +201,28 @@ class BatteryPlanAssessmentRunner:
         finally:
             store.close()
 
+        assessed = assess_battery_plan_outcome(inputs, resolution=resolution, assessed_at=now)
+        if not assessed.summaries:
+            return {"status": "no_closed_month", "waiting_months": [], "source_current": True}
+        previous = self._source_checks()
         plan = reconcile_battery_plan_outcome(
             inputs.published,
-            assess_battery_plan_outcome(inputs, resolution=resolution, assessed_at=now),
+            assessed,
             assessed_at=now,
-            timezone=_timezone(profile),
-            wait_for_source=(
-                self._source_not_current_since is None
-                or now - self._source_not_current_since < MAX_SOURCE_WAIT
-            ),
+            timezone=ZoneInfo(profile.household_timezone),
+            not_current_since={
+                month: check.since
+                for month, check in previous.items()
+                if check.state == "waiting"
+                and SOURCE_NOT_CURRENT_REASONS & set(check.reason_codes)
+            },
         )
-        if not plan.source_not_current:
-            self._source_not_current_since = None
-        elif self._source_not_current_since is None:
-            self._source_not_current_since = now
 
         result: dict[str, Any] = {
             "status": "unchanged",
             "changed_months": list(plan.changed_months),
-            "retained_months": list(plan.retained_months),
-            "waiting_months": list(plan.waiting_months),
+            "retained_months": [held.month for held in plan.retained_months],
+            "waiting_months": [held.month for held in plan.waiting_months],
             "source_current": not plan.source_not_current,
         }
         if plan.needs_write or self._unrecorded(plan.rows, now):
@@ -208,7 +239,29 @@ class BatteryPlanAssessmentRunner:
                 transformation_service.store.close()
             result["status"] = "published"
             result["assessment_events"] = published["assessment_events"]
+        checks = [
+            _source_check(held, state, previous.get(held.month), now)
+            for state, months in (
+                ("kept", plan.retained_months),
+                ("waiting", plan.waiting_months),
+            )
+            for held in months
+        ]
+        if (checks or previous) and isinstance(self._control_plane, AssessmentOutcomeStore):
+            self._control_plane.replace_assessment_source_checks(
+                BATTERY_PLAN_DECISION_KEY, checks
+            )
         return result
+
+    def _source_checks(self) -> dict[str, AssessmentSourceCheck]:
+        if not isinstance(self._control_plane, AssessmentOutcomeStore):
+            return {}
+        return {
+            check.period: check
+            for check in self._control_plane.list_assessment_source_checks(
+                assessment_key=BATTERY_PLAN_DECISION_KEY
+            )
+        }
 
     def _unrecorded(self, rows: BatteryPlanOutcomeRows, now: datetime) -> bool:
         return isinstance(self._control_plane, AssessmentOutcomeStore) and bool(
@@ -218,8 +271,24 @@ class BatteryPlanAssessmentRunner:
         )
 
 
-def _timezone(profile: BatteryPlanEvidenceProfile) -> tzinfo:
-    try:
-        return ZoneInfo(profile.household_timezone)
-    except (LookupError, ValueError):
-        return UTC
+def _source_check(
+    held: HeldMonth, state: str, previous: AssessmentSourceCheck | None, now: datetime
+) -> AssessmentSourceCheck:
+    # The same condition continues, unless the month was held for another cause.
+    continues = (
+        previous is not None
+        and previous.state == state
+        and bool(SOURCE_NOT_CURRENT_REASONS & set(previous.reason_codes))
+        == held.source_not_current
+    )
+    return AssessmentSourceCheck(
+        assessment_key=BATTERY_PLAN_DECISION_KEY,
+        period=held.month,
+        state=state,
+        reason_codes=held.reason_codes,
+        since=previous.since if previous is not None and continues else now,
+        assessed_at=held.kept_assessed_at,
+        source_last_period_end=held.source_last_period_end
+        or (previous.source_last_period_end if previous is not None and continues else None),
+        checked_at=now,
+    )

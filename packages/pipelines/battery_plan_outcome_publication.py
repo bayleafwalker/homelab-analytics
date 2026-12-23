@@ -100,6 +100,7 @@ def publish_battery_plan_outcome(
             {
                 "assessment_id": row["assessment_id"],
                 "decision_month": row["decision_month"],
+                "assessed_at": row["assessed_at"],
                 "verdict": row["verdict"],
                 "evidence_status": row["evidence_status"],
                 "reason_codes": json.loads(str(row["reason_codes_json"])),

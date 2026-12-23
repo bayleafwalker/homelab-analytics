@@ -509,11 +509,8 @@ def build_battery_section(inputs: BriefInputs) -> SectionDraft:
         )
         remediation = str(row.get("remediation") or "") or None
     coverage = _decimal(row.get("coverage_pct"))
-    detail = (
-        f"Coverage {coverage:g}% of five-minute windows; source {row.get('freshness_status')}."
-        if coverage is not None
-        else None
-    )
+    coverage_text = f"{coverage:g}% of five-minute windows" if coverage is not None else "unknown"
+    detail = f"Coverage {coverage_text}; source {row.get('freshness_status')} when assessed."
     item = BriefItem(
         item_id=f"battery:{month}",
         severity=severity,

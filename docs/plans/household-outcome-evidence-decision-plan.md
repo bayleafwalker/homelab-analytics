@@ -40,6 +40,15 @@ ledger.
 - **What is not known.** Results replaced before this table existed were not
   kept. Each month's first event is the first result recorded since then, not
   necessarily the first ever published, and `history_coverage` says so.
+- **Kept results.** When the source cannot be read, a published month stays and
+  `assessment_source_checks` (SQLite `0017`, Postgres `0027`) records that. The
+  API, page and feed show it as `source_check`, outside the event's `data`, so
+  event ids do not depend on the state of the source.
+- **Unfinished runs.** What the marts hold is logged before it is overwritten, so
+  a run that stopped after writing the marts loses no result.
+- **Withheld figures.** An `insufficient_evidence` month has no saving or net
+  benefit in the marts, API or page. Rows written by earlier releases are
+  corrected when read, and in the marts at the next run.
 - **Why the control plane.** Both export paths already read it, it survives a
   warehouse rebuild, and it needs no warehouse handle. The existing
   `reporting_publication_snapshot` table was not used: it keeps one snapshot per
@@ -49,6 +58,8 @@ ledger.
   would be a competing writer on a ReadWriteOnce volume.
 
 Code: `packages/application/use_cases/assessment_outcome_reference.py`,
+`packages/application/use_cases/assessment_source_check.py`,
+`packages/domains/utilities/pipelines/battery_plan_disclosure.py`,
 `packages/domains/utilities/pipelines/battery_plan_reconcile.py`,
 `apps/worker/battery_plan_assessment.py`. Tests:
 `tests/test_battery_plan_assessment.py`. Synthetic fixtures only; no live month

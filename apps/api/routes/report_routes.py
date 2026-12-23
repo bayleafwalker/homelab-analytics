@@ -13,6 +13,10 @@ from apps.api.response_models import (
     build_row_union_type,
     build_rows_response_model,
 )
+from packages.application.use_cases.assessment_source_check import (
+    AssessmentSourceCheckView,
+    list_source_checks,
+)
 from packages.application.use_cases.domain_cards import DomainCard, compose_domain_cards
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
 from packages.domains.finance.pipelines.cashflow_map import (
@@ -322,6 +326,7 @@ BATTERY_PLAN_OUTCOME_RESPONSE_MODEL = build_rows_response_model(
         "decision": (dict[str, Any], ...),
         "values": (list[BATTERY_PLAN_OUTCOME_VALUE_ROW_MODEL], ...),  # type: ignore[valid-type]
         "publication_keys": (list[str], ...),
+        "source_checks": (list[AssessmentSourceCheckView], ...),
     },
 )
 UTILITY_COST_TREND_RESPONSE_MODEL = build_rows_response_model(
@@ -574,6 +579,7 @@ def register_report_routes(
     to_jsonable: Callable[[Any], Any],
     household_timezone: str = "UTC",
     capability_packs: tuple[CapabilityPack, ...] = (),
+    control_plane_store: object | None = None,
 ) -> None:
     @app.get("/reports/domain-cards", response_model=DomainCardsResponse)
     async def get_domain_cards() -> DomainCardsResponse:
@@ -875,8 +881,10 @@ def register_report_routes(
         """Review-only outcome for the named battery-plan decision.
 
         ``rows`` are verdict rows (one per decision month); ``values`` are the
-        per-value disclosures. Estimates are never realized savings and the
-        response authorizes no action.
+        per-value disclosures. Freshness is that of the assessment;
+        ``source_checks`` names months whose result was kept, or is not
+        published yet, because the source could not be read lately. Estimates
+        are never realized savings and the response authorizes no action.
         """
         if resolved_reporting_service is None:
             raise HTTPException(status_code=404, detail="Requires a transformation service.")
@@ -895,6 +903,11 @@ def register_report_routes(
                 BATTERY_PLAN_DECISION.subject_publication_key,
                 *BATTERY_PLAN_DECISION.supporting_publication_keys,
             ],
+            "source_checks": list_source_checks(
+                control_plane_store,
+                assessment_key=BATTERY_PLAN_DECISION.decision_key,
+                month=decision_month,
+            ),
         }
 
     @app.get(

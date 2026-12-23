@@ -141,6 +141,7 @@ from packages.domains.overview.pipelines.overview_models import (
     MART_RECURRING_COST_BASELINE_TABLE,
 )
 from packages.domains.utilities.pipelines.battery_plan_models import (
+    BATTERY_PLAN_OUTCOME_READ_COLUMNS,
     MART_BATTERY_PLAN_OUTCOME_COLUMNS,
     MART_BATTERY_PLAN_OUTCOME_TABLE,
     MART_BATTERY_PLAN_OUTCOME_VALUES_COLUMNS,
@@ -273,8 +274,9 @@ PUBLICATION_RELATIONS: dict[str, PublicationRelation] = {
     ),
     MART_BATTERY_PLAN_OUTCOME_TABLE: PublicationRelation(
         relation_name=MART_BATTERY_PLAN_OUTCOME_TABLE,
-        columns=MART_BATTERY_PLAN_OUTCOME_COLUMNS,
+        columns=BATTERY_PLAN_OUTCOME_READ_COLUMNS,
         order_by="decision_month DESC",
+        storage_columns=MART_BATTERY_PLAN_OUTCOME_COLUMNS,
     ),
     MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE: PublicationRelation(
         relation_name=MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE,

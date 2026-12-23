@@ -3143,8 +3143,10 @@ export interface paths {
          * @description Review-only outcome for the named battery-plan decision.
          *
          *     ``rows`` are verdict rows (one per decision month); ``values`` are the
-         *     per-value disclosures. Estimates are never realized savings and the
-         *     response authorizes no action.
+         *     per-value disclosures. Freshness is that of the assessment;
+         *     ``source_checks`` names months whose result was kept, or is not
+         *     published yet, because the source could not be read lately. Estimates
+         *     are never realized savings and the response authorizes no action.
          */
         get: operations["get_battery_plan_outcome_reports_battery_plan_outcome_get"];
         put?: never;
@@ -4348,6 +4350,25 @@ export interface components {
             /** Archived */
             archived: boolean;
         };
+        /** AssessmentSourceCheckView */
+        AssessmentSourceCheckView: {
+            /** Checked At */
+            checked_at: string;
+            /** First Seen At */
+            first_seen_at: string;
+            /** Kept From Assessed At */
+            kept_from_assessed_at: string | null;
+            /** Message */
+            message: string;
+            /** Month */
+            month: string;
+            /** Reason Codes */
+            reason_codes: string[];
+            /** Source Not Current Since */
+            source_not_current_since: string | null;
+            /** State */
+            state: string;
+        };
         /** AssistantAnswerResponseModel */
         AssistantAnswerResponseModel: {
             /** Answer */
@@ -4447,6 +4468,8 @@ export interface components {
             publication_keys: string[];
             /** Rows */
             rows: components["schemas"]["BatteryPlanOutcomeRow"][];
+            /** Source Checks */
+            source_checks: components["schemas"]["AssessmentSourceCheckView"][];
             /** Values */
             values: components["schemas"]["BatteryPlanOutcomeValueRow"][];
         };
@@ -4469,7 +4492,7 @@ export interface components {
             /** Cost Basis Method */
             cost_basis_method?: string | null;
             /** Coverage Pct */
-            coverage_pct: string;
+            coverage_pct?: string | null;
             /** Decision Key */
             decision_key: string;
             /** Decision Month */

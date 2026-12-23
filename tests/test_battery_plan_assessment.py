@@ -16,7 +16,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
+from apps.api.app import create_app
 from apps.worker.battery_plan_assessment import (
     BatteryPlanAssessmentRunner,
     publish_and_record_battery_plan,
@@ -34,6 +36,9 @@ from packages.application.use_cases.decision_outcome_reference import (
     build_outcome_references,
     outcome_reference_feed,
 )
+from packages.domains.finance.pipelines.account_transaction_service import (
+    AccountTransactionService,
+)
 from packages.domains.homelab.pipelines.ha_models import FACT_HA_STATE_CHANGE_TABLE
 from packages.domains.homelab.pipelines.ha_service import ensure_ha_storage
 from packages.domains.utilities.pipelines.battery_plan_outcome import (
@@ -48,6 +53,7 @@ from packages.shared.metrics import MetricsRegistry
 from packages.shared.settings import AppSettings
 from packages.storage.duckdb_store import DuckDBStore, WarehouseBusyError
 from packages.storage.ingestion_config import IngestionConfigRepository
+from packages.storage.run_metadata import RunMetadataRepository
 from tests.control_plane_test_support import assert_assessment_outcome_log_behaviour
 from tests.decision_lifecycle_support import (
     DECIDED_AT,
@@ -370,14 +376,19 @@ def test_event_id_is_reproducible_from_the_result_alone(tmp_path: Path) -> None:
 
 
 def test_missing_profile_is_not_logged_as_an_assessment(household: Household) -> None:
-    household.profile = _profile(decision_months=["2026-01"])
-    household.snapshot({"2026-01": _month("30.0", "2026-01")})
-    household.refresh()
-    before = household.events()
     household.profile = BatteryPlanProfileResolution(None, "invalid")
     result = household.refresh()
     assert result["outcomes"][0]["reason_codes"] == ["source_profile_invalid"]
-    assert household.events() == before
+    assert household.events() == []
+
+    # Once a result is published, a broken profile no longer replaces it.
+    household.profile = _profile(decision_months=["2026-01"])
+    household.snapshot({"2026-01": _month("30.0", "2026-01")})
+    household.refresh()
+    before, rows = household.events(), household.rows()
+    household.profile = BatteryPlanProfileResolution(None, "invalid")
+    assert household.refresh()["profile_status"] == "invalid"
+    assert (household.events(), household.rows()) == (before, rows)
 
 
 def test_decision_envelopes_are_unchanged_by_assessments(household: Household) -> None:
@@ -768,3 +779,286 @@ def test_watch_loop_survives_a_failing_assessment(
     assert code == 0
     assert payload["battery_plan_assessment"]["status"] == "failed"
     assert payload["worker_heartbeat"]["status"] == "idle"
+
+
+# --- Review follow-ups: what readers are told, and what is never overturned ---
+
+
+def _api(household: Household, now: datetime = NOW) -> dict[str, Any]:
+    transformation, reporting = household.services(now)
+    try:
+        client = TestClient(
+            create_app(
+                AccountTransactionService(
+                    landing_root=household.settings.landing_root,
+                    metadata_repository=RunMetadataRepository(
+                        household.settings.metadata_database_path
+                    ),
+                ),
+                config_repository=household.control_plane,
+                transformation_service=transformation,
+                reporting_service=reporting,
+            )
+        )
+        response = client.get("/reports/battery-plan-outcome")
+        assert response.status_code == 200, response.text
+        return response.json()
+    finally:
+        transformation.store.close()
+
+
+def _sql(household: Household, *statements: str) -> None:
+    store = DuckDBStore.open(str(household.path))
+    for statement in statements:
+        store.execute(statement)
+    store.close()
+
+
+def _as_written_by_v0_1_9(household: Household) -> None:
+    """v0.1.9 stated March's saving whatever the verdict, and February's coverage as 0."""
+    _sql(
+        household,
+        "UPDATE mart_battery_plan_outcome SET estimated_savings_eur = 55,"
+        " estimated_net_benefit_eur = 6 WHERE decision_month = '2026-03'",
+        "UPDATE mart_battery_plan_outcome_values SET is_missing = false, note = NULL,"
+        " value_numeric = CASE value_key WHEN 'estimated_savings_eur' THEN 55 ELSE 6 END"
+        " WHERE decision_month = '2026-03' AND value_role = 'estimate' AND note LIKE 'Withheld%'",
+        "UPDATE mart_battery_plan_outcome SET missing_fields_json ="
+        " replace(missing_fields_json, ',\"coverage_pct\"', '') WHERE decision_month = '2026-02'",
+        "UPDATE mart_battery_plan_outcome_values SET is_missing = false, value_numeric = 0"
+        " WHERE decision_month = '2026-02' AND value_key = 'coverage_pct'",
+    )
+    assert "coverage_pct" not in household.rows()["2026-02"]["missing_fields_json"]
+
+
+def _assert_withheld(payload: dict[str, Any], month: str) -> None:
+    [row] = [item for item in payload["rows"] if item["decision_month"] == month]
+    assert row["verdict"] == "insufficient_evidence"
+    assert row["estimated_savings_eur"] is None
+    assert row["estimated_net_benefit_eur"] is None
+    estimates = [
+        item
+        for item in payload["values"]
+        if item["decision_month"] == month and item["value_role"] == "estimate"
+    ]
+    assert estimates
+    for item in estimates:
+        assert item["value_numeric"] is None and item["is_missing"] is True
+
+
+@pytest.mark.parametrize("old_rows", [False, True])
+def test_api_withholds_the_saving_of_an_insufficient_month(
+    household: Household, old_rows: bool
+) -> None:
+    household.profile = _profile(decision_months=["2026-02", "2026-03"])
+    household.snapshot({"2026-03": _month("55.0", "2026-03", skipped=916)})
+    household.refresh()
+    if old_rows:
+        _as_written_by_v0_1_9(household)
+    payload = _api(household)
+    _assert_withheld(payload, "2026-03")
+    rows = {row["decision_month"]: row for row in payload["rows"]}
+    assert float(rows["2026-03"]["coverage_pct"]) == pytest.approx(89.7263)
+    # Nobody attested February: unknown, not 0%.
+    assert rows["2026-02"]["coverage_pct"] is None
+    [coverage] = [
+        item
+        for item in payload["values"]
+        if item["decision_month"] == "2026-02" and item["value_key"] == "coverage_pct"
+    ]
+    assert coverage["value_numeric"] is None and coverage["is_missing"] is True
+
+
+def test_rows_of_v0_1_9_are_corrected_without_a_spurious_revision(household: Household) -> None:
+    household.profile = _profile(decision_months=["2026-02", "2026-03"])
+    household.snapshot({"2026-03": _month("55.0", "2026-03", skipped=916)})
+    household.refresh()
+    events = household.events()
+    before = household.rows()
+    _as_written_by_v0_1_9(household)
+    result = household.run()
+    assert result["changed_months"] == ["2026-02", "2026-03"]
+    assert household.rows() == before
+    assert household.events() == events
+    assert household.run()["status"] == "unchanged"
+
+
+def test_a_real_saving_is_still_stated(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    payload = _api(household)
+    assert float(payload["rows"][0]["estimated_savings_eur"]) == 55
+    assert float(payload["rows"][0]["coverage_pct"]) == 100
+    assert payload["source_checks"] == []
+
+
+def test_kept_month_says_so_on_the_api_and_in_the_feed(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    [published] = household.events()
+    assert published["source_check"] is None
+    assert published["data"]["gaps"]["source_freshness_at_assessment"] == "fresh"
+
+    later = NOW + timedelta(hours=6)
+    household.run(later)
+    [check] = _api(household)["source_checks"]
+    source_end = (NOW - timedelta(minutes=5)).isoformat()
+    assert (check["month"], check["state"]) == ("2026-03", "kept")
+    assert check["kept_from_assessed_at"] == household.rows()["2026-03"]["assessed_at"]
+    assert check["source_not_current_since"] == source_end
+    assert check["message"] == (
+        "Kept from the assessment of 2026-04-10 12:00 UTC. "
+        "The source has not been current since 2026-04-10 11:55 UTC."
+    )
+    # The event itself, its id included, is untouched.
+    [event] = household.events()
+    assert event.pop("source_check") == check
+    published.pop("source_check")
+    assert event == published
+
+    # An unavailable source reports no period end; the known one is carried on.
+    household.unavailable(at=later + timedelta(hours=1))
+    household.run(later + timedelta(hours=1))
+    [check] = _api(household)["source_checks"]
+    assert check["source_not_current_since"] == source_end
+    assert check["first_seen_at"] == later.isoformat()
+
+    back = later + timedelta(hours=2)
+    household.snapshot({"2026-03": _month("55.0", "2026-03")}, at=back)
+    assert household.run(back)["status"] == "unchanged"
+    assert _api(household)["source_checks"] == []
+    assert household.events()[0]["source_check"] is None
+
+
+def test_kept_note_sits_on_the_newest_revision_only(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    corrected = NOW + timedelta(hours=1)
+    household.snapshot({"2026-03": _month("52.0", "2026-03")}, at=corrected)
+    household.run(corrected)
+    household.run(corrected + timedelta(hours=6))
+    old, new = household.events()
+    assert old["source_check"] is None
+    assert new["source_check"]["state"] == "kept"
+
+
+def test_month_the_source_dropped_is_not_called_a_stale_source(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    later = NOW + timedelta(hours=6)
+    household.snapshot({"2026-04": _month("1.0", "2026-04")}, at=later)
+    household.run(later)
+    [check] = _api(household)["source_checks"]
+    assert check["source_not_current_since"] is None
+    assert "no longer reports this month" in check["message"]
+
+
+def test_manual_refresh_answers_the_kept_note(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    later = NOW + timedelta(hours=6)
+    household.run(later)
+    household.refresh(later)
+    assert household.rows()["2026-03"]["verdict"] == "insufficient_evidence"
+    assert _api(household)["source_checks"] == []
+
+
+@pytest.mark.parametrize("name", ["Europe/Helsinky", "Europe", "", "../etc/passwd"])
+def test_unknown_timezone_overturns_nothing(household: Household, name: str) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    rows, events = household.rows(), household.events()
+    household.profile = _profile(household_timezone=name)
+    assert household.profile.status == "invalid"
+    assert household.run() == {"status": "profile_invalid"}
+    household.refresh()
+    assert (household.rows(), household.events()) == (rows, events)
+
+
+@pytest.mark.parametrize(
+    "entity_map",
+    [
+        {"grid_power_kw": "sensor.a"},
+        {"battery_savings": "sensor.a", "grid_power_kw": "sensor.a"},
+    ],
+)
+def test_broken_entity_mapping_keeps_published_months(
+    household: Household, entity_map: dict[str, str]
+) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    rows = household.rows()
+    household.profile = _profile(entity_map=entity_map)
+    assert household.run()["retained_months"] == ["2026-03"]
+    assert household.rows() == rows
+    [check] = _api(household)["source_checks"]
+    assert "mapping cannot be used" in check["message"]
+
+
+def test_open_month_in_the_list_is_skipped_until_it_closes(household: Household) -> None:
+    household.profile = _profile(decision_months=["2026-03", "2026-04"])
+    months = {m: _month("55.0", m) for m in ("2026-03", "2026-04")}
+    for hours in range(3):
+        at = NOW + timedelta(hours=hours)
+        household.snapshot(months, at=at)
+        household.run(at)
+        household.refresh(at)
+    assert sorted(household.rows()) == ["2026-03"]
+    assert len(household.events()) == 1
+    may = datetime(2026, 5, 2, 9, 0, tzinfo=UTC)
+    household.snapshot(months, at=may)
+    assert household.run(may)["changed_months"] == ["2026-04"]
+
+
+@pytest.mark.parametrize("month", ["2026-13", "2026-1", "latest", "", 202601])
+def test_malformed_month_in_the_list_is_an_invalid_profile(month: object) -> None:
+    assert _profile(decision_months=["2026-01", month]).status == "invalid"
+
+
+@pytest.mark.parametrize(
+    "selection", [{"first_decision_month": "2027-01"}, {"decision_months": ["2027-01"]}]
+)
+def test_selection_without_a_closed_month_leaves_the_marts(
+    household: Household, selection: dict[str, Any]
+) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    household.run()
+    rows, events = household.rows(), household.events()
+    household.profile = _profile(**selection)
+    assert household.run()["status"] == "no_closed_month"
+    household.refresh()
+    assert (household.rows(), household.events()) == (rows, events)
+
+
+def test_source_wait_ends_although_the_worker_restarts(household: Household) -> None:
+    """Every ``run`` is a new runner, as after a restart."""
+    household.snapshot({"2026-03": _month("55.0", "2026-03")}, at=NOW - timedelta(hours=1))
+    for hours in (0, 10, 20):
+        result = household.run(NOW + timedelta(hours=hours))
+        assert (result["status"], result["waiting_months"]) == ("unchanged", ["2026-03"])
+    payload = _api(household)
+    assert payload["rows"] == []
+    [check] = payload["source_checks"]
+    assert (check["state"], check["first_seen_at"]) == ("waiting", NOW.isoformat())
+    assert check["message"].startswith("Not published yet. The source has not been current")
+
+    assert household.run(NOW + timedelta(hours=25))["status"] == "published"
+    assert household.rows()["2026-03"]["verdict"] == "insufficient_evidence"
+    assert _api(household)["source_checks"] == []
+
+
+def test_result_of_an_unfinished_run_survives_a_changed_source(household: Household) -> None:
+    household.snapshot({"2026-03": _month("55.0", "2026-03")})
+    transformation, _ = household.services(NOW)
+    transformation.refresh_publications(["mart_battery_plan_outcome"])
+    transformation.store.close()
+    assert household.events() == []  # crashed before the log
+
+    later = NOW + timedelta(hours=1)
+    household.snapshot({"2026-03": _month("52.0", "2026-03")}, at=later)
+    household.run(later)
+    first, second = household.events()
+    assert second["data"]["supersedes"] == first["event_id"]
+    assert [
+        float(event["data"]["estimates"]["values"][0]["value"]) for event in (first, second)
+    ] == [55, 52]

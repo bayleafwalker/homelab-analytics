@@ -151,22 +151,28 @@ The profile decides which closed months are assessed, in the household timezone:
 
 | Profile | Months |
 |---|---|
-| `"decision_months": ["2026-07", "2026-08"]` | Exactly these. The list has to be extended by hand |
+| `"decision_months": ["2026-07", "2026-08"]` | Exactly these, once each has closed. The list has to be extended by hand |
 | `"first_decision_month": "2026-07"` | Every closed month from July 2026 on. A month without evidence is published as `insufficient_evidence` |
 | neither | The closed months of the last 12 that the source has evidence for or that are already published, and always the latest closed month |
 
-`decision_months` wins when both are set. A malformed `first_decision_month`
-makes the whole profile invalid.
+`decision_months` wins when both are set. A malformed month in either, or an
+unknown `household_timezone`, makes the whole profile invalid. An invalid
+profile, or one that selects no closed month, leaves published months as they
+are.
 
 The worker loop runs the assessment when no dispatch is in flight, at start and
 then every `HOMELAB_ANALYTICS_ASSESSMENT_INTERVAL_SECONDS`:
 
 - It writes only when a month is new, changed or no longer selected. Unchanged
   months keep their rows and `assessment_id`.
-- If the source is stale, unavailable or no longer holds a month, the published
-  result stays. A month that is not published yet waits for up to 24 hours and
-  is then published as `insufficient_evidence`. While waiting, or after a
-  failure, it looks again after 15 minutes.
+- If the source is stale, unavailable, wrongly mapped or no longer holds a month,
+  the published result stays, and the battery-plan page, `source_checks` in
+  `GET /reports/battery-plan-outcome` and the outcome feed say from which
+  assessment it was kept and since when the source has not been current.
+- A month that is not published yet waits while the source is not current, for
+  up to 24 hours across worker restarts, and is then published as
+  `insufficient_evidence`. While waiting, or after a failure, the worker looks
+  again after 15 minutes.
 - An insufficient first result is held back for the first 24 hours after a month
   closes, because the source may still be processing its last windows.
 - A failure, for example when another process holds the warehouse lock, is logged
@@ -180,6 +186,10 @@ fail with a warehouse lock error: DuckDB admits one writing process at a time.
 Each changed result is also added to the outcome-reference feed
 (`export-outcome-references`, `GET /control/decisions/outcome-references`) as an
 `hla-assessment-reference/v1` event. It is not a decision.
+
+An `insufficient_evidence` month states no saving or net benefit, even when the
+source offered a figure, and coverage nobody attested is null, not 0. Freshness
+is always that of the assessment, not of today.
 
 ## Supported defaults: authentication
 

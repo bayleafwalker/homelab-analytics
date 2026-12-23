@@ -405,7 +405,7 @@ export const publicationContractMap = {
       },
       {
         "aggregation": "latest",
-        "description": "Source-calculated estimated monthly battery savings.",
+        "description": "Source-calculated estimated monthly battery savings; null when evidence is insufficient.",
         "filterable": false,
         "grain": null,
         "json_type": "string",
@@ -431,7 +431,7 @@ export const publicationContractMap = {
       },
       {
         "aggregation": "latest",
-        "description": "Estimated savings minus effective monthly cost.",
+        "description": "Estimated savings minus effective monthly cost; null when evidence is insufficient.",
         "filterable": false,
         "grain": null,
         "json_type": "string",
@@ -496,15 +496,15 @@ export const publicationContractMap = {
       },
       {
         "aggregation": "latest",
-        "description": "Complete windows as a percentage of expected windows.",
+        "description": "Source-attested windows as a percentage of expected windows; null when unknown.",
         "filterable": false,
         "grain": null,
         "json_type": "string",
         "name": "coverage_pct",
-        "nullable": false,
+        "nullable": true,
         "semantic_role": "measure",
         "sortable": true,
-        "storage_type": "DECIMAL(9,4) NOT NULL",
+        "storage_type": "DECIMAL(9,4)",
         "unit": "percent"
       },
       {
@@ -781,7 +781,7 @@ export const publicationContractMap = {
     "renderer_hints": {},
     "retention_policy": "rolling_12_months",
     "schema_name": "battery_plan_outcome",
-    "schema_version": "1.0.0",
+    "schema_version": "2.0.0",
     "supported_renderers": [
       "web"
     ],
@@ -923,7 +923,7 @@ export const publicationContractMap = {
       },
       {
         "aggregation": null,
-        "description": "True when the source did not supply the value.",
+        "description": "True when no value is stated: not supplied, or withheld for insufficient evidence.",
         "filterable": true,
         "grain": null,
         "json_type": "boolean",

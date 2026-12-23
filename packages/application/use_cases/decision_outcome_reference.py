@@ -41,6 +41,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
+from packages.application.use_cases.assessment_source_check import source_check_payload
 from packages.application.use_cases.decision_ledger import (
     derive_commitment_state,
     evaluate_follow_up_success,
@@ -162,12 +163,24 @@ def _assessment_events(
         revisions = list(
             {(item.assessment_key, item.period): item for item in revisions}.values()
         )
+    kept = {
+        (check.assessment_key, check.period): source_check_payload(check)
+        for check in store.list_assessment_source_checks(assessment_key=assessment_key)
+        if check.state == "kept"
+    }
+    newest = {(item.assessment_key, item.period): item.event_id for item in revisions}
     return [
         {
             "event_id": revision.event_id,
             # A closed month can still be corrected, so no revision is final.
             "terminal": False,
             "data": json.loads(revision.envelope),
+            # About the source now, not about the result: outside ``data``.
+            "source_check": (
+                kept.get((revision.assessment_key, revision.period))
+                if newest[(revision.assessment_key, revision.period)] == revision.event_id
+                else None
+            ),
         }
         for revision in revisions
     ]

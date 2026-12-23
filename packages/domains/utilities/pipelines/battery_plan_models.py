@@ -53,6 +53,13 @@ MART_BATTERY_PLAN_OUTCOME_COLUMNS: list[tuple[str, str]] = [
     ("source_report_ingested_at", "VARCHAR"),
 ]
 
+# What readers get: coverage nobody attested is null. The stored column stays
+# NOT NULL, as existing warehouses have it, and holds 0 with a reason code.
+BATTERY_PLAN_OUTCOME_READ_COLUMNS: list[tuple[str, str]] = [
+    (name, "DECIMAL(9,4)" if name == "coverage_pct" else dtype)
+    for name, dtype in MART_BATTERY_PLAN_OUTCOME_COLUMNS
+]
+
 MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE = "mart_battery_plan_outcome_values"
 
 MART_BATTERY_PLAN_OUTCOME_VALUES_COLUMNS: list[tuple[str, str]] = [

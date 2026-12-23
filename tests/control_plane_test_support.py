@@ -1881,6 +1881,7 @@ def assert_assessment_outcome_log_behaviour(store: Any) -> None:
     from packages.storage.assessment_outcomes import (
         AssessmentOutcomeRevision,
         AssessmentOutcomeStore,
+        AssessmentSourceCheck,
     )
 
     assert isinstance(store, AssessmentOutcomeStore)
@@ -1911,3 +1912,24 @@ def assert_assessment_outcome_log_behaviour(store: Any) -> None:
     )
     assert store.list_assessment_outcome_revisions(assessment_key="review") == [first, second]
     assert store.list_assessment_outcome_revisions() == [other, first, second]
+
+    def check(period: str, state: str, key: str = "review") -> AssessmentSourceCheck:
+        return AssessmentSourceCheck(
+            assessment_key=key,
+            period=period,
+            state=state,
+            reason_codes=("source_measurements_stale",),
+            since=datetime(2026, 2, 3, 9, 30, tzinfo=UTC),
+            assessed_at="2026-02-01T00:00:00+00:00" if state == "kept" else None,
+            source_last_period_end=None,
+            checked_at=datetime(2026, 2, 3, 10, 0, tzinfo=UTC),
+        )
+
+    kept, waiting = check("2026-01", "kept"), check("2026-02", "waiting")
+    elsewhere = check("2026-01", "kept", key="another")
+    store.replace_assessment_source_checks("another", [elsewhere])
+    store.replace_assessment_source_checks("review", [waiting, kept])
+    assert store.list_assessment_source_checks(assessment_key="review") == [kept, waiting]
+    # Replacing drops what is no longer held, for that key only.
+    store.replace_assessment_source_checks("review", [])
+    assert store.list_assessment_source_checks() == [elsewhere]

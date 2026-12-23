@@ -5,7 +5,8 @@ decision: the envelope says so, references no ledger record, and is built from
 the published mart rows alone. Measured values, estimates and the monthly
 battery cost are separate sections; a value HLA does not have is ``null`` with
 ``is_missing``, never zero; an ``insufficient_evidence`` result states no
-saving even when the source offered a figure. HA entity ids, source rows and
+saving even when the source offered a figure. Freshness is that of the
+assessment, not of today. HA entity ids, source rows and
 run ids are not exported.
 
 Identity and corrections: the marts are rebuilt in place, so an earlier result
@@ -17,6 +18,10 @@ before it. ``recorded_from`` (which assessment run was recorded, and when) is
 outside the ``event_id`` because it does not change what the result says.
 Results replaced before the log existed were not kept, and
 ``history_coverage`` says that revisions are only known from then on.
+
+A source check (``assessment_source_check.py``) says that the source could not be read
+lately, so a result was kept or is still awaited. It changes from check to
+check, so it accompanies an event and never enters its content or ``event_id``.
 """
 
 from __future__ import annotations
@@ -39,6 +44,10 @@ from packages.domains.utilities.battery_plan_decision import (
 from packages.domains.utilities.battery_plan_publications import (
     BATTERY_PLAN_OUTCOME_PUBLICATION,
 )
+from packages.domains.utilities.pipelines.battery_plan_disclosure import (
+    coverage_is_known,
+    disclose_outcome,
+)
 from packages.storage.assessment_outcomes import (
     AssessmentOutcomeRevision,
     AssessmentOutcomeStore,
@@ -46,11 +55,6 @@ from packages.storage.assessment_outcomes import (
 
 ASSESSMENT_REFERENCE_SCHEMA = "hla-assessment-reference/v1"
 
-# Reasons under which the source attested no coverage at all. The mart column
-# is NOT NULL and holds 0 then; the reference must not repeat that as a fact.
-_COVERAGE_UNKNOWN_REASONS = frozenset(
-    {"monthly_window_counters_missing", "monthly_window_counters_invalid"}
-)
 _EFFECTIVE_COST_KEY = "effective_monthly_cost_eur"
 _COST_INPUT_KEYS = (
     "battery_monthly_cost_eur",
@@ -76,14 +80,20 @@ def pending_assessment_revisions(
         window = _observation_window(str(row["decision_month"]))
         # Without a usable profile nothing was assessed; the mart row only says
         # what to configure and must not supersede a real result.
-        if row["profile_status"] != "configured" or window is None:
+        # An open month is not a result either; earlier releases published those.
+        if (
+            row["profile_status"] != "configured"
+            or window is None
+            or "decision_month_not_closed" in json.loads(str(row["reason_codes_json"]))
+        ):
             continue
-        previous = latest.get((str(row["decision_key"]), str(row["decision_month"])))
-        content = _content(
-            row,
-            [item for item in values if item["assessment_id"] == row["assessment_id"]],
-            window,
+        # Rows of an earlier release must read like today's, or the same result
+        # would look changed.
+        row, row_values = disclose_outcome(
+            row, [item for item in values if item["assessment_id"] == row["assessment_id"]]
         )
+        previous = latest.get((str(row["decision_key"]), str(row["decision_month"])))
+        content = _content(row, row_values, window)
         # Wording may be edited between releases without the result changing.
         fingerprint = _digest({k: v for k, v in content.items() if k != "limitations"})
         if previous is not None and previous.content_fingerprint == fingerprint:
@@ -164,7 +174,7 @@ def _content(
         set(json.loads(str(row["source_entity_ids_json"]))) - {"battery_savings"}
     )
     expected = int(row["expected_window_count"]) or None
-    coverage_known = expected is not None and not _COVERAGE_UNKNOWN_REASONS & set(reasons)
+    coverage_known = coverage_is_known(row)
     tariff = json.loads(str(row["tariff_snapshot_json"] or "{}"))
     return {
         "schema_version": ASSESSMENT_REFERENCE_SCHEMA,
@@ -234,7 +244,7 @@ def _content(
         "gaps": {
             "reason_codes": reasons,
             "missing_fields": json.loads(str(row["missing_fields_json"])),
-            "source_freshness": row["freshness_status"],
+            "source_freshness_at_assessment": row["freshness_status"],
         },
         "limitations": json.loads(str(row["limitations_json"])),
         "unknown_is_zero": False,
