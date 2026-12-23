@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 
+import { attentionPriority } from "../lib/attention";
 import { splitByCurrency } from "../lib/currency-groups";
 import { formatMoney, formatMonth, formatPercent, toNumber } from "../lib/format";
 import { CommandPalette } from "./command-palette";
@@ -34,14 +35,6 @@ const UNCATEGORISED = "Uncategorised";
 
 function money(value, currency, options = {}) {
   return formatMoney(value, currency, { grouping: false, ...options });
-}
-
-// severity: 3 = high ... 1 = low; S1 is the most urgent.
-export function severityRank(severity) {
-  const value = Number(severity);
-  if (value >= 3) return "S1";
-  if (value === 2) return "S2";
-  return "S3";
 }
 
 // "2025-11" -> "Nov ’25": short enough for the sparkline axis, still unique.
@@ -179,17 +172,18 @@ function HeatmapPanelBody({ heatmap, label = null }) {
 }
 
 function AttentionList({ items }) {
-  const ordered = [...(items || [])].sort((a, b) => Number(b.severity || 0) - Number(a.severity || 0));
+  // Already most urgent first; S1 is urgent, S? has no known priority.
+  const ordered = items || [];
   if (ordered.length === 0) return <p className="consoleEmpty">Nothing needs attention.</p>;
   const shown = ordered.slice(0, ATTENTION_LIMIT);
   return (
     <>
       <ol className="consoleAttentionList">
-        {shown.map((item) => {
-          const rank = severityRank(item.severity);
+        {shown.map((item, index) => {
+          const { rank, label } = attentionPriority(item.severity);
           return (
-            <li key={item.item_id || item.title} className="consoleAttentionItem" data-rank={rank}>
-              <span className="consoleAttentionRank">{rank}</span>
+            <li key={`${item.item_id}-${index}`} className="consoleAttentionItem" data-rank={rank}>
+              <span className="consoleAttentionRank" title={label}>{rank}</span>
               <span className="consoleAttentionTitle">{item.title}</span>
             </li>
           );

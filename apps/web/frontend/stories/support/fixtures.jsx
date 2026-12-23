@@ -51,7 +51,8 @@ export const horizonDays = [
 export const rankedAttentionItems = [
   {
     item_id: "a-1",
-    severity: 1,
+    item_type: "contract_renewal",
+    severity: 3,
     title: "Energy contract renewal in 12 days",
     source_domain: "utilities",
     detail: "Current fixed price expires 07 May; market index +14% YoY",
@@ -65,7 +66,7 @@ export const rankedAttentionItems = [
   },
   {
     item_id: "a-3",
-    severity: 3,
+    severity: 1,
     title: "Account import 9 days stale",
     source_domain: "sources",
     detail: "op_account · last landed 16 Apr",

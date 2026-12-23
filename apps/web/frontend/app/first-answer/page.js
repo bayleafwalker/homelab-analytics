@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { AttentionItems } from "@/components/attention-items";
 import { SparklineChart } from "@/components/sparkline-chart";
 import { latestMonthRows, splitByCurrency, sumField } from "@/lib/currency-groups";
 import { formatMoney } from "@/lib/format";
@@ -256,26 +257,7 @@ export default async function FirstAnswerPage() {
                 See all →
               </Link>
             </div>
-            <div className="stack compactStack">
-              {attentionItems
-                .sort((a, b) => (a.severity ?? 9) - (b.severity ?? 9))
-                .slice(0, 6)
-                .map((item, i) => (
-                  <div key={i} style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
-                    {item.severity === 1 && (
-                      <span className="statusPill status-failed">warn</span>
-                    )}
-                    <div>
-                      <div style={{ fontWeight: 700 }}>{item.title}</div>
-                      {item.source_domain && (
-                        <div className="muted" style={{ fontSize: "0.82rem" }}>
-                          {item.source_domain}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-            </div>
+            <AttentionItems items={attentionItems.slice(0, 6)} />
           </article>
         )}
 

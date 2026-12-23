@@ -629,6 +629,44 @@ export async function getAttentionItems() {
   const payload = await backendGet("/reports/attention-items");
   return getResponseArray(payload, "rows");
 }
+const ATTENTION_RECORD_PATHS = {
+  anomaly: "/reports/transaction-anomalies/records/{item_id}",
+  contract_review: "/reports/contract-review-candidates/records/{item_id}",
+  contract_renewal: "/reports/contract-renewal-watchlist/records/{item_id}",
+  upcoming_cost: "/reports/upcoming-fixed-costs/records/{item_id}"
+} as const;
+
+type AttentionRecordStatus = "ok" | "not_found" | "denied" | "unavailable";
+
+// The source rows behind one attention item. Every failure becomes a status:
+// the page never receives a response body, status code or transport error.
+export async function getAttentionRecord(
+  kind: keyof typeof ATTENTION_RECORD_PATHS,
+  itemId: unknown
+): Promise<{ status: AttentionRecordStatus; rows: unknown[] }> {
+  const failed = (status: AttentionRecordStatus) => ({ status, rows: [] });
+  // "." and ".." would be resolved as path steps to a different endpoint.
+  if (typeof itemId !== "string" || ["", ".", ".."].includes(itemId)) {
+    return failed("not_found");
+  }
+  let result;
+  try {
+    result = await createBackendClient().GET(ATTENTION_RECORD_PATHS[kind], {
+      params: { path: { item_id: itemId } }
+    });
+  } catch {
+    return failed("unavailable");
+  }
+  const { status } = result.response;
+  if (status === 401) {
+    redirect("/login");
+  }
+  if (status === 403) return failed("denied");
+  if (status === 404) return failed("not_found");
+  const rows = getResponseArray(result.data, "rows");
+  return result.response.ok && rows.length > 0 ? { status: "ok", rows } : failed("unavailable");
+}
+
 export async function getRecentChanges() {
   const payload = await backendGet("/reports/recent-changes");
   return getResponseArray(payload, "rows");
