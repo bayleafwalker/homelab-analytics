@@ -26,6 +26,10 @@ follow-ups. With none entered ``attention.measured_minutes`` is ``null`` with
 ``capture_coverage = not_captured``; when only some follow-ups carry minutes
 the sum of the known ones is ``partial``, never padded. A cost appears only
 when a follow-up recorded an observed or user-entered value.
+
+The feed also carries published assessments as ``hla-assessment-reference/v1``
+events (``assessment_outcome_reference.py``). They are not decisions and never
+change a decision envelope.
 """
 
 from __future__ import annotations
@@ -37,10 +41,12 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
+from packages.application.use_cases.assessment_source_check import source_check_payload
 from packages.application.use_cases.decision_ledger import (
     derive_commitment_state,
     evaluate_follow_up_success,
 )
+from packages.storage.assessment_outcomes import AssessmentOutcomeStore
 from packages.storage.decision_ledger import (
     DecisionFollowUpRecord,
     DecisionLedgerStore,
@@ -113,7 +119,11 @@ def outcome_reference_feed(
     decision_key: str | None = None,
     include_history: bool = True,
 ) -> dict[str, Any]:
-    """A ``resource-changes/v1`` shaped feed of outcome-reference revisions."""
+    """A ``resource-changes/v1`` shaped feed of outcome-reference revisions.
+
+    Decision events come first, then assessment events as they were stored.
+    ``decision_key`` also selects assessments made against that definition.
+    """
     events: list[dict[str, Any]] = []
     for record in sorted(
         store.list_decision_records(decision_key=decision_key),
@@ -132,12 +142,48 @@ def outcome_reference_feed(
                     "data": envelope,
                 }
             )
+    if isinstance(store, AssessmentOutcomeStore):
+        events.extend(
+            _assessment_events(store, assessment_key=decision_key, include_history=include_history)
+        )
     return {
         "schema_version": CHANGES_FEED_SCHEMA,
         "repo_id": REPO_ID,
         "events": events,
         "next_cursor": None,
     }
+
+
+def _assessment_events(
+    store: AssessmentOutcomeStore, *, assessment_key: str | None, include_history: bool
+) -> list[dict[str, Any]]:
+    revisions = store.list_assessment_outcome_revisions(assessment_key=assessment_key)
+    if not include_history:
+        # Ordered by revision, so the last one per period wins.
+        revisions = list(
+            {(item.assessment_key, item.period): item for item in revisions}.values()
+        )
+    kept = {
+        (check.assessment_key, check.period): source_check_payload(check)
+        for check in store.list_assessment_source_checks(assessment_key=assessment_key)
+        if check.state == "kept"
+    }
+    newest = {(item.assessment_key, item.period): item.event_id for item in revisions}
+    return [
+        {
+            "event_id": revision.event_id,
+            # A closed month can still be corrected, so no revision is final.
+            "terminal": False,
+            "data": json.loads(revision.envelope),
+            # About the source now, not about the result: outside ``data``.
+            "source_check": (
+                kept.get((revision.assessment_key, revision.period))
+                if newest[(revision.assessment_key, revision.period)] == revision.event_id
+                else None
+            ),
+        }
+        for revision in revisions
+    ]
 
 
 def _envelope(

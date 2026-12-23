@@ -20,8 +20,52 @@ record. The battery work is a **retrospective assessment** of closed months.
   electricity contract.
 - This replaces every requirement below for a real battery decision, including
   HLA-K03's live gate. The read-only and authorization boundary is unchanged.
-- An assessment is published only when `refresh-battery-plan-outcome` is run, and
-  only for the months listed in the deployed profile.
+- The worker assesses closed months without a command or a hand-edited list
+  (`feat/assessment-outcomes`). The profile's explicit `decision_months` still
+  wins, so a deployment that lists months must drop the list, or replace it with
+  `first_decision_month`, to follow new months.
+
+### Assessments in the outcome feed
+
+Published assessments are exported next to decisions, as
+`hla-assessment-reference/v1` events with `is_decision: false`. Decision
+envelopes and their event ids are unchanged. Nothing is written to the decision
+ledger.
+
+- **Revisions.** The marts are rebuilt in place, so an earlier result is gone
+  after a refresh. The control-plane table `assessment_outcome_revisions`
+  (SQLite `0016`, Postgres `0026`) keeps each distinct published result,
+  append-only. A re-run with the same result adds nothing; a changed result adds
+  a revision whose `supersedes` names the previous event.
+- **What is not known.** Results replaced before this table existed were not
+  kept. Each month's first event is the first result recorded since then, not
+  necessarily the first ever published, and `history_coverage` says so.
+- **Kept results.** When the source cannot be read, a published month stays and
+  `assessment_source_checks` (SQLite `0017`, Postgres `0027`) records that. The
+  API, page and feed show it as `source_check`, outside the event's `data`, so
+  event ids do not depend on the state of the source.
+- **Unfinished runs.** What the marts hold is logged before it is overwritten, so
+  a run that stopped after writing the marts loses no result.
+- **Withheld figures.** An `insufficient_evidence` month has no saving or net
+  benefit in the marts, API or page. Rows written by earlier releases are
+  corrected when read, and in the marts at the next run. A decision that pinned
+  such a figure is not superseded by its removal; a changed source or verdict
+  still supersedes it.
+- **Why the control plane.** Both export paths already read it, it survives a
+  warehouse rebuild, and it needs no warehouse handle. The existing
+  `reporting_publication_snapshot` table was not used: it keeps one snapshot per
+  reference month and overwrites it.
+- **Why the worker loop.** DuckDB admits one writing process. The loop already
+  writes the marts and has an idle point where it holds no handle; a CronJob
+  would be a competing writer on a ReadWriteOnce volume.
+
+Code: `packages/application/use_cases/assessment_outcome_reference.py`,
+`packages/application/use_cases/assessment_source_check.py`,
+`packages/domains/utilities/pipelines/battery_plan_disclosure.py`,
+`packages/domains/utilities/pipelines/battery_plan_reconcile.py`,
+`apps/worker/battery_plan_assessment.py`. Tests:
+`tests/test_battery_plan_assessment.py`. Synthetic fixtures only; no live month
+has been assessed by this path yet.
 
 ## Current delivery status
 

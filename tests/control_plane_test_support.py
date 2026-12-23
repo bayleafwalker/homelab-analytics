@@ -1874,3 +1874,62 @@ def assert_action_proposal_changes_feed(store: Any) -> None:
         narrowed = registry.list_changes(after_position=start, limit=50, action_id=action_id)
         assert [item.event_id for item in narrowed] == [item.event_id for item in mine]
     assert registry.list_changes(after_position=position, limit=10) == []
+
+
+def assert_assessment_outcome_log_behaviour(store: Any) -> None:
+    """Append-only assessment revision log: order, conflicts and filtering."""
+    from packages.storage.assessment_outcomes import (
+        AssessmentOutcomeRevision,
+        AssessmentOutcomeStore,
+        AssessmentSourceCheck,
+    )
+
+    assert isinstance(store, AssessmentOutcomeStore)
+
+    def revision(event_id: str, key: str, period: str, number: int) -> AssessmentOutcomeRevision:
+        return AssessmentOutcomeRevision(
+            event_id=event_id,
+            assessment_key=key,
+            period=period,
+            revision=number,
+            supersedes=None if number == 1 else "ase-1",
+            content_fingerprint=f"fp-{event_id}",
+            envelope='{"a":1}',
+            recorded_at=datetime(2026, 2, 3, 9, 30, tzinfo=UTC),
+        )
+
+    first = revision("ase-1", "review", "2026-01", 1)
+    second = revision("ase-2", "review", "2026-01", 2)
+    other = revision("ase-3", "another", "2026-01", 1)
+    assert store.append_assessment_outcome_revision(first) is True
+    assert store.append_assessment_outcome_revision(second) is True
+    assert store.append_assessment_outcome_revision(other) is True
+    # The same event, or another event claiming a taken revision, is refused.
+    assert store.append_assessment_outcome_revision(first) is False
+    assert (
+        store.append_assessment_outcome_revision(revision("ase-4", "review", "2026-01", 2))
+        is False
+    )
+    assert store.list_assessment_outcome_revisions(assessment_key="review") == [first, second]
+    assert store.list_assessment_outcome_revisions() == [other, first, second]
+
+    def check(period: str, state: str, key: str = "review") -> AssessmentSourceCheck:
+        return AssessmentSourceCheck(
+            assessment_key=key,
+            period=period,
+            state=state,
+            reason_codes=("source_measurements_stale",),
+            since=datetime(2026, 2, 3, 9, 30, tzinfo=UTC),
+            assessed_at="2026-02-01T00:00:00+00:00" if state == "kept" else None,
+            source_last_period_end=None,
+            checked_at=datetime(2026, 2, 3, 10, 0, tzinfo=UTC),
+        )
+
+    kept, waiting = check("2026-01", "kept"), check("2026-02", "waiting")
+    elsewhere = check("2026-01", "kept", key="another")
+    store.replace_assessment_source_checks("another", [elsewhere])
+    store.replace_assessment_source_checks("review", [waiting, kept])
+    assert store.list_assessment_source_checks(assessment_key="review") == [kept, waiting]
+    # Replacing drops what is no longer held, for that key only.
+    store.replace_assessment_source_checks("review", [])
+    assert store.list_assessment_source_checks() == [elsewhere]

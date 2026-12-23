@@ -87,6 +87,7 @@ Worker process (`GET /metrics` on `HOMELAB_ANALYTICS_WORKER_METRICS_PORT`):
 | `homelab_analytics_worker_loop_heartbeat_timestamp_seconds` | gauge | | Latest dispatch-loop iteration |
 | `homelab_analytics_worker_loop_iterations_total` | counter | | Loop iterations |
 | `homelab_analytics_worker_dispatches_total` | counter | `outcome` | Dispatches completed / failed |
+| `homelab_analytics_worker_assessments_total` | counter | `outcome` | Unattended battery-plan assessment runs: published, unchanged, failed, profile_invalid, no_warehouse, no_closed_month |
 | `homelab_analytics_publication_refresh_duration_seconds` | histogram | `outcome` | Worker-side publication refreshes |
 | `homelab_analytics_backup_last_success_timestamp_seconds` | gauge | | Last verified scheduled backup (0 if never) |
 | `homelab_analytics_backup_last_attempt_timestamp_seconds`, `_last_failure_timestamp_seconds` | gauge | | Attempt / failure times |

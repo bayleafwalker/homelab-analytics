@@ -24,7 +24,7 @@ def _eur(description: str) -> PublicationFieldDefinition:
 BATTERY_PLAN_OUTCOME_PUBLICATION = PublicationDefinition(
     key="battery_plan_outcome",
     schema_name="battery_plan_outcome",
-    schema_version="1.0.0",
+    schema_version="2.0.0",
     display_name="Battery Plan Outcome",
     description=(
         "Review-only verdict for the named Kotiakku battery-plan decision with "
@@ -61,15 +61,19 @@ BATTERY_PLAN_OUTCOME_PUBLICATION = PublicationDefinition(
         ),
         "recommendation_scope": status_field("Always review_only."),
         "actuation_authorized": status_field("Always false: no actuation is authorized."),
-        "estimated_savings_eur": _eur("Source-calculated estimated monthly battery savings."),
+        "estimated_savings_eur": _eur(
+            "Source-calculated estimated monthly battery savings; null when evidence is insufficient."
+        ),
         "effective_monthly_cost_eur": _eur("Effective monthly battery cost from user-entered inputs."),
-        "estimated_net_benefit_eur": _eur("Estimated savings minus effective monthly cost."),
+        "estimated_net_benefit_eur": _eur(
+            "Estimated savings minus effective monthly cost; null when evidence is insufficient."
+        ),
         "cost_basis_method": dimension_field("How the effective monthly cost was obtained."),
         "expected_window_count": _count("Five-minute windows expected in the month."),
         "complete_window_count": _count("Windows with every mapped measurement present."),
         "missing_window_count": _count("Expected windows without complete measurements."),
         "coverage_pct": measure_field(
-            "Complete windows as a percentage of expected windows.",
+            "Source-attested windows as a percentage of expected windows; null when unknown.",
             aggregation="latest",
             unit="percent",
         ),
@@ -138,7 +142,7 @@ BATTERY_PLAN_OUTCOME_VALUES_PUBLICATION = PublicationDefinition(
             "observed, derived, estimated, heuristic, or user_entered."
         ),
         "value_role": status_field("actual, estimate, assumption, or quality."),
-        "is_missing": status_field("True when the source did not supply the value."),
+        "is_missing": status_field("True when no value is stated: not supplied, or withheld for insufficient evidence."),
         "source_reference": dimension_field("Source entity/attribute the value came from."),
         "note": dimension_field("Derivation or limitation note."),
     },

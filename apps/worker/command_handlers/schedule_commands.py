@@ -4,6 +4,8 @@ from __future__ import annotations
 from argparse import Namespace
 from datetime import UTC, datetime
 
+from apps.worker.battery_plan_assessment import BatteryPlanAssessmentRunner
+from apps.worker.command_handlers.ingest_commands import _build_reporting_runtime
 from apps.worker.control_plane import (
     _process_schedule_dispatch,
     _resolved_worker_id,
@@ -136,4 +138,10 @@ def _run_watch_loop(
         enqueue_limit=getattr(args, "enqueue_limit", None),
         recover_limit=getattr(args, "recover_limit", None),
         backup_runner=backup_runner if backup_runner.enabled else None,
+        assessment_runner=BatteryPlanAssessmentRunner(
+            runtime.settings,
+            build_services=lambda: _build_reporting_runtime(runtime),
+            control_plane=runtime.config_repository,
+            logger=runtime.logger,
+        ),
     )

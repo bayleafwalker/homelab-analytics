@@ -66,7 +66,21 @@ function parseJson(value, fallback) {
   }
 }
 
-function formatValue(value) {
+const NO_COVERAGE_REASONS = ["monthly_window_counters_missing", "monthly_window_counters_invalid"];
+
+/** Rows of earlier releases store 0 for a coverage nobody attested. */
+function coverageText(row, reasonCodes) {
+  const unknown =
+    row.coverage_pct == null ||
+    !Number(row.expected_window_count) ||
+    reasonCodes.some((code) => NO_COVERAGE_REASONS.includes(code));
+  return unknown ? "unknown" : `${Number(row.coverage_pct)}%`;
+}
+
+function formatValue(value, withheld) {
+  if (withheld) {
+    return <span className="pill" data-tone="warn">withheld</span>;
+  }
   if (value.is_missing) {
     return <span className="pill" data-tone="warn">missing</span>;
   }
@@ -74,7 +88,7 @@ function formatValue(value) {
   return `${shown}${value.unit ? ` ${value.unit}` : ""}`;
 }
 
-function ValuesTable({ values }) {
+function ValuesTable({ values, withheld = false }) {
   if (values.length === 0) {
     return <div className="empty">No values in this group.</div>;
   }
@@ -94,7 +108,7 @@ function ValuesTable({ values }) {
           {values.map((value) => (
             <tr key={value.value_key}>
               <td>{value.value_label}</td>
-              <td>{formatValue(value)}</td>
+              <td>{formatValue(value, withheld)}</td>
               <td>
                 <span className="pill" data-tone={STATUS_TONES[value.value_status] || "neutral"}>
                   {value.value_status}
@@ -153,23 +167,47 @@ export default async function BatteryPlanPage({ searchParams }) {
 
         {outcome.rows.length === 0 ? (
           <div className="empty">
-            No battery-plan outcome has been published yet. Run the worker command
-            refresh-battery-plan-outcome after Home Assistant history is ingested.
+            No battery-plan outcome has been published yet. The worker assesses closed months
+            once a battery-plan profile is set and Home Assistant history is ingested.
           </div>
         ) : null}
 
+        {outcome.assessmentsStopped ? (
+          <div className="errorBanner">
+            <strong>Assessments have stopped.</strong> {outcome.assessmentsStopped.message}
+          </div>
+        ) : null}
+
+        {outcome.sourceChecks
+          .filter((check) => check.state === "waiting")
+          .map((check) => (
+            <div className="errorBanner" key={check.month}>
+              <strong>{check.month}.</strong> {check.message}
+            </div>
+          ))}
+
         {outcome.rows.map((row) => {
           const verdict = VERDICT_COPY[row.verdict] || VERDICT_COPY.insufficient_evidence;
+          const insufficient = verdict === VERDICT_COPY.insufficient_evidence;
+          const kept = outcome.sourceChecks.find(
+            (check) => check.state === "kept" && check.month === row.decision_month
+          );
           const reasonCodes = parseJson(row.reason_codes_json, []);
           const limitations = parseJson(row.limitations_json, []);
           const runIds = parseJson(row.source_run_ids_json, []);
           const entityIds = parseJson(row.source_entity_ids_json, {});
+          const samplesMapped = Object.keys(entityIds).some((field) => field !== "battery_savings");
           const tariff = parseJson(row.tariff_snapshot_json, null);
           const values = outcome.values.filter(
             (value) => value.assessment_id === row.assessment_id
           );
           return (
             <section className="stack" key={row.assessment_id}>
+              {kept ? (
+                <div className="errorBanner">
+                  <strong>{row.decision_month}.</strong> {kept.message}
+                </div>
+              ) : null}
               <section className="cards">
                 <article className="panel metricCard">
                   <div className="metricLabel">Verdict · {row.decision_month}</div>
@@ -182,15 +220,21 @@ export default async function BatteryPlanPage({ searchParams }) {
                 </article>
                 <article className="panel metricCard">
                   <div className="metricLabel">Coverage</div>
-                  <div className="metricValue">{Number(row.coverage_pct)}%</div>
+                  <div className="metricValue">{coverageText(row, reasonCodes)}</div>
                   <div className="muted">
-                    {row.complete_window_count} of {row.expected_window_count} five-minute
-                    windows complete; {row.missing_window_count} missing,{" "}
-                    {row.conflicting_window_count} conflicting.
+                    {samplesMapped ? (
+                      <>
+                        {row.complete_window_count} of {row.expected_window_count} five-minute
+                        windows complete; {row.missing_window_count} missing,{" "}
+                        {row.conflicting_window_count} conflicting.
+                      </>
+                    ) : (
+                      "Counted by the source itself. No Home Assistant measurements are mapped to check it."
+                    )}
                   </div>
                 </article>
                 <article className="panel metricCard">
-                  <div className="metricLabel">Freshness</div>
+                  <div className="metricLabel">Freshness at assessment</div>
                   <div className="metricValue">
                     <span
                       className="pill"
@@ -200,20 +244,34 @@ export default async function BatteryPlanPage({ searchParams }) {
                     </span>
                   </div>
                   <div className="muted">
-                    Source age {row.freshness_age_minutes ?? "unknown"} min (limit{" "}
+                    Assessed {row.assessed_at}. Source age then {row.freshness_age_minutes ?? "unknown"} min (limit{" "}
                     {row.freshness_limit_minutes} min). Backfill: {row.backfill_status}.
                   </div>
                 </article>
                 <article className="panel metricCard">
                   <div className="metricLabel">Estimated net benefit</div>
                   <div className="metricValue">
-                    {row.estimated_net_benefit_eur == null
-                      ? "missing"
-                      : `${row.estimated_net_benefit_eur} EUR`}
+                    {insufficient
+                      ? "not claimed"
+                      : row.estimated_net_benefit_eur == null
+                        ? "missing"
+                        : `${row.estimated_net_benefit_eur} EUR`}
                   </div>
                   <div className="muted">
-                    Estimate {row.estimated_savings_eur ?? "missing"} EUR minus cost{" "}
-                    {row.effective_monthly_cost_eur ?? "missing"} EUR ({row.claim_basis}).
+                    {insufficient ? (
+                      <>
+                        No saving is stated. Monthly cost{" "}
+                        {row.effective_monthly_cost_eur == null
+                          ? "missing"
+                          : `${row.effective_monthly_cost_eur} EUR`}
+                        .
+                      </>
+                    ) : (
+                      <>
+                        Estimate {row.estimated_savings_eur ?? "missing"} EUR minus cost{" "}
+                        {row.effective_monthly_cost_eur ?? "missing"} EUR ({row.claim_basis}).
+                      </>
+                    )}
                   </div>
                 </article>
               </section>
@@ -232,6 +290,7 @@ export default async function BatteryPlanPage({ searchParams }) {
                   </div>
                   <ValuesTable
                     values={values.filter((value) => value.value_role === section.role)}
+                    withheld={insufficient && section.role === "estimate"}
                   />
                 </article>
               ))}

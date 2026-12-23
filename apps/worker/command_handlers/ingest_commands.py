@@ -9,7 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from apps.api.app import serialize_promotion, serialize_run
-from apps.worker.command_handlers.decision_commands import trace_decision_evidence
+from apps.worker.battery_plan_assessment import publish_and_record_battery_plan
 from apps.worker.control_plane import (
     _process_account_transaction_watch_folder,
     _process_configured_ingestion_definition,
@@ -28,10 +28,9 @@ from apps.worker.serialization import (
 from packages.demo import seed_demo_data, write_demo_bundle
 from packages.domains.homelab.pipelines.ha_history_backfill import backfill_ha_history
 from packages.domains.homelab.pipelines.ha_service import ingest_ha_history_states
-from packages.domains.utilities.battery_plan_decision import BATTERY_PLAN_DECISION_KEY
-from packages.domains.utilities.pipelines.battery_plan_outcome import load_battery_plan_profile
-from packages.pipelines.battery_plan_outcome_publication import (
-    publish_battery_plan_outcome,
+from packages.domains.utilities.pipelines.battery_plan_outcome import (
+    BATTERY_PLAN_PROFILE_ENV,
+    load_battery_plan_profile,
 )
 from packages.pipelines.promotion import (
     PromotionResult,
@@ -327,28 +326,21 @@ def handle_report_monthly_cashflow(args: Namespace, runtime: WorkerRuntime) -> i
 def handle_refresh_battery_plan_outcome(args: Namespace, runtime: WorkerRuntime) -> int:
     """Assess the Kotiakku battery-plan decision from HA history and publish it.
 
-    Afterwards, decisions made on corrected evidence are marked superseded.
+    Afterwards, decisions made on corrected evidence are marked superseded and
+    changed results are added to the assessment revision log. Fails when the
+    profile cannot be used: published results then stay as they are.
     """
     transformation_service, reporting_service = _build_reporting_runtime(runtime)
-    result = publish_battery_plan_outcome(
-        transformation_service,
-        reporting_service,
-        control_plane=runtime.config_repository,
+    result = publish_and_record_battery_plan(
+        transformation_service, reporting_service, runtime.config_repository
     )
-    _write_json(
-        runtime.output,
-        {
-            "refreshed": result.refreshed,
-            "published": result.published,
-            "lineage_run_ids": result.lineage_run_ids,
-            "outcomes": result.outcomes,
-            "decision_evidence_trace": trace_decision_evidence(
-                runtime.config_repository,
-                reporting_service,
-                decision_key=BATTERY_PLAN_DECISION_KEY,
-            ),
-        },
-    )
+    _write_json(runtime.output, result)
+    if result["profile_status"] != "configured":
+        runtime.error_output.write(
+            f"The battery-plan profile is {result['profile_status']}; nothing was assessed."
+            f" Check the file named by {BATTERY_PLAN_PROFILE_ENV}.\n"
+        )
+        return 1
     return 0
 
 

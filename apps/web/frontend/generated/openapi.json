@@ -1402,6 +1402,99 @@
         "title": "ArchivedStateRequest",
         "type": "object"
       },
+      "AssessmentSourceCheckView": {
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "kept_from_assessed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept From Assessed At"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "source_not_current_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Not Current Since"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "state",
+          "message",
+          "kept_from_assessed_at",
+          "source_not_current_since",
+          "first_seen_at",
+          "checked_at",
+          "reason_codes"
+        ],
+        "title": "AssessmentSourceCheckView",
+        "type": "object"
+      },
+      "AssessmentsStoppedView": {
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "message",
+          "since",
+          "checked_at"
+        ],
+        "title": "AssessmentsStoppedView",
+        "type": "object"
+      },
       "AssistantAnswerResponseModel": {
         "additionalProperties": false,
         "properties": {
@@ -1722,6 +1815,16 @@
       },
       "BatteryPlanOutcomeResponse": {
         "properties": {
+          "assessments_stopped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentsStoppedView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "decision": {
             "additionalProperties": true,
             "title": "Decision",
@@ -1752,6 +1855,13 @@
             "title": "Rows",
             "type": "array"
           },
+          "source_checks": {
+            "items": {
+              "$ref": "#/components/schemas/AssessmentSourceCheckView"
+            },
+            "title": "Source Checks",
+            "type": "array"
+          },
           "values": {
             "items": {
               "$ref": "#/components/schemas/BatteryPlanOutcomeValueRow"
@@ -1764,7 +1874,8 @@
           "rows",
           "decision",
           "values",
-          "publication_keys"
+          "publication_keys",
+          "source_checks"
         ],
         "title": "BatteryPlanOutcomeResponse",
         "type": "object"
@@ -1811,8 +1922,15 @@
             "title": "Cost Basis Method"
           },
           "coverage_pct": {
-            "title": "Coverage Pct",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Pct"
           },
           "decision_key": {
             "title": "Decision Key",
@@ -2043,7 +2161,6 @@
           "expected_window_count",
           "complete_window_count",
           "missing_window_count",
-          "coverage_pct",
           "duplicate_snapshot_count",
           "conflicting_window_count",
           "invalid_record_count",
@@ -21609,7 +21726,7 @@
     },
     "/reports/battery-plan-outcome": {
       "get": {
-        "description": "Review-only outcome for the named battery-plan decision.\n\n``rows`` are verdict rows (one per decision month); ``values`` are the\nper-value disclosures. Estimates are never realized savings and the\nresponse authorizes no action.",
+        "description": "Review-only outcome for the named battery-plan decision.\n\n``rows`` are verdict rows (one per decision month); ``values`` are the\nper-value disclosures. Freshness is that of the assessment;\n``source_checks`` names months whose result was kept, or is not\npublished yet, because the source could not be read lately;\n``assessments_stopped`` says that no month is assessed any more, because\nthe profile cannot be used. Estimates are never realized savings and the\nresponse authorizes no action.",
         "operationId": "get_battery_plan_outcome_reports_battery_plan_outcome_get",
         "parameters": [
           {

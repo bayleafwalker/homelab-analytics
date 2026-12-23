@@ -18,6 +18,7 @@ from packages.storage.migration_runner import (
     resolve_migrations_dir,
 )
 from packages.storage.postgres_action_proposal_store import PostgresActionProposalStoreMixin
+from packages.storage.postgres_assessment_outcomes import PostgresAssessmentOutcomeMixin
 from packages.storage.postgres_asset_definition_catalog import (
     PostgresAssetDefinitionCatalogMixin,
 )
@@ -65,6 +66,7 @@ class PostgresIngestionConfigRepository(
     PostgresProvenanceControlPlaneMixin,
     PostgresAuthControlPlaneMixin,
     PostgresDecisionLedgerMixin,
+    PostgresAssessmentOutcomeMixin,
     PostgresPackLifecycleMixin,
     PostgresActionProposalStoreMixin,
 ):

@@ -165,7 +165,7 @@ def test_record_decision_links_exact_publication_and_lineage_then_follow_up() ->
         decision = created.json()["decision"]
         assert decision["subject"] == {
             "publication_key": "mart_battery_plan_outcome",
-            "schema_version": "1.0.0",
+            "schema_version": "2.0.0",
             "period": "2026-01",
             "row_ref": row["assessment_id"],
             "verdict": "no_benefit_estimated",

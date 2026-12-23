@@ -11,6 +11,14 @@ marts:
   (actual / estimate / assumption / quality). Missing values stay missing
   (``is_missing``), never zero.
 
+Which months: an explicit ``decision_months`` list is used as given. Without
+one, closed household-local months are selected: every month from
+``first_decision_month`` when that is set, otherwise the months of the last
+``DEFAULT_LOOKBACK_MONTHS`` that the source has evidence for or that are already
+published, and always the latest closed month so a gap is stated. A month that
+has not closed is never assessed, and when no closed month is selected the
+published marts are left alone.
+
 Verdict guard: only a fully qualified assessment (no reason codes, fresh
 source, complete coverage) can yield ``benefit_estimated``; everything else is
 ``insufficient_evidence``. Even a qualified verdict is a source estimate, not
@@ -22,19 +30,21 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from packages.domains.utilities.battery_plan_decision import (
     BATTERY_PLAN_DECISION,
     BATTERY_PLAN_FRESHNESS_LIMIT_MINUTES,
     BATTERY_PLAN_MIN_COVERAGE_PCT,
 )
+from packages.domains.utilities.pipelines.battery_plan_disclosure import disclose_outcome
 from packages.domains.utilities.pipelines.battery_plan_models import (
     MART_BATTERY_PLAN_OUTCOME_COLUMNS,
     MART_BATTERY_PLAN_OUTCOME_TABLE,
@@ -42,11 +52,17 @@ from packages.domains.utilities.pipelines.battery_plan_models import (
     MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE,
 )
 from packages.domains.utilities.pipelines.kotiakku_evidence import (
-    assess_kotiakku_battery_plan_from_store,
+    assess_kotiakku_battery_plan_from_history,
+    kotiakku_evidence_months,
+    load_kotiakku_history,
 )
 from packages.storage.duckdb_store import DuckDBStore
 
 BATTERY_PLAN_PROFILE_ENV = "HOMELAB_ANALYTICS_BATTERY_PLAN_PROFILE"
+# Without an explicit month list or start month, closed months older than this
+# are not assessed.
+DEFAULT_LOOKBACK_MONTHS = 12
+_MONTH_PATTERN = re.compile(r"20\d{2}-(0[1-9]|1[0-2])")
 
 _FLOW_VALUES: tuple[tuple[str, str, str, str], ...] = (
     ("grid_power_kwh", "Net grid energy", "kWh", "grid_power_kw"),
@@ -166,6 +182,8 @@ class BatteryPlanEvidenceProfile:
     # Share of a month's source windows that may be skipped (missing flows or
     # prices) while the month still qualifies; declared, never inferred.
     max_skipped_window_ratio: Decimal = Decimal(0)
+    # Start of the automatic month selection; ignored with decision_months.
+    first_decision_month: str | None = None
 
 
 @dataclass(frozen=True)
@@ -196,17 +214,25 @@ def parse_battery_plan_profile(document: object) -> BatteryPlanProfileResolution
     timezone_name = document.get("household_timezone")
     months = document.get("decision_months", [])
     freshness = document.get("freshness_limit_minutes", BATTERY_PLAN_FRESHNESS_LIMIT_MINUTES)
+    first_month = document.get("first_decision_month")
     skip_ratio = _skip_ratio(document.get("max_skipped_window_ratio", 0))
     if (
         not isinstance(entity_map, dict)
         or not all(isinstance(k, str) and isinstance(v, str) for k, v in entity_map.items())
         or not isinstance(timezone_name, str)
+        or not _is_timezone(timezone_name)
         or not isinstance(months, list)
-        or not all(isinstance(month, str) for month in months)
+        or not all(
+            isinstance(month, str) and _MONTH_PATTERN.fullmatch(month) for month in months
+        )
         or not isinstance(freshness, int)
         or isinstance(freshness, bool)
         or freshness <= 0
         or skip_ratio is None
+        or not (
+            first_month is None
+            or (isinstance(first_month, str) and _MONTH_PATTERN.fullmatch(first_month))
+        )
     ):
         return BatteryPlanProfileResolution(None, "invalid")
     return BatteryPlanProfileResolution(
@@ -216,9 +242,18 @@ def parse_battery_plan_profile(document: object) -> BatteryPlanProfileResolution
             decision_months=tuple(months),
             freshness_limit_minutes=freshness,
             max_skipped_window_ratio=skip_ratio,
+            first_decision_month=first_month,
         ),
         "configured",
     )
+
+
+def _is_timezone(name: str) -> bool:
+    try:
+        ZoneInfo(name)
+    except (LookupError, ValueError, OSError):
+        return False
+    return True
 
 
 def _skip_ratio(value: object) -> Decimal | None:
@@ -238,20 +273,67 @@ def ensure_battery_plan_storage(store: DuckDBStore) -> None:
     )
 
 
-def refresh_battery_plan_outcome(
+@dataclass(frozen=True)
+class BatteryPlanOutcomeRows:
+    """Summary and value rows of both outcome marts."""
+
+    summaries: list[dict[str, Any]] = field(default_factory=list)
+    values: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class BatteryPlanInputs:
+    """Everything an assessment reads, so the warehouse handle can be released."""
+
+    history: list[dict[str, Any]] | None
+    published: BatteryPlanOutcomeRows
+
+
+def read_battery_plan_inputs(
     store: DuckDBStore,
     *,
     resolution: BatteryPlanProfileResolution,
     assessed_at: datetime,
-) -> int:
-    """Rebuild both outcome marts (DELETE + INSERT). Returns outcome row count."""
+) -> BatteryPlanInputs:
+    """Read history and the current marts; works on a read-only handle."""
     if assessed_at.tzinfo is None:
         raise ValueError("assessed_at must be timezone-aware")
-    ensure_battery_plan_storage(store)
-    summaries: list[dict[str, Any]] = []
-    values: list[dict[str, Any]] = []
+    present = {
+        str(row[0])
+        for row in store.fetchall(
+            "SELECT table_name FROM information_schema.tables WHERE table_name IN (?, ?)",
+            [MART_BATTERY_PLAN_OUTCOME_TABLE, MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE],
+        )
+    }
+    return BatteryPlanInputs(
+        history=(
+            load_kotiakku_history(
+                store, entity_map=resolution.profile.entity_map, assessed_at=assessed_at
+            )
+            if resolution.profile is not None
+            else None
+        ),
+        published=BatteryPlanOutcomeRows(
+            get_battery_plan_outcome(store)
+            if MART_BATTERY_PLAN_OUTCOME_TABLE in present
+            else [],
+            get_battery_plan_outcome_values(store)
+            if MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE in present
+            else [],
+        ),
+    )
+
+
+def assess_battery_plan_outcome(
+    inputs: BatteryPlanInputs,
+    *,
+    resolution: BatteryPlanProfileResolution,
+    assessed_at: datetime,
+) -> BatteryPlanOutcomeRows:
+    """Assess the selected months without touching the warehouse."""
+    rows = BatteryPlanOutcomeRows()
     for month, assessment, freshness_limit in _assessments(
-        store, resolution=resolution, assessed_at=assessed_at
+        inputs, resolution=resolution, assessed_at=assessed_at
     ):
         summary, value_rows = build_battery_plan_outcome_rows(
             assessment,
@@ -260,15 +342,42 @@ def refresh_battery_plan_outcome(
             profile_status=resolution.status,
             freshness_limit_minutes=freshness_limit,
         )
-        summaries.append(summary)
-        values.extend(value_rows)
+        rows.summaries.append(summary)
+        rows.values.extend(value_rows)
+    return rows
+
+
+def write_battery_plan_outcome(store: DuckDBStore, rows: BatteryPlanOutcomeRows) -> int:
+    """Rebuild both outcome marts (DELETE + INSERT). Returns outcome row count."""
+    ensure_battery_plan_storage(store)
     store.execute(f"DELETE FROM {MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE}")
     store.execute(f"DELETE FROM {MART_BATTERY_PLAN_OUTCOME_TABLE}")
-    if summaries:
-        store.insert_rows(MART_BATTERY_PLAN_OUTCOME_TABLE, summaries)
-    if values:
-        store.insert_rows(MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE, values)
-    return len(summaries)
+    if rows.summaries:
+        store.insert_rows(MART_BATTERY_PLAN_OUTCOME_TABLE, rows.summaries)
+    if rows.values:
+        store.insert_rows(MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE, rows.values)
+    return len(rows.summaries)
+
+
+def refresh_battery_plan_outcome(
+    store: DuckDBStore,
+    *,
+    resolution: BatteryPlanProfileResolution,
+    assessed_at: datetime,
+) -> int:
+    """Assess the selected months and rebuild both marts. Returns row count."""
+    inputs = read_battery_plan_inputs(store, resolution=resolution, assessed_at=assessed_at)
+    rows = assess_battery_plan_outcome(inputs, resolution=resolution, assessed_at=assessed_at)
+    # Without a usable profile nothing is assessed: say what to configure, but
+    # only where no real result would be lost to a typo.
+    if resolution.profile is None and any(
+        row["profile_status"] == "configured" for row in inputs.published.summaries
+    ):
+        return len(inputs.published.summaries)
+    if not rows.summaries:
+        ensure_battery_plan_storage(store)
+        return len(inputs.published.summaries)
+    return write_battery_plan_outcome(store, rows)
 
 
 def get_battery_plan_outcome(
@@ -293,7 +402,7 @@ def get_battery_plan_outcome_values(
 
 
 def _assessments(
-    store: DuckDBStore,
+    inputs: BatteryPlanInputs,
     *,
     resolution: BatteryPlanProfileResolution,
     assessed_at: datetime,
@@ -313,17 +422,16 @@ def _assessments(
                 BATTERY_PLAN_FRESHNESS_LIMIT_MINUTES,
             )
         ]
-    try:
-        timezone = ZoneInfo(profile.household_timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        timezone = None
-    months = profile.decision_months or (
-        _previous_closed_month(assessed_at, timezone or UTC),
+    latest = _previous_closed_month(assessed_at, ZoneInfo(profile.household_timezone))
+    months = (
+        tuple(month for month in profile.decision_months if month <= latest)
+        if profile.decision_months
+        else _closed_months(profile, inputs, assessed_at=assessed_at, latest=latest)
     )
     results = []
     for month in dict.fromkeys(months):
-        assessment = assess_kotiakku_battery_plan_from_store(
-            store,
+        assessment = assess_kotiakku_battery_plan_from_history(
+            inputs.history,
             entity_map=dict(profile.entity_map),
             decision_month=month,
             household_timezone=profile.household_timezone,
@@ -333,6 +441,35 @@ def _assessments(
         )
         results.append((month, assessment, profile.freshness_limit_minutes))
     return results
+
+
+def _closed_months(
+    profile: BatteryPlanEvidenceProfile,
+    inputs: BatteryPlanInputs,
+    *,
+    assessed_at: datetime,
+    latest: str,
+) -> tuple[str, ...]:
+    """Closed months to assess when the profile lists none, oldest first."""
+    if profile.first_decision_month is not None:
+        months = []
+        month = latest
+        while month >= profile.first_decision_month:
+            months.append(month)
+            month = _month_before(month)
+        return tuple(reversed(months))
+    known = kotiakku_evidence_months(
+        inputs.history, entity_map=profile.entity_map, assessed_at=assessed_at
+    ) | {str(row["decision_month"]) for row in inputs.published.summaries}
+    window = [latest]
+    while len(window) < DEFAULT_LOOKBACK_MONTHS:
+        window.append(_month_before(window[-1]))
+    return tuple(month for month in reversed(window) if month == latest or month in known)
+
+
+def _month_before(month: str) -> str:
+    year, number = (int(part) for part in month.split("-"))
+    return f"{year - 1}-12" if number == 1 else f"{year}-{number - 1:02d}"
 
 
 def _unassessed(month: str, reason: str) -> dict[str, Any]:
@@ -493,7 +630,7 @@ def build_battery_plan_outcome_rows(
         "source_run_ids_json": _json(list(lineage.get("source_run_ids") or [])),
         "source_report_ingested_at": lineage.get("source_report_ingested_at"),
     }
-    return summary, value_rows
+    return disclose_outcome(summary, value_rows)
 
 
 def _guarded_verdict(
@@ -586,7 +723,7 @@ def _value_rows(
         f"Derived from observed five-minute samples over {complete} of {expected} "
         "complete windows; incomplete windows are excluded, not zero-filled."
     )
-    for key, label, unit, field in _FLOW_VALUES:
+    for key, label, unit, source_field in _FLOW_VALUES:
         add(
             key,
             label,
@@ -594,7 +731,7 @@ def _value_rows(
             unit=unit,
             status="derived",
             role="actual",
-            source=entity_ids.get(field),
+            source=entity_ids.get(source_field),
             note=flow_note if complete < expected or not flows else
             "Derived from observed five-minute samples over all expected windows.",
         )
