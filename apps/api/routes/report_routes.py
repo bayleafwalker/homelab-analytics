@@ -36,6 +36,7 @@ from packages.domains.finance.pipelines.spend_heatmap import (
     spend_heatmap_mart_range,
 )
 from packages.domains.finance.pipelines.transaction_models import TRANSFORMATION_AUDIT_COLUMNS
+from packages.domains.overview.pipelines.attention_priority import order_attention_items
 from packages.domains.utilities.battery_plan_decision import BATTERY_PLAN_DECISION
 from packages.pipelines.household_reporting import (
     CURRENT_DIMENSION_RELATIONS,
@@ -593,6 +594,7 @@ def register_report_routes(
         as_of: str | None,
         current_rows: Callable[[], list[dict[str, Any]]],
         row_filter: Callable[[dict[str, Any]], bool] | None = None,
+        snapshot_order: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
         if resolved_reporting_service is None:
             raise HTTPException(status_code=404, detail="Requires a transformation service.")
@@ -627,7 +629,7 @@ def register_report_routes(
         )
         incompatible = _null_incompatible_values(relation_name, projection.rows)
         return {
-            "rows": projection.rows,
+            "rows": snapshot_order(projection.rows) if snapshot_order else projection.rows,
             "as_of": as_of,
             "as_of_status": "snapshot",
             "snapshot": {
@@ -1225,6 +1227,7 @@ def register_report_routes(
             "mart_open_attention_items",
             as_of,
             resolved_reporting_service.get_open_attention_items,
+            snapshot_order=order_attention_items,
         )
 
     @app.get("/reports/recent-changes", response_model=RECENT_CHANGES_RESPONSE_MODEL)

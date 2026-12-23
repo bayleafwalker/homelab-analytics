@@ -13,6 +13,7 @@ from typing import Any, Literal
 import duckdb
 import psycopg
 
+from packages.domains.overview.pipelines.attention_priority import attention_priority
 from packages.pipelines.reporting_currency import StaleReportingSchemaError
 from packages.pipelines.reporting_service import ReportingService
 from packages.platform.capability_types import CapabilityPack
@@ -24,7 +25,6 @@ _DOMAINS: tuple[Domain, ...] = ("finance", "utilities", "homelab")
 _UNHEALTHY = {"degraded", "stopped"}
 _KNOWN = {"running", *_UNHEALTHY}
 _CRITICALITY = {"critical": 3, "standard": 2, "background": 1}
-_KNOWN_PRIORITIES = {1, 2, 3}
 _log = logging.getLogger(__name__)
 
 
@@ -90,7 +90,7 @@ def compose_domain_cards(
                     DomainAttention(
                         str(row["item_id"]),
                         str(row["title"]),
-                        row["severity"] if row["severity"] in _KNOWN_PRIORITIES else None,
+                        attention_priority(row["severity"]),
                         "/review",
                     )
                     for row in money_attention
@@ -161,7 +161,10 @@ def _homelab_card(
                         _CRITICALITY.get(row["criticality"]),
                         "/homelab",
                     )
-                    for row in unhealthy
+                    for row in sorted(
+                        unhealthy,
+                        key=lambda row: (str(row["service_id"]), str(row["service_name"])),
+                    )
                 ],
             )
     if history is None:
@@ -198,15 +201,11 @@ def _homelab_card(
 
 
 def _assign_attention(card: DomainCard, candidates: list[DomainAttention]) -> None:
+    """Take the most urgent candidate; the first one wins a tie."""
     card.attention_state = "available" if candidates else "empty"
     if candidates:
         card.attention = min(
-            candidates, key=lambda item: (
-                item.priority is None,
-                -(item.priority or 0),
-                item.key,
-                item.label,
-            ),
+            candidates, key=lambda item: (item.priority is None, -(item.priority or 0))
         )
 
 

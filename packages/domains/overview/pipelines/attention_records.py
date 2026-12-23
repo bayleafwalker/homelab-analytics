@@ -26,6 +26,7 @@ from packages.domains.finance.pipelines.subscription_models import (
 from packages.domains.finance.pipelines.transaction_models import (
     MART_TRANSACTION_ANOMALIES_CURRENT_TABLE,
 )
+from packages.domains.overview.pipelines.attention_priority import order_attention_items
 from packages.domains.overview.pipelines.overview_models import (
     MART_OPEN_ATTENTION_ITEMS_TABLE,
 )
@@ -85,12 +86,14 @@ _ATTENTION_KINDS: dict[str, _AttentionKind] = {
 
 
 def get_open_attention_items(service: "ReportingService") -> list[dict[str, Any]]:
-    """Current open attention items, preserving the reporting facade behavior."""
-    return service._fetch_published_or_fallback(
-        MART_OPEN_ATTENTION_ITEMS_TABLE,
-        lambda: service._read_mart(MART_OPEN_ATTENTION_ITEMS_TABLE),
-        ("", []),
-        "ORDER BY severity, item_type",
+    """Current open attention items, most urgent first in every access mode."""
+    return order_attention_items(
+        service._fetch_published_or_fallback(
+            MART_OPEN_ATTENTION_ITEMS_TABLE,
+            lambda: service._read_mart(MART_OPEN_ATTENTION_ITEMS_TABLE),
+            ("", []),
+            "",
+        )
     )
 
 

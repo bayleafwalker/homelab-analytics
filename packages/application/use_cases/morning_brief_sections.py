@@ -46,6 +46,10 @@ from packages.application.use_cases.morning_brief import (
     publication_evidence,
     withheld_item,
 )
+from packages.domains.overview.pipelines.attention_priority import (
+    attention_priority,
+    order_attention_items,
+)
 from packages.shared.household_time import household_zone, local_date
 
 MONTHLY_CASHFLOW_KEY = "mart_monthly_cashflow"
@@ -247,10 +251,7 @@ def build_attention_section(inputs: BriefInputs) -> SectionDraft:
                 ),
             ),
         )
-    rows = sorted(
-        publication.rows or (),
-        key=lambda row: (-int(row.get("severity") or 0), str(row.get("item_id"))),
-    )
+    rows = order_attention_items(publication.rows or ())
     if not rows:
         return SectionDraft(
             summary=_claim_summary(assessment, "No open attention items."),
@@ -268,10 +269,13 @@ def build_attention_section(inputs: BriefInputs) -> SectionDraft:
     items = tuple(
         _claim_item(
             item_id=f"attention:{row.get('item_id')}",
-            severity=_ATTENTION_SEVERITY.get(int(row.get("severity") or 1), BriefSeverity.INFO),
+            severity=_ATTENTION_SEVERITY.get(
+                attention_priority(row.get("severity")) or 1, BriefSeverity.INFO
+            ),
             headline=str(row.get("title")),
             detail=(
-                f"{row.get('detail')} ({row.get('source_domain')}, {row.get('item_type')})"
+                f"{row.get('detail')} ({row.get('source_domain')}, {row.get('item_type')}"
+                f"{'' if attention_priority(row.get('severity')) else ', priority unknown'})"
             ),
             publication=publication,
             assessment=assessment,
