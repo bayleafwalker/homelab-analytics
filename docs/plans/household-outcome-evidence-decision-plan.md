@@ -6,6 +6,23 @@ concern: APP
 
 # Household Outcome, Evidence Quality, and Realized Decision
 
+## Scope change, 23 December 2026
+
+The batteries are already bought, so there is no battery decision to make or
+record. The battery work is a **retrospective assessment** of closed months.
+
+- It is done when at least two closed months have a published assessment that
+  keeps measured values, estimates and the monthly cost apart, and states
+  coverage, tariff basis and gaps. A month with insufficient evidence says so and
+  claims no saving.
+- No recorded decision, follow-up or sign-in is needed for that. The decision
+  ledger stays available for questions that are still open, such as the
+  electricity contract.
+- This replaces every requirement below for a real battery decision, including
+  HLA-K03's live gate. The read-only and authorization boundary is unchanged.
+- An assessment is published only when `refresh-battery-plan-outcome` is run, and
+  only for the months listed in the deployed profile.
+
 ## Current delivery status
 
 **The code path is implemented end to end; the live measurement gate is still
@@ -190,12 +207,12 @@ Any future device change must execute through Home Assistant under a separate, c
 - The view discloses source freshness, interval coverage, missing fields, tariff assumptions, and observed/derived/estimated/user-entered status for each material value.
 - Stale or incomplete data cannot produce a confident positive savings claim; the view gives an actionable remediation.
 - A reviewer can reconstruct the result from source windows and calculation assumptions.
-- One actual decision or explicit non-decision and a follow-up observation are recorded; projected and realized outcomes remain distinct.
+- At least two closed months are assessed retrospectively; projected and realized outcomes remain distinct.
 - The read-only Kotiakku source cannot actuate a battery. Any separately authorized HA action remains target-specific and operator-approved.
 
 ## Completion evidence
 
-A household operator can assess the answer and its evidence quality, record what they decided, and later compare it with observed results without confusing estimates with actuals or recommendations with authorization.
+A household member can read what the batteries did in a closed month and how good the evidence is, without confusing estimates with actuals or recommendations with authorization.
 
 
 ## KAOS backcast: sustained household outcomes
