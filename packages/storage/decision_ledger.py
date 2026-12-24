@@ -21,6 +21,7 @@ domains reuse it.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -250,6 +251,17 @@ class DecisionLedgerStore(Protocol):
     def list_decision_lifecycle_events(self, decision_id: str) -> list[DecisionLifecycleEvent]:
         """In recording order; rows without ``recorded_seq`` first, by occurrence."""
         ...
+
+
+def commitment_is_stopped(events: Sequence[DecisionLifecycleEvent]) -> bool:
+    """Whether the owner's last word was a stop; ``events`` in recording order."""
+    stopped = False
+    for event in events:
+        if event.event_kind == "stopped":
+            stopped = True
+        elif event.event_kind == "reopened":
+            stopped = False
+    return stopped
 
 
 def aware_utc(value: datetime) -> datetime:

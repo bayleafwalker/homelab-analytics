@@ -270,6 +270,9 @@ class DecisionDefinition:
     # describe the read of the source, not the evidence. Never compared.
     incidental_evidence: tuple[tuple[str, str], ...] = field(default=(), kw_only=True)
     rolling_evidence: tuple[DecisionRollingEvidence, ...] = field(default=(), kw_only=True)
+    # Each subject period is another look at the same subject, so a stopped
+    # commitment also ends the question for later periods.
+    recurring_subject: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         keys = [option.key for option in self.outcome_options]

@@ -36,6 +36,7 @@ from packages.application.use_cases.source_freshness_overview import (
     build_source_freshness_views,
 )
 from packages.pipelines.reporting_service import ReportingService
+from packages.pipelines.stopped_commitments import read_stopped_commitments
 from packages.shared.household_time import household_zone, local_date
 
 _log = logging.getLogger(__name__)
@@ -145,5 +146,6 @@ def register_briefing_routes(
             policy_authority_mode=authority_mode,
             source_views=_source_views(as_of),
             timezone=zone.key,
+            stopped_commitments=read_stopped_commitments(control_plane),
         )
         return compose_morning_brief(inputs, registry).as_dict()

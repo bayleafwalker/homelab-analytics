@@ -59,6 +59,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 
+from packages.pipelines.stopped_commitments import StoppedCommitments
 from packages.platform.publication_confidence import (
     COMPLETENESS_UNKNOWN_SOURCES_FLAG,
     REJECTED_RUNS_FLAG,
@@ -166,6 +167,8 @@ class PolicyEvidence:
     input_freshness_state: str | None = None
     input_completeness_pct: int | None = None
     input_assessed_at: str | None = None
+    # The rule reads the evidence of a commitment the household stopped.
+    commitment_stopped: bool = False
 
     @classmethod
     def from_result_dict(cls, payload: Mapping[str, Any]) -> PolicyEvidence:
@@ -184,6 +187,7 @@ class PolicyEvidence:
             input_freshness_state=freshness.get("freshness_state"),
             input_completeness_pct=freshness.get("completeness_pct"),
             input_assessed_at=freshness.get("assessed_at"),
+            commitment_stopped=bool(metadata.get("commitment_stopped")),
         )
 
 
@@ -215,6 +219,8 @@ class BriefInputs:
     sources: tuple[SourceEvidence, ...] | None = None
     # IANA zone of ``as_of`` and of every date a section prints.
     timezone: str = "UTC"
+    # A stopped commitment makes no new proposal.
+    stopped_commitments: StoppedCommitments = field(default_factory=StoppedCommitments)
 
     def publication(self, key: str) -> PublicationInput:
         found = self.publications.get(key)
@@ -838,6 +844,7 @@ def gather_brief_inputs(
     policy_authority_mode: str | None,
     source_views: Sequence[Any] | None,
     timezone: str = "UTC",
+    stopped_commitments: StoppedCommitments | None = None,
 ) -> BriefInputs:
     """Collect every input the registered sections declare."""
     publications = {
@@ -872,4 +879,5 @@ def gather_brief_inputs(
         policy_authority_mode=policy_authority_mode,
         sources=sources,
         timezone=timezone,
+        stopped_commitments=stopped_commitments or StoppedCommitments(),
     )

@@ -70,6 +70,7 @@ BATTERY_PLAN_DECISION = DecisionDefinition(
     ),
     subject_publication_key=BATTERY_PLAN_OUTCOME_PUBLICATION_KEY,
     supporting_publication_keys=(BATTERY_PLAN_OUTCOME_VALUES_PUBLICATION_KEY,),
+    recurring_subject=True,
     subject_period_label="Closed decision month of the battery-plan outcome (YYYY-MM).",
     evidence_window=(
         "One closed calendar month in the household timezone, evaluated as "

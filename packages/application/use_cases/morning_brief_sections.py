@@ -50,6 +50,7 @@ from packages.domains.overview.pipelines.attention_priority import (
     attention_priority,
     order_attention_items,
 )
+from packages.domains.utilities.battery_plan_decision import BATTERY_PLAN_DECISION
 from packages.shared.household_time import household_zone, local_date
 
 MONTHLY_CASHFLOW_KEY = "mart_monthly_cashflow"
@@ -453,6 +454,24 @@ def build_battery_section(inputs: BriefInputs) -> SectionDraft:
     """
     publication = inputs.publication(BATTERY_PLAN_OUTCOME_KEY)
     assessment = assess_claim(publication)
+    months = [str(row.get("decision_month")) for row in publication.rows or ()]
+    if inputs.stopped_commitments.covers(BATTERY_PLAN_DECISION, max(months, default=None)):
+        headline = "The battery-plan commitment is stopped; no review is proposed."
+        return SectionDraft(
+            summary=headline,
+            items=(
+                BriefItem(
+                    item_id="battery:stopped",
+                    severity=BriefSeverity.INFO,
+                    claim_status=ClaimStatus.CONFIRMED,
+                    headline=headline,
+                    detail=(
+                        "Results and history stay readable under Utilities. Reopen the "
+                        "commitment or record a new decision to resume."
+                    ),
+                ),
+            ),
+        )
     if assessment.status == ClaimStatus.WITHHELD:
         return SectionDraft(
             summary="The battery-plan outcome is withheld.",
@@ -587,6 +606,7 @@ def build_policies_section(inputs: BriefInputs) -> SectionDraft:
         )
     items: list[BriefItem] = []
     passing: list[str] = []
+    stopped: list[str] = []
     for policy in sorted(
         inputs.policies,
         key=lambda p: (-_rank(_POLICY_SEVERITY.get(p.verdict, BriefSeverity.NOTICE)), p.policy_id),
@@ -603,6 +623,9 @@ def build_policies_section(inputs: BriefInputs) -> SectionDraft:
         confidence = _policy_confidence(policy)
         if policy.verdict == "ok":
             passing.append(policy.policy_id)
+            continue
+        if policy.commitment_stopped:
+            stopped.append(policy.policy_id)
             continue
         if policy.verdict in _POLICY_SEVERITY:
             caveats: tuple[str, ...] = ()
@@ -659,6 +682,22 @@ def build_policies_section(inputs: BriefInputs) -> SectionDraft:
                 detail=", ".join(passing),
                 evidence=tuple(
                     BriefEvidenceRef(EvidenceKind.POLICY, pid, pid) for pid in passing
+                ),
+            )
+        )
+    if stopped:
+        items.append(
+            BriefItem(
+                item_id="policies:stopped",
+                severity=BriefSeverity.INFO,
+                claim_status=ClaimStatus.CONFIRMED,
+                headline=(
+                    f"{len(stopped)} polic{'ies' if len(stopped) != 1 else 'y'} on a stopped "
+                    "commitment; nothing is proposed."
+                ),
+                detail=", ".join(stopped),
+                evidence=tuple(
+                    BriefEvidenceRef(EvidenceKind.POLICY, pid, pid) for pid in stopped
                 ),
             )
         )

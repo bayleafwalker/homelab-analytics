@@ -123,6 +123,7 @@ if TYPE_CHECKING:
     from packages.domains.overview.pipelines.scenario_models_overview import (
         HomelabCostBenefitComparison,
     )
+from packages.pipelines.stopped_commitments import without_stopped_reviews
 from packages.shared.extensions import ExtensionRegistry
 from packages.shared.metrics import metrics_registry
 from packages.storage.control_plane import (
@@ -912,7 +913,12 @@ class ReportingService:
         )
 
     def get_open_attention_items(self) -> list[dict[str, Any]]:
-        return attention_records.get_open_attention_items(self)
+        """Open items, without reviews whose commitment the household stopped."""
+        return without_stopped_reviews(
+            attention_records.get_open_attention_items(self),
+            self._control_plane_store,
+            self.get_contract_review_candidates,
+        )
 
     def get_attention_record(self, item_type: str, item_id: str) -> list[dict[str, Any]]:
         return attention_records.get_attention_record(self, item_type, item_id)

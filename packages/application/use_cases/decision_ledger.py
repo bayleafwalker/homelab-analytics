@@ -68,6 +68,7 @@ from packages.storage.decision_ledger import (
     DecisionLifecycleEventCreate,
     DecisionRecord,
     DecisionRecordCreate,
+    commitment_is_stopped,
 )
 
 LIFECYCLE_STATES = ("active", "review_due", "review_required", "stopped")
@@ -468,7 +469,7 @@ def stop_commitment(
     if not reason.strip():
         raise DecisionValidationError("A stop reason is required.")
     events = store.list_decision_lifecycle_events(decision_id)
-    if _is_stopped(events):
+    if commitment_is_stopped(events):
         raise DecisionStateConflictError("The commitment is already stopped.")
     sequence = sum(1 for event in events if event.event_kind == "stopped") + 1
     event, _ = store.append_decision_lifecycle_event(
@@ -504,7 +505,7 @@ def reopen_commitment(
     if not reason.strip():
         raise DecisionValidationError("A reopen reason is required.")
     events = store.list_decision_lifecycle_events(decision_id)
-    if not _is_stopped(events):
+    if not commitment_is_stopped(events):
         raise DecisionStateConflictError("Only a stopped commitment can be reopened.")
     sequence = sum(1 for event in events if event.event_kind == "reopened") + 1
     event, _ = store.append_decision_lifecycle_event(
@@ -522,16 +523,6 @@ def reopen_commitment(
         )
     )
     return event
-
-
-def _is_stopped(events: Sequence[DecisionLifecycleEvent]) -> bool:
-    stopped = False
-    for event in events:
-        if event.event_kind == "stopped":
-            stopped = True
-        elif event.event_kind == "reopened":
-            stopped = False
-    return stopped
 
 
 def _success_measure(record: DecisionRecord) -> DecisionSuccessMeasure | None:

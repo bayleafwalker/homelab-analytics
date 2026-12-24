@@ -12,11 +12,13 @@ from packages.domains.finance.pipelines.budget_models import MART_BUDGET_PROGRES
 from packages.domains.homelab.pipelines.ha_action_proposals import ApprovalActionRegistry
 from packages.domains.homelab.pipelines.ha_models import DIM_HA_ENTITY_TABLE
 from packages.domains.homelab.pipelines.ha_policy import (
+    STOPPED_PUBLICATIONS_KEY,
     HaPolicyEvaluator,
     ensure_builtin_policies,
 )
 from packages.pipelines.mart_read_registry import read_warehouse_mart
 from packages.pipelines.reporting_service import ReportingService
+from packages.pipelines.stopped_commitments import read_stopped_commitments
 from packages.pipelines.transformation_service import TransformationService
 from packages.platform.action_proposals import build_action_proposal_registry
 from packages.platform.capability_types import CapabilityPack
@@ -256,6 +258,8 @@ def build_ha_startup_runtime(
         rather than against mixed-moment or guessed data.
         """
         fetched: dict = {}
+        stopped: set[str] = set()
+        commitments = read_stopped_commitments(control_plane_store)
         for key in sorted(keys):
             relation_name = relation_by_publication_key.get(key)
             if relation_name is None:
@@ -271,6 +275,10 @@ def build_ha_startup_runtime(
                 continue
             rows, _total = sampled
             fetched[f"publication_{key}"] = rows
+            # A rule compares the first row.
+            if rows and commitments.covers_row(relation_name, rows[0]):
+                stopped.add(key)
+        fetched[STOPPED_PUBLICATIONS_KEY] = stopped
         return fetched
 
     # The control-plane store doubles as the policy registry store (the
