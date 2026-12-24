@@ -94,6 +94,24 @@ def validate_csv_text(content: str, contract: DatasetContract) -> ValidationResu
                 )
             )
 
+    missing = [issue.column for issue in issues if issue.code == "missing_required_column"]
+    required = [name for name, column in contract_columns.items() if column.required]
+    if len(missing) >= 3 and len(missing) * 2 > len(required):
+        # A different kind of file: one sentence, not a list of its columns.
+        return ValidationResult(
+            header=header,
+            row_count=sum(1 for row in reader if any(cell.strip() for cell in row)),
+            issues=[
+                ValidationIssue(
+                    code="unrecognised_format",
+                    message=(
+                        "This file is not in a format recognised here: it needs the columns "
+                        f"{', '.join(required)}."
+                    ),
+                )
+            ],
+        )
+
     if not contract.allow_extra_columns:
         for column_name in header:
             if column_name not in contract_columns:

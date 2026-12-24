@@ -191,7 +191,12 @@ export default async function UploadPage({ searchParams }) {
             title="Account transactions"
             action="/upload/account-transactions"
             description="Direct browser upload into the household account-transactions landing contract."
-          />
+          >
+            <div className="field">
+              <label htmlFor="account-card-account">Account (needed for OP exports)</label>
+              <input id="account-card-account" name="account_id" type="text" />
+            </div>
+          </UploadCard>
           <UploadCard
             eyebrow="Built-In Domain"
             title="Subscriptions"

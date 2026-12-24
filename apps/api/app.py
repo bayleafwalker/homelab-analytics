@@ -65,6 +65,7 @@ from apps.api.support import (
     serialize_run,
     to_jsonable,
 )
+from apps.api.unfinished_imports import UnfinishedImports
 from apps.api.warehouse_access import install_warehouse_access
 from packages.adapters.contracts import AdapterPack, TrustLevel
 from packages.adapters.export_renderer import EXPORT_RENDERER_MANIFEST
@@ -672,8 +673,44 @@ def create_app(
         to_jsonable=to_jsonable,
     )
 
+    unfinished_imports = UnfinishedImports(
+        metadata_repository=resolved_service.metadata_repository,
+        config_repository=resolved_config_repository,
+        load_context=load_run_manifest_and_context,
+        recovery=lambda run, context: _build_run_recovery_payload(
+            run,
+            context,
+            has_subscription_service=resolved_subscription_service is not None,
+            has_contract_price_service=resolved_contract_price_service is not None,
+        ),
+        service=resolved_service,
+        configured_ingestion_service=configured_ingestion_service,
+        subscription_service=resolved_subscription_service,
+        contract_price_service=resolved_contract_price_service,
+        budget_service=budget_service,
+        loan_service=loan_service,
+        transformation_service=transformation_service,
+        registry=container.extension_registry,
+        promotion_handler_registry=container.promotion_handler_registry,
+        publish_reporting=publish_reporting,
+    )
+
+    def respond_finishing_saved(run, *, promotion=None):
+        # A repeat of a file that was saved but never imported finishes it.
+        if any(issue.code == "duplicate_file" for issue in run.issues):
+            original = resolved_service.metadata_repository.find_run_by_sha256(
+                run.sha256, dataset_name=run.dataset_name
+            )
+            if original is not None and original.run_id in unfinished_imports.awaiting(
+                [original]
+            ):
+                promotion = unfinished_imports.finish(original)
+                return build_run_response(original, promotion=promotion)
+        return build_run_response(run, promotion=promotion)
+
     register_run_routes(
         app,
+        unfinished_imports=unfinished_imports,
         service=resolved_service,
         configured_ingestion_service=configured_ingestion_service,
         resolved_config_repository=resolved_config_repository,
@@ -858,7 +895,7 @@ def create_app(
             payload,
             config_repository=resolved_config_repository,
         ),
-        build_run_response=build_run_response,
+        build_run_response=respond_finishing_saved,
         require_upload=require_upload,
         serialize_run=serialize_run,
         serialize_promotion=serialize_promotion,

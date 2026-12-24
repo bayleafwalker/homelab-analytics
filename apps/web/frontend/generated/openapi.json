@@ -11221,6 +11221,11 @@
       "RunModel": {
         "additionalProperties": false,
         "properties": {
+          "awaiting_reports": {
+            "default": false,
+            "title": "Awaiting Reports",
+            "type": "boolean"
+          },
           "context": {
             "anyOf": [
               {

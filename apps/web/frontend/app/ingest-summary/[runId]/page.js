@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
 import { AppShell } from "@/components/app-shell";
 import { AttentionItems } from "@/components/attention-items";
 import { latestMonthRows, splitByCurrency, sumField } from "@/lib/currency-groups";
@@ -49,7 +50,8 @@ export default async function IngestSummaryPage({ params }) {
   const publishedRelations = publicationAudit.filter(
     (r) => r.status === "published" || r.status === "refreshed"
   );
-  const runSucceeded = run.status === "landed" || run.status === "promoted";
+  const runSucceeded =
+    (run.status === "landed" || run.status === "promoted") && !run.awaiting_reports;
 
   return (
     <AppShell
@@ -57,9 +59,14 @@ export default async function IngestSummaryPage({ params }) {
       user={user}
       title="Ingest Summary"
       eyebrow="Upload Received"
-      lede="Your file has been processed. Here is a summary of what arrived and what it populated in the operating picture."
+      lede={
+        run.awaiting_reports
+          ? "Your file is saved but has not been imported yet."
+          : "Your file has been processed. Here is a summary of what arrived and what it populated in the operating picture."
+      }
     >
       <section className="stack">
+        <AwaitingReportsNotice run={run} canRetry={user.role !== "reader"} />
         {/* Finance operator loop: a landed upload hands off to the monthly
             finance view; a failed one hands off to run remediation. */}
         <div className="buttonRow">

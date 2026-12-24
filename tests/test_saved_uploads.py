@@ -1,0 +1,171 @@
+"""A file that was saved but never imported is finished, once, not refused."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from apps.api.app import create_app
+from packages.domains.finance.pipelines.account_transaction_service import (
+    AccountTransactionService,
+)
+from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+from packages.domains.finance.pipelines.subscription_service import SubscriptionService
+from packages.pipelines.reporting_service import ReportingAccessMode, ReportingService
+from packages.pipelines.transformation_service import TransformationService
+from packages.storage.duckdb_store import DuckDBStore, WarehouseBusyError
+from packages.storage.ingestion_config import IngestionConfigRepository
+from packages.storage.run_metadata import RunMetadataRepository
+from tests.test_attention_record_api import DuckPublicationStore
+
+FIXTURES = Path(__file__).parent / "fixtures"
+UPLOADS = {
+    "account": ("/ingest/account-transactions", "account_transactions_valid.csv", None),
+    "subscriptions": ("/ingest/configured-csv", "subscriptions_valid.csv", "/upload/subscriptions"),
+    "contract_prices": (
+        "/ingest/configured-csv",
+        "contract_prices_valid.csv",
+        "/upload/contract-prices",
+    ),
+}
+
+
+class Install:
+    """One install; ``client()`` is a fresh API process over the same storage."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.warehouse = DuckDBStore.memory()
+        self.published = DuckPublicationStore()
+
+    def client(self) -> TestClient:
+        landing = self.root / "landing"
+        runs = RunMetadataRepository(self.root / "runs.db")
+        control_plane = IngestionConfigRepository(self.root / "config.db")
+        transformation = TransformationService(self.warehouse)
+        app = create_app(
+            AccountTransactionService(landing_root=landing, metadata_repository=runs),
+            subscription_service=SubscriptionService(
+                landing_root=landing, metadata_repository=runs
+            ),
+            contract_price_service=ContractPriceService(
+                landing_root=landing, metadata_repository=runs
+            ),
+            config_repository=control_plane,
+            transformation_service=transformation,
+            reporting_service=ReportingService(
+                transformation,
+                publication_store=self.published,  # type: ignore[arg-type]
+                access_mode=ReportingAccessMode.PUBLISHED,
+                control_plane_store=control_plane,
+            ),
+            enable_unsafe_admin=True,
+        )
+        return TestClient(app, raise_server_exceptions=False)
+
+
+def _upload(client: TestClient, kind: str):
+    path, fixture, upload_path = UPLOADS[kind]
+    return client.post(
+        path,
+        data={"source_name": "t", **({"upload_path": upload_path} if upload_path else {})},
+        files={"file": (fixture, (FIXTURES / fixture).read_bytes(), "text/csv")},
+    )
+
+
+def _run(client: TestClient, run_id: str) -> dict:
+    return client.get(f"/runs/{run_id}").json()["run"]
+
+
+def _fail_once(monkeypatch: pytest.MonkeyPatch, target: type, name: str, error: Exception):
+    original = getattr(target, name)
+    state = {"failed": False}
+
+    def wrapper(*args, **kwargs):
+        if not state["failed"]:
+            state["failed"] = True
+            raise error
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, wrapper)
+
+
+def _facts(install: Install) -> int:
+    return install.warehouse.fetchall("SELECT COUNT(*) FROM fact_transaction")[0][0]
+
+
+@pytest.mark.parametrize("kind", sorted(UPLOADS))
+def test_busy_warehouse_keeps_the_run_and_a_repeat_finishes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    loader = {
+        "account": "load_transactions",
+        "subscriptions": "load_subscriptions",
+        "contract_prices": "load_contract_prices",
+    }[kind]
+    _fail_once(monkeypatch, TransformationService, loader, WarehouseBusyError("warehouse.duckdb", 4, RuntimeError("locked")))
+
+    saved = _upload(client, kind)
+    assert saved.status_code == 201, saved.text
+    run_id = saved.json()["run"]["run_id"]
+    assert _run(client, run_id)["awaiting_reports"] is True
+    assert [
+        run["run_id"] for run in client.get("/runs").json()["runs"] if run["awaiting_reports"]
+    ] == [run_id]
+
+    again = _upload(client, kind)
+    assert again.status_code == 201, again.text
+    assert again.json()["run"]["run_id"] == run_id
+    assert again.json()["promotion"]["facts_loaded"] > 0
+    assert _run(client, run_id)["awaiting_reports"] is False
+    assert _upload(client, kind).status_code == 409
+
+
+def test_retry_after_a_restart_finishes_the_original_run_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install = Install(tmp_path)
+    # The process dies between saving and promoting.
+    _fail_once(monkeypatch, TransformationService, "load_transactions", RuntimeError("killed"))
+    assert _upload(install.client(), "account").status_code == 500
+
+    client = install.client()
+    [run] = client.get("/runs").json()["runs"]
+    assert run["awaiting_reports"] is True
+    responses = []
+    threads = [
+        threading.Thread(
+            target=lambda: responses.append(client.post(f"/runs/{run['run_id']}/retry"))
+        )
+        for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert _facts(install) == 2
+    assert _run(client, run["run_id"])["awaiting_reports"] is False
+    assert any(response.json()["run"]["run_id"] == run["run_id"] for response in responses)
+    assert client.get("/reports/monthly-cashflow").json()["rows"][0]["transaction_count"] == 2
+
+
+def test_a_failed_publish_is_finished_without_loading_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    _fail_once(monkeypatch, DuckPublicationStore, "replace_rows", RuntimeError("publish"))
+    assert _upload(client, "account").status_code == 500
+    assert _facts(install) == 2
+
+    again = _upload(client, "account")
+    assert again.status_code == 201, again.text
+    assert _facts(install) == 2
+    assert client.get("/reports/monthly-cashflow").json()["rows"][0]["transaction_count"] == 2
+    assert _run(client, again.json()["run"]["run_id"])["awaiting_reports"] is False

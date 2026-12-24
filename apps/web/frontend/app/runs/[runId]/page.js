@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
 import { AppShell } from "@/components/app-shell";
 import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
 import {
@@ -18,6 +19,8 @@ function noticeCopy(notice) {
   switch (notice) {
     case "upload-created":
       return "Upload received. Review validation, lineage, and source remediation below.";
+    case "import-finished":
+      return "Import finished. The rows are in your reports.";
     case "retry-created":
       return "Retry landed successfully. Review the new run context and source freshness signals below.";
     default:
@@ -71,11 +74,12 @@ export default async function RunDetailPage({ params, searchParams }) {
       <section className="stack">
         {notice ? <div className="successBanner">{notice}</div> : null}
         {error ? <div className="errorBanner">{error}</div> : null}
+        <AwaitingReportsNotice run={run} canRetry={canRetry} />
         <div className="buttonRow">
           <Link className="ghostButton" href="/runs">
             Back to runs
           </Link>
-          {canRetry ? (
+          {canRetry && !run.awaiting_reports ? (
             <form action={`/runs/${run.run_id}/retry`} method="post">
               <button className="primaryButton inlineButton" type="submit">
                 Retry run

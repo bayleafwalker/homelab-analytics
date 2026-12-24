@@ -205,6 +205,7 @@ def load_transactions(
                         row["account_id"],
                         row["counterparty_name"],
                         amount,
+                        row.get("provider_transaction_ref"),
                     ),
                     "booked_at": booked_at,
                     "booked_at_utc": booked_at_utc,
@@ -695,8 +696,13 @@ def _transaction_id(
     account_id: str,
     counterparty_name: str,
     amount: Decimal,
+    provider_transaction_ref: str | None = None,
 ) -> str:
-    raw = f"{booked_at.isoformat()}|{account_id}|{counterparty_name}|{amount}"
+    # A bank reference identifies the booking; two equal payments stay two.
+    if provider_transaction_ref:
+        raw = f"ref|{account_id}|{provider_transaction_ref}"
+    else:
+        raw = f"{booked_at.isoformat()}|{account_id}|{counterparty_name}|{amount}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Iterable, TypedDict
 
+from packages.domains.finance.pipelines.op_account_export import is_op_export
 from packages.storage.ingestion_config import (
     ColumnMappingRecord,
     DatasetContractConfigRecord,
@@ -115,6 +116,21 @@ def detect_upload_target(
     dataset_contracts_by_id: dict[str, DatasetContractConfigRecord],
 ) -> dict[str, object]:
     detected_format = _detect_format(file_name=file_name, source_bytes=source_bytes)
+    if detected_format == "csv" and is_op_export(source_bytes):
+        return {
+            "file_name": file_name,
+            "format": detected_format,
+            "header_columns": _extract_csv_header(source_bytes),
+            "candidate": {
+                "kind": "builtin",
+                "title": "Account transactions (OP export)",
+                "upload_path": "/upload/account-transactions",
+                "contract_id": "account_transactions",
+                "score": 1.0,
+                "needs_account": True,
+            },
+            "alternatives": [],
+        }
     if detected_format == "json":
         detection = _detect_json_target(file_name=file_name, source_bytes=source_bytes)
         return {

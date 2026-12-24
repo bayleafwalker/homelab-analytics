@@ -528,6 +528,7 @@ async def _handle_account_transaction_ingest(
             service=service,
             transformation_service=transformation_service,
             publish_reporting=publish_reporting,
+            account_id=str(form.get("account_id") or "").strip() or None,
         )
         return build_run_response(run, promotion=promotion)
 

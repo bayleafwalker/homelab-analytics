@@ -15,6 +15,10 @@ from packages.domains.finance.pipelines.contract_price_service import (
     CONTRACT_PRICE_CONTRACT,
 )
 from packages.domains.finance.pipelines.loan_service import LOAN_REPAYMENT_CONTRACT
+from packages.domains.finance.pipelines.op_account_export import (
+    convert_op_export,
+    is_op_export,
+)
 from packages.domains.finance.pipelines.subscription_service import (
     SUBSCRIPTION_CONTRACT,
 )
@@ -107,6 +111,15 @@ def preview_upload_dry_run(
                 dataset_contracts_by_id=dataset_contracts_by_id,
             )
             issues.extend(preview_issues)
+        elif upload_path == "/upload/account-transactions" and is_op_export(source_bytes):
+            converted = convert_op_export(source_bytes, account_id="preview")
+            row_count = converted.row_count
+            if converted.date_from and converted.date_to:
+                date_range = {"start": converted.date_from, "end": converted.date_to}
+            issues.extend(
+                ValidationIssue(code=code, message=f"Row {row} could not be read.", row_number=row)
+                for code, row in converted.issues
+            )
         elif upload_path in _BUILTIN_UPLOAD_TARGETS:
             _, _, contract = _BUILTIN_UPLOAD_TARGETS[upload_path]
             row_count, date_range, preview_issues = _preview_csv_contract(

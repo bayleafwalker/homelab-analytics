@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ from packages.application.use_cases.ingest_promotion import (
     promote_and_publish_subscription,
 )
 from packages.pipelines.promotion import PromotionResult, promote_run
+from packages.storage.duckdb_store import WarehouseBusyError
 
 if TYPE_CHECKING:
     from packages.domains.finance.pipelines.account_transaction_service import (
@@ -36,6 +38,13 @@ if TYPE_CHECKING:
     from packages.storage.run_metadata import IngestionRunRecord
 
 
+def _saved_not_imported(run: "IngestionRunRecord") -> None:
+    """The file is saved and unfinished; the run says so and can be retried."""
+    logging.getLogger(__name__).warning(
+        "warehouse busy after saving an upload", extra={"run_id": run.run_id}
+    )
+
+
 def ingest_account_transaction_bytes(
     source_bytes: bytes,
     file_name: str,
@@ -45,8 +54,10 @@ def ingest_account_transaction_bytes(
     transformation_service: "TransformationService | None",
     publish_reporting: PublishReporting,
     run_context: "RunControlContext | None" = None,
+    account_id: str | None = None,
 ) -> "tuple[IngestionRunRecord, PromotionResult | None]":
     run = service.ingest_bytes(
+        **({"account_id": account_id} if account_id else {}),
         source_bytes=source_bytes,
         file_name=file_name,
         source_name=source_name,
@@ -54,11 +65,14 @@ def ingest_account_transaction_bytes(
     )
     promotion: PromotionResult | None = None
     if transformation_service is not None and run.passed:
-        promotion = promote_run(
-            run.run_id,
-            account_service=service,
-            transformation_service=transformation_service,
-        )
+        try:
+            promotion = promote_run(
+                run.run_id,
+                account_service=service,
+                transformation_service=transformation_service,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
         publish_reporting(promotion)
     return run, promotion
 
@@ -75,11 +89,14 @@ def ingest_account_transaction_file(
     run = service.ingest_file(source_path, source_name=source_name, run_context=run_context)
     promotion: PromotionResult | None = None
     if transformation_service is not None and run.passed:
-        promotion = promote_run(
-            run.run_id,
-            account_service=service,
-            transformation_service=transformation_service,
-        )
+        try:
+            promotion = promote_run(
+                run.run_id,
+                account_service=service,
+                transformation_service=transformation_service,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
         publish_reporting(promotion)
     return run, promotion
 
@@ -116,19 +133,22 @@ def ingest_configured_csv_bytes(
     )
     promotion: PromotionResult | None = None
     if run.passed:
-        promotion = promote_and_publish_configured_csv(
-            run.run_id,
-            source_asset=source_asset,
-            config_repository=config_repository,
-            service=service,
-            transformation_service=transformation_service,
-            registry=registry,
-            promotion_handler_registry=promotion_handler_registry,
-            publish_reporting=publish_reporting,
-            source_system_id=source_system_id,
-            dataset_contract_id=dataset_contract_id,
-            column_mapping_id=column_mapping_id,
-        )
+        try:
+            promotion = promote_and_publish_configured_csv(
+                run.run_id,
+                source_asset=source_asset,
+                config_repository=config_repository,
+                service=service,
+                transformation_service=transformation_service,
+                registry=registry,
+                promotion_handler_registry=promotion_handler_registry,
+                publish_reporting=publish_reporting,
+                source_system_id=source_system_id,
+                dataset_contract_id=dataset_contract_id,
+                column_mapping_id=column_mapping_id,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
     return run, promotion
 
 
@@ -162,19 +182,22 @@ def ingest_configured_csv_file(
     )
     promotion: PromotionResult | None = None
     if run.passed:
-        promotion = promote_and_publish_configured_csv(
-            run.run_id,
-            source_asset=source_asset,
-            config_repository=config_repository,
-            service=service,
-            transformation_service=transformation_service,
-            registry=registry,
-            promotion_handler_registry=promotion_handler_registry,
-            publish_reporting=publish_reporting,
-            source_system_id=source_system_id,
-            dataset_contract_id=dataset_contract_id,
-            column_mapping_id=column_mapping_id,
-        )
+        try:
+            promotion = promote_and_publish_configured_csv(
+                run.run_id,
+                source_asset=source_asset,
+                config_repository=config_repository,
+                service=service,
+                transformation_service=transformation_service,
+                registry=registry,
+                promotion_handler_registry=promotion_handler_registry,
+                publish_reporting=publish_reporting,
+                source_system_id=source_system_id,
+                dataset_contract_id=dataset_contract_id,
+                column_mapping_id=column_mapping_id,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
     return run, promotion
 
 
@@ -196,12 +219,15 @@ def ingest_subscription_bytes(
     )
     promotion: PromotionResult | None = None
     if run.passed:
-        promotion = promote_and_publish_subscription(
-            run.run_id,
-            subscription_service=subscription_service,
-            transformation_service=transformation_service,
-            publish_reporting=publish_reporting,
-        )
+        try:
+            promotion = promote_and_publish_subscription(
+                run.run_id,
+                subscription_service=subscription_service,
+                transformation_service=transformation_service,
+                publish_reporting=publish_reporting,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
     return run, promotion
 
 
@@ -217,12 +243,15 @@ def ingest_subscription_file(
     run = subscription_service.ingest_file(source_path, source_name=source_name, run_context=run_context)
     promotion: PromotionResult | None = None
     if run.passed:
-        promotion = promote_and_publish_subscription(
-            run.run_id,
-            subscription_service=subscription_service,
-            transformation_service=transformation_service,
-            publish_reporting=publish_reporting,
-        )
+        try:
+            promotion = promote_and_publish_subscription(
+                run.run_id,
+                subscription_service=subscription_service,
+                transformation_service=transformation_service,
+                publish_reporting=publish_reporting,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
     return run, promotion
 
 
@@ -244,12 +273,15 @@ def ingest_contract_prices_bytes(
     )
     promotion: PromotionResult | None = None
     if run.passed:
-        promotion = promote_and_publish_contract_prices(
-            run.run_id,
-            contract_price_service=contract_price_service,
-            transformation_service=transformation_service,
-            publish_reporting=publish_reporting,
-        )
+        try:
+            promotion = promote_and_publish_contract_prices(
+                run.run_id,
+                contract_price_service=contract_price_service,
+                transformation_service=transformation_service,
+                publish_reporting=publish_reporting,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
     return run, promotion
 
 
@@ -265,12 +297,15 @@ def ingest_contract_prices_file(
     run = contract_price_service.ingest_file(source_path, source_name=source_name, run_context=run_context)
     promotion: PromotionResult | None = None
     if run.passed:
-        promotion = promote_and_publish_contract_prices(
-            run.run_id,
-            contract_price_service=contract_price_service,
-            transformation_service=transformation_service,
-            publish_reporting=publish_reporting,
-        )
+        try:
+            promotion = promote_and_publish_contract_prices(
+                run.run_id,
+                contract_price_service=contract_price_service,
+                transformation_service=transformation_service,
+                publish_reporting=publish_reporting,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
     return run, promotion
 
 
@@ -292,12 +327,15 @@ def ingest_budgets_bytes(
     )
     promotion: PromotionResult | None = None
     if run.passed:
-        promotion = promote_and_publish_budgets(
-            run.run_id,
-            budget_service=budget_service,
-            transformation_service=transformation_service,
-            publish_reporting=publish_reporting,
-        )
+        try:
+            promotion = promote_and_publish_budgets(
+                run.run_id,
+                budget_service=budget_service,
+                transformation_service=transformation_service,
+                publish_reporting=publish_reporting,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
     return run, promotion
 
 
@@ -319,12 +357,15 @@ def ingest_loan_repayments_bytes(
     )
     promotion: PromotionResult | None = None
     if run.passed:
-        promotion = promote_and_publish_loan_repayments(
-            run.run_id,
-            loan_service=loan_service,
-            transformation_service=transformation_service,
-            publish_reporting=publish_reporting,
-        )
+        try:
+            promotion = promote_and_publish_loan_repayments(
+                run.run_id,
+                loan_service=loan_service,
+                transformation_service=transformation_service,
+                publish_reporting=publish_reporting,
+            )
+        except WarehouseBusyError:
+            _saved_not_imported(run)
     return run, promotion
 
 

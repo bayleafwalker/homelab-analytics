@@ -11,6 +11,11 @@ from packages.domains.finance.pipelines.cashflow_analytics import (
     MonthlyCashflowSummary,
     summarize_monthly_cashflow,
 )
+from packages.domains.finance.pipelines.op_account_export import (
+    ACCOUNT_REQUIRED_MESSAGE,
+    convert_op_export,
+    is_op_export,
+)
 from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
 from packages.pipelines.run_context import RunControlContext
 from packages.storage.blob import BlobStore, FilesystemBlobStore
@@ -29,6 +34,8 @@ ACCOUNT_TRANSACTION_CONTRACT = DatasetContract(
         ColumnContract("amount", ColumnType.DECIMAL),
         ColumnContract("currency", ColumnType.STRING),
         ColumnContract("description", ColumnType.STRING, required=False),
+        # The bank's booking reference, where the source has one.
+        ColumnContract("provider_transaction_ref", ColumnType.STRING, required=False),
     ),
     allow_extra_columns=False,
 )
@@ -69,8 +76,19 @@ class AccountTransactionService:
         file_name: str,
         source_name: str = "manual-upload",
         run_context: RunControlContext | None = None,
+        account_id: str | None = None,
     ) -> IngestionRunRecord:
+        canonical = None
+        if is_op_export(source_bytes):
+            if not (account_id or "").strip():
+                raise ValueError(ACCOUNT_REQUIRED_MESSAGE)
+            canonical = convert_op_export(
+                source_bytes, account_id=str(account_id).strip()
+            ).canonical_bytes
+            self._refuse_a_second_account_name(canonical)
         landing_result = self.landing_service.ingest_csv_bytes(
+            validation_source_bytes=canonical,
+            canonical_source_bytes=canonical,
             source_bytes=source_bytes,
             file_name=file_name,
             source_name=source_name,
@@ -78,6 +96,33 @@ class AccountTransactionService:
             run_context=run_context,
         )
         return self.metadata_repository.get_run(landing_result.run_id)
+
+    def _refuse_a_second_account_name(self, canonical: bytes) -> None:
+        """The account is typed by hand; a new spelling must not double bookings.
+
+        The amount is part of the match because the two sides of a transfer
+        between own accounts may share a reference, with opposite signs.
+        """
+        try:
+            incoming = load_canonical_transactions_bytes(canonical)
+        except (ValueError, ArithmeticError):
+            return  # Unreadable rows: landing validation rejects the file.
+        account = incoming[0].account_id if incoming else ""
+        booked = {
+            (row.provider_transaction_ref, row.amount)
+            for row in incoming
+            if row.provider_transaction_ref
+        }
+        for run in self.list_runs():
+            for row in self.get_canonical_transactions(run.run_id):
+                if (
+                    row.account_id != account
+                    and (row.provider_transaction_ref, row.amount) in booked
+                ):
+                    raise ValueError(
+                        "These bookings are already imported under the account "
+                        f"'{row.account_id}'. Use that name."
+                    )
 
     def list_runs(self) -> list[IngestionRunRecord]:
         return self.metadata_repository.list_runs(
