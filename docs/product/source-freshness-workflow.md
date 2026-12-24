@@ -189,7 +189,7 @@ Operator can backfill by uploading the missing export
 
 - Source freshness summary view: list of configured sources with current state badges
 - Per-source detail: last ingest date, covered period, next expected date, state
-- Quick action: jump to upload for overdue sources
+- Quick action: upload from the source's own row, without leaving the page
 - Quick action: jump to run history for failed sources
 - Next action column: show the operator what to do now, not just whether the source is stale
 

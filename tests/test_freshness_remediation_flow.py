@@ -297,3 +297,66 @@ def test_assets_sharing_a_dataset_report_their_own_latest_run() -> None:
         assert rows[first.source_asset_id]["latest_run_id"] == run_id
         assert rows["bank_partner_savings"]["latest_run_id"] is None
         assert rows["bank_partner_savings"]["status"] is None
+
+
+def test_row_upload_refreshes_only_the_source_asset_it_was_sent_for() -> None:
+    """/sources uploads in place: dry run, then configured-csv for that row's asset.
+
+    Two assets feed one dataset. The dry run must not create a run, and the
+    upload must be attributed to the chosen asset with the entered source name.
+    """
+    from packages.storage.ingestion_config import (
+        IngestionConfigRepository,
+        SourceAssetCreate,
+    )
+
+    source_file = ACCOUNT_FIXTURES / "configured_account_transactions_source.csv"
+
+    def _file() -> dict[str, tuple[str, bytes, str]]:
+        return {"file": ("bank-b.csv", source_file.read_bytes(), "text/csv")}
+
+    with TemporaryDirectory() as temp_dir:
+        client = _build_client(temp_dir)
+        repository = IngestionConfigRepository(Path(temp_dir) / "config.db")
+        first = repository.get_source_asset("bank_partner_transactions")
+        repository.create_source_asset(
+            SourceAssetCreate(
+                source_asset_id="second_bank",
+                source_system_id=first.source_system_id,
+                dataset_contract_id=first.dataset_contract_id,
+                column_mapping_id=first.column_mapping_id,
+                transformation_package_id=first.transformation_package_id,
+                name="Second Bank",
+                asset_type=first.asset_type,
+                description=None,
+            )
+        )
+
+        def _rows() -> dict[str, dict[str, object]]:
+            datasets = client.get("/control/source-freshness").json()["datasets"]
+            return {row["source_asset_id"]: row for row in datasets}
+
+        preview = client.post(
+            "/ingest/dry-run",
+            data={"upload_path": "/upload/configured-csv", "source_asset_id": "second_bank"},
+            files=_file(),
+        ).json()["preview"]
+        assert preview["ready"] is True
+        assert preview["target"]["source_asset_id"] == "second_bank"
+        assert all(row["latest_run_id"] is None for row in _rows().values())
+
+        upload = {"source_asset_id": "second_bank", "source_name": "october-export"}
+        landed = client.post("/ingest/configured-csv", data=upload, files=_file())
+        assert landed.status_code == 201
+        run = landed.json()["run"]
+        assert run["source_name"] == "october-export"
+
+        rows = _rows()
+        assert rows["second_bank"]["latest_run_id"] == run["run_id"]
+        assert rows["second_bank"]["status"] == "landed"
+        assert rows["bank_partner_transactions"]["latest_run_id"] is None
+
+        # A second submission of the same file is refused, not loaded twice.
+        duplicate = client.post("/ingest/configured-csv", data=upload, files=_file())
+        assert duplicate.status_code == 409
+        assert duplicate.json()["run"]["status"] == "rejected"

@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 
 import { backendRequest } from "@/lib/backend";
 import { redirectTo } from "@/lib/redirect";
@@ -40,6 +41,105 @@ function encodeUploadFeedback(feedback) {
   return Buffer.from(JSON.stringify(feedback), "utf-8").toString("base64url");
 }
 
+const PRE_LANDING_STATUSES = new Set([401, 403, 413, 422, 429]);
+
+// The API answers {detail} from checks that run before landing. A bare {error}
+// can also come from promotion, after the file has landed, so it proves nothing.
+function refusedBeforeLanding(response, payload) {
+  return (
+    PRE_LANDING_STATUSES.has(response.status) ||
+    (response.status >= 400 && response.status < 500 && typeof payload?.detail === "string")
+  );
+}
+
+function promotionQualification(promotion) {
+  if (!promotion) {
+    return "The API did not report a promotion, so reporting may not include this file yet.";
+  }
+  if (promotion.skipped) {
+    return `Reporting was not updated: ${promotion.skip_reason || "promotion was skipped"}.`;
+  }
+  return null;
+}
+
+// JSON result for in-page uploads. Every result carries an outcome and a message.
+export function buildUploadOutcome(response, payload, failureCode) {
+  const feedback = buildUploadFeedback(response, payload, failureCode);
+  const run = feedback.runId
+    ? {
+        run_id: feedback.runId,
+        source_name: feedback.sourceName,
+        dataset_name: feedback.datasetName,
+        file_name: feedback.fileName,
+        row_count: payload.run.row_count ?? null,
+        status: payload.run.status ?? null
+      }
+    : null;
+  const result = { detail: feedback.detail, qualification: null, run, issues: feedback.issues };
+  if (run && response.ok && payload.run.passed !== false) {
+    const rows = typeof run.row_count === "number" ? ` ${run.row_count} rows` : "";
+    return {
+      ...result,
+      outcome: "landed",
+      message: `Landed${rows} from ${run.file_name || "the file"}.`,
+      qualification: promotionQualification(payload.promotion)
+    };
+  }
+  if (run && feedback.issues.some((issue) => issue.code === "duplicate_file")) {
+    return {
+      ...result,
+      outcome: "duplicate",
+      message: "This file was already ingested, so it was not loaded again."
+    };
+  }
+  if (run) {
+    return {
+      ...result,
+      outcome: "rejected",
+      message: "The file was rejected. Nothing was added to reporting."
+    };
+  }
+  if (refusedBeforeLanding(response, payload)) {
+    return {
+      ...result,
+      outcome: "refused",
+      message: `Nothing was ingested. ${feedback.detail || `The API refused the upload (${response.status}).`}`
+    };
+  }
+  return {
+    ...result,
+    outcome: "unconfirmed",
+    message:
+      "The API did not confirm this upload. The file may or may not have been ingested; check run history before uploading it again."
+  };
+}
+
+function wantsJson(request) {
+  return (request.headers.get("accept") || "").includes("application/json");
+}
+
+async function proxyJsonUpload(request, backendPath, failureCode, formData) {
+  let response;
+  try {
+    response = await backendRequest(backendPath, {
+      method: "POST",
+      cookieHeader: request.headers.get("cookie") || "",
+      body: formData
+    });
+  } catch {
+    response = { ok: false, status: 502 };
+  }
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  const result = buildUploadOutcome(response, payload, failureCode);
+  const status = result.outcome === "unconfirmed" ? 502 : response.status;
+  return NextResponse.json(result, { status });
+}
+
 export async function proxyUploadRequest(
   request,
   {
@@ -53,6 +153,9 @@ export async function proxyUploadRequest(
     if (value !== undefined && value !== null) {
       formData.set(name, String(value));
     }
+  }
+  if (wantsJson(request)) {
+    return proxyJsonUpload(request, backendPath, failureCode, formData);
   }
   const response = await backendRequest(backendPath, {
     method: "POST",

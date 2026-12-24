@@ -3,46 +3,15 @@ import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
 import { ResponsiveTable } from "@/components/responsive-table";
-import { getCurrentUser, getSourceFreshness, getRuns } from "@/lib/backend";
-
-// Links land on the matching upload card on /upload; the /upload/<dataset>
-// paths themselves are POST-only route handlers.
-const BUILTIN_UPLOAD_PATH = {
-  account_transactions: "/upload#upload-account-transactions",
-  subscriptions: "/upload#upload-subscriptions",
-  contract_prices: "/upload#upload-contract-prices",
-  budgets: "/upload#upload-budgets",
-  loan_repayments: "/upload#upload-loan-repayments",
-};
-
-function stalenessLabel(landedAt) {
-  if (!landedAt) return { label: "Never loaded", color: "var(--warn)", indicator: "red" };
-  const now = new Date();
-  const then = new Date(landedAt);
-  const diffDays = (now - then) / (1000 * 60 * 60 * 24);
-  if (diffDays < 2)  return { label: "Fresh", color: "var(--ok)", indicator: "green" };
-  if (diffDays < 7)  return { label: `${Math.floor(diffDays)}d ago`, color: "var(--accent-warm)", indicator: "yellow" };
-  return { label: `${Math.floor(diffDays)}d ago — stale`, color: "var(--warn)", indicator: "red" };
-}
+import { SourceRowUpload, SourceUploadButton } from "@/components/source-row-upload";
+import { getCurrentUser, getRuns, getSourceAssets, getSourceFreshness } from "@/lib/backend";
+import { optional } from "@/lib/optional";
+import { stalenessLabel, uploadAvailability } from "@/lib/source-rows";
 
 function formatDatasetLabel(datasetName) {
   return datasetName
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function remediationActions(status, uploadPath) {
-  const actions = [];
-  if (status === "rejected" || status === "failed") {
-    actions.push({ label: "Inspect run", kind: "run" });
-  }
-  if (uploadPath) {
-    actions.push({ label: "Upload corrected file", kind: "upload", href: uploadPath });
-  }
-  if (!uploadPath) {
-    actions.push({ label: "Open run history", kind: "history", href: "/runs" });
-  }
-  return actions;
 }
 
 export default async function SourcesPage() {
@@ -51,9 +20,13 @@ export default async function SourcesPage() {
     redirect("/");
   }
 
-  const [freshnessDatasets, recentRuns] = await Promise.all([
+  // Lets client components tell a refreshed row from the one they started on.
+  const renderId = crypto.randomUUID();
+  const [freshnessDatasets, recentRuns, sourceAssets] = await Promise.all([
     getSourceFreshness(),
     getRuns(200),
+    // null (not []) when unreadable, so rows can say why no upload is offered.
+    optional(getSourceAssets(), null),
   ]);
 
   // Each row is one source asset. Several assets can feed the same dataset
@@ -64,10 +37,9 @@ export default async function SourcesPage() {
 
   const rows = freshnessDatasets.map((ds) => {
     const lastRun = ds.latest_run_id ? runsById.get(ds.latest_run_id) || null : null;
-    const uploadPath = BUILTIN_UPLOAD_PATH[ds.dataset_name] || null;
-    const staleness = stalenessLabel(ds.landed_at);
-    const actions = remediationActions(ds.status, uploadPath);
-    return { ...ds, lastRun, uploadPath, staleness, actions };
+    const upload = uploadAvailability(ds.source_asset_id, sourceAssets);
+    const staleness = stalenessLabel(ds.landed_at, ds.status);
+    return { ...ds, lastRun, upload, staleness };
   });
 
   // Sort: stale/never first, then by dataset name
@@ -203,19 +175,30 @@ export default async function SourcesPage() {
                 header: "Actions",
                 hideLabel: true,
                 cell: (row) => (
-                  <span style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                    {row.actions.map((action) =>
-                      action.kind === "run" && row.latest_run_id ? (
-                        <Link key={action.label} className="inlineLink" href={`/runs/${row.latest_run_id}`}>
-                          {action.label}
+                  <div className="sourceRowActions">
+                    {row.latest_run_id && (row.status === "rejected" || row.status === "failed") ? (
+                      <Link className="inlineLink" href={`/runs/${row.latest_run_id}`}>
+                        Inspect run
+                      </Link>
+                    ) : null}
+                    {row.upload.available ? (
+                      <SourceRowUpload
+                        sourceAssetId={row.source_asset_id}
+                        sourceLabel={row.name || formatDatasetLabel(row.dataset_name)}
+                        renderId={renderId}
+                        latestRunId={row.latest_run_id}
+                        freshnessState={row.freshness_state}
+                        coveredThrough={row.covered_through}
+                      />
+                    ) : (
+                      <>
+                        <span className="muted">{row.upload.reason}</span>
+                        <Link className="inlineLink" href="/runs">
+                          Open run history
                         </Link>
-                      ) : action.href ? (
-                        <Link key={action.label} className="inlineLink" href={action.href}>
-                          {action.label}
-                        </Link>
-                      ) : null
+                      </>
                     )}
-                  </span>
+                  </div>
                 ),
               },
             ]}
@@ -233,12 +216,16 @@ export default async function SourcesPage() {
             Upload a corrected file for a stale or failed source, or open the latest run to inspect
             validation, parser, and retry context. Publication trust stays in reporting surfaces.
           </div>
-          {rows.filter((r) => r.uploadPath && r.staleness.indicator !== "green").length === 0 ? (
-            <div className="muted">All uploadable sources are fresh.</div>
+          {rows.filter((r) => r.upload.available && r.staleness.indicator !== "green").length === 0 ? (
+            <div className="muted">
+              {sourceAssets === null
+                ? "Uploads are unavailable: the source catalog could not be read."
+                : "All uploadable sources are fresh."}
+            </div>
           ) : (
             <div className="stack compactStack">
               {rows
-                .filter((r) => r.uploadPath && r.staleness.indicator !== "green")
+                .filter((r) => r.upload.available && r.staleness.indicator !== "green")
                 .map((r) => {
                   return (
                     <div key={r.source_asset_id || r.dataset_name} style={{ display: "flex", alignItems: "flex-start", gap: "12px", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
@@ -264,9 +251,10 @@ export default async function SourcesPage() {
                             Inspect run
                           </Link>
                         ) : null}
-                        <Link className="ghostButton" href={r.uploadPath}>
-                          Upload
-                        </Link>
+                        <SourceUploadButton
+                          sourceAssetId={r.source_asset_id}
+                          sourceLabel={r.name || formatDatasetLabel(r.dataset_name)}
+                        />
                       </div>
                     </div>
                   );
