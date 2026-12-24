@@ -96,7 +96,10 @@ from packages.application.use_cases.run_management import (
     load_run_manifest_and_context as _uc_load_run_manifest_and_context,
 )
 from packages.application.use_cases.run_recovery import build_run_recovery
-from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
+from packages.domains.finance.pipelines.account_transaction_service import (
+    AccountNameError,
+    AccountTransactionService,
+)
 from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
 from packages.domains.finance.pipelines.loan_service import LoanService
@@ -254,6 +257,11 @@ def _register_exception_handlers(app: FastAPI) -> None:
                 "publication": exc.publication,
             },
         )
+
+    @app.exception_handler(AccountNameError)
+    async def handle_account_name(_, exc: AccountNameError) -> JSONResponse:
+        # "detail" tells the web app that nothing was saved.
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     @app.exception_handler(ValueError)
     async def handle_value_error(_, exc: ValueError) -> JSONResponse:

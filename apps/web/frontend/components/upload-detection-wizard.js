@@ -330,6 +330,7 @@ export function UploadDetectionWizard({ activeSourceAssets }) {
               id="guided-account"
               name="account_id"
               type="text"
+              list="known-accounts"
               placeholder="for example: Daily account"
               required={Boolean(detection?.candidate?.needs_account)}
             />

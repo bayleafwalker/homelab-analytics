@@ -692,6 +692,14 @@ export async function getAccountBalanceTrend() {
   const payload = await backendGet("/reports/account-balance-trend");
   return getResponseArray(payload, "rows");
 }
+// Suggestions for the upload form. An empty or unreadable report suggests nothing
+// and adds no "not published yet" notice to the upload page itself.
+export async function getKnownAccounts(): Promise<string[]> {
+  const client = createBackendClient();
+  const response = await client.GET("/reports/account-balance-trend");
+  const rows = (response.data?.rows ?? []) as Array<{ account_id?: unknown }>;
+  return [...new Set(rows.map((row) => String(row.account_id ?? "")).filter(Boolean))].sort();
+}
 export async function getTransactionAnomalies() {
   const payload = await backendGet("/reports/transaction-anomalies");
   return getResponseArray(payload, "rows");

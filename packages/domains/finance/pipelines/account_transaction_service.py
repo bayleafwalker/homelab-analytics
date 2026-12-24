@@ -41,6 +41,10 @@ ACCOUNT_TRANSACTION_CONTRACT = DatasetContract(
 )
 
 
+class AccountNameError(ValueError):
+    """The typed account name cannot be used. Raised before anything lands."""
+
+
 class AccountTransactionService:
     def __init__(
         self,
@@ -81,7 +85,7 @@ class AccountTransactionService:
         canonical = None
         if is_op_export(source_bytes):
             if not (account_id or "").strip():
-                raise ValueError(ACCOUNT_REQUIRED_MESSAGE)
+                raise AccountNameError(ACCOUNT_REQUIRED_MESSAGE)
             canonical = convert_op_export(
                 source_bytes, account_id=str(account_id).strip()
             ).canonical_bytes
@@ -119,7 +123,7 @@ class AccountTransactionService:
                     row.account_id != account
                     and (row.provider_transaction_ref, row.amount) in booked
                 ):
-                    raise ValueError(
+                    raise AccountNameError(
                         "These bookings are already imported under the account "
                         f"'{row.account_id}'. Use that name."
                     )

@@ -72,7 +72,7 @@ def test_a_second_account_name_cannot_double_the_bookings(tmp_path: Path) -> Non
     )
     response = _import(client, later, account_id="Houshold account")
     assert response.status_code == 400
-    assert f"'{ACCOUNT}'" in response.json()["error"]
+    assert f"'{ACCOUNT}'" in response.json()["detail"]
     assert _facts(install) == 5
 
     # The other side of a transfer shares a reference, not the amount.
@@ -92,7 +92,7 @@ def test_the_original_file_is_kept(tmp_path: Path) -> None:
 def test_the_account_is_asked_for(tmp_path: Path) -> None:
     response = _import(Install(tmp_path).client())
     assert response.status_code == 400
-    assert response.json()["error"] == op.ACCOUNT_REQUIRED_MESSAGE
+    assert response.json()["detail"] == op.ACCOUNT_REQUIRED_MESSAGE
 
 
 @pytest.mark.parametrize(
