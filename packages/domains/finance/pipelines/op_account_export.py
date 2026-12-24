@@ -1,8 +1,13 @@
-"""OP's current account export, converted to the canonical account CSV.
+"""OP's account and credit card exports, converted to the canonical account CSV.
 
-The export has no account number and no currency column: the account is asked
-for and the currency is named in the amount header. ``Arkistointitunnus`` is
-the bank's booking reference and is kept as the provider reference.
+Neither names its account, so it is asked for. ``Arkistointitunnus`` is the
+bank's booking reference and is kept as the provider reference.
+
+The account export names the currency in the amount header and writes amounts
+with a decimal comma. The card export has no currency; its amounts use a decimal
+point and each row has an exchange rate, ``Kurssi``. Only rows at rate 1 are
+read, as euro: a row at another rate is refused rather than guessed at. Both
+write purchases and other money out as negative amounts.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
 
@@ -25,6 +31,21 @@ REFERENCE = "arkistointitunnus"
 TYPE = "selitys"
 MESSAGE = "viesti"
 _REQUIRED = {BOOKED, AMOUNT, PARTY, REFERENCE}
+CARD_AMOUNT = "määrä"
+CARD_RATE = "kurssi"
+CARD_PAYER = "maksaja"
+CARD_PAYEE = "saaja"
+CARD_TEXT = "selite"
+_CARD_REQUIRED = {
+    BOOKED,
+    CARD_AMOUNT,
+    CARD_RATE,
+    CARD_TEXT,
+    CARD_PAYER,
+    CARD_PAYEE,
+    REFERENCE,
+}
+_CARD_AMOUNT_PATTERN = re.compile(r"[+-]?\d+(\.\d{1,2})?")
 _CANONICAL = (
     "booked_at",
     "account_id",
@@ -78,7 +99,7 @@ def _rows(source_bytes: bytes) -> tuple[list[str], list[list[str]], int | None]:
 def is_op_export(source_bytes: bytes) -> bool:
     first_line = source_bytes[:4096].split(b"\n", 1)[0]
     header, _, _ = _rows(first_line)
-    return _REQUIRED <= set(header)
+    return _REQUIRED <= set(header) or _CARD_REQUIRED <= set(header)
 
 
 def _date(value: str) -> str | None:
@@ -90,15 +111,23 @@ def _date(value: str) -> str | None:
     return None
 
 
-def _amount(value: str) -> str | None:
+def _amount(value: str, pattern: re.Pattern[str] = _AMOUNT_PATTERN) -> str | None:
     text = value.replace("\u2212", "-").replace("\u00a0", "").replace(" ", "")
-    if not _AMOUNT_PATTERN.fullmatch(text):
+    if not pattern.fullmatch(text):
         return None
     return text.replace(",", ".").lstrip("+")
 
 
+def _is_euro_rate(value: str) -> bool:
+    try:
+        return Decimal(value.replace(",", ".")) == 1
+    except InvalidOperation:
+        return False
+
+
 def convert_op_export(source_bytes: bytes, *, account_id: str) -> ConvertedExport:
     header, rows, broken_at = _rows(source_bytes)
+    card = _CARD_REQUIRED <= set(header)
     output = StringIO()
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(_CANONICAL)
@@ -117,7 +146,12 @@ def convert_op_export(source_bytes: bytes, *, account_id: str) -> ConvertedExpor
             issues.append(("line_break_in_value", number))
         row = dict(zip(header, (cell.strip() for cell in cells)))
         booked = _date(row.get(BOOKED, ""))
-        amount = _amount(row.get(AMOUNT, ""))
+        if card:
+            amount = _amount(row.get(CARD_AMOUNT, ""), _CARD_AMOUNT_PATTERN)
+            if not _is_euro_rate(row.get(CARD_RATE, "")):
+                issues.append(("unsupported_exchange_rate", number))
+        else:
+            amount = _amount(row.get(AMOUNT, ""))
         reference = row.get(REFERENCE, "")
         if booked is None:
             issues.append(("invalid_date", number))
@@ -130,16 +164,24 @@ def convert_op_export(source_bytes: bytes, *, account_id: str) -> ConvertedExpor
         elif reference in references:
             issues.append(("duplicate_reference", number))
         references.add(reference)
-        kind = row.get(TYPE, "")
+        if card:
+            # Money out names the payee, money in the payer.
+            kind = row.get(CARD_TEXT, "")
+            party = row.get(CARD_PAYEE if (amount or "").startswith("-") else CARD_PAYER)
+            message = ""
+        else:
+            kind = row.get(TYPE, "")
+            party = row.get(PARTY)
+            message = row.get(MESSAGE, "")
         # An empty value fails landing validation, so a bad row is never dropped.
         writer.writerow(
             (
                 booked or "",
                 account_id,
-                row.get(PARTY) or kind or "Unknown",
+                party or kind or "Unknown",
                 amount or "",
                 "EUR",
-                row.get(MESSAGE) or kind,
+                message or kind,
                 reference,
             )
         )
@@ -178,6 +220,12 @@ def main(argv: list[str], contract: DatasetContract | None = None) -> int:
     print(f"distinct_references={len(set(filter(None, references)))}")
     codes = Counter(code for code, _ in converted.issues)
     print(f"conversion_issues={dict(codes)}")
+    if codes["unsupported_exchange_rate"]:
+        # A rate identifies nobody, and it says what the refusal is about.
+        header, data, _ = _rows(source_bytes)
+        column = header.index(CARD_RATE)
+        rates = sorted({row[column].strip() for row in data if len(row) > column})
+        print(f"distinct_rates={rates[:5]}")
     print(f"validation_issues={dict(Counter(issue.code for issue in result.issues))}")
     would_import = result.passed and not converted.issues
     print(f"would_import={'yes' if would_import else 'no'}")
