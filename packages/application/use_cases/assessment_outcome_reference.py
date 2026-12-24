@@ -19,6 +19,16 @@ outside the ``event_id`` because it does not change what the result says.
 Results replaced before the log existed were not kept, and
 ``history_coverage`` says that revisions are only known from then on.
 
+A corrected source mapping gives a revision even when no value changed, because
+the values now rest on other entities; ``correction`` says so. To notice it, the
+stored envelope keeps a digest of the mapping (``SOURCE_MAPPING_MEMBER``), which
+is outside the ``event_id`` and is not exported. For revisions without that
+digest the mapping of the rows being replaced is used.
+
+A month that the operator takes out of the profile leaves the marts. Its last
+result must not stand as current, so a ``withdrawn`` revision without values
+follows it. When the month comes back, its result is the next revision.
+
 Attention and review cost are declared unknown when the feed is built
 (``decision_outcome_reference.py``), outside the stored envelope.
 
@@ -31,7 +41,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -40,8 +50,10 @@ from packages.application.use_cases.decision_outcome_reference import (
     EXCLUDED_CONTENT,
     EXPORT_OPERATION,
     REPO_ID,
+    SOURCE_MAPPING_MEMBER,
 )
 from packages.domains.utilities.battery_plan_decision import (
+    BATTERY_PLAN_DECISION_KEY,
     BATTERY_PLAN_OUTCOME_PUBLICATION_KEY,
 )
 from packages.domains.utilities.battery_plan_publications import (
@@ -57,6 +69,7 @@ from packages.storage.assessment_outcomes import (
 )
 
 ASSESSMENT_REFERENCE_SCHEMA = "hla-assessment-reference/v1"
+WITHDRAWN = "withdrawn"
 
 _EFFECTIVE_COST_KEY = "effective_monthly_cost_eur"
 _COST_INPUT_KEYS = (
@@ -72,12 +85,19 @@ def pending_assessment_revisions(
     values: Sequence[Mapping[str, Any]],
     *,
     recorded_at: datetime,
+    replaced: Sequence[Mapping[str, Any]] = (),
+    excludes: Callable[[str], bool] | None = None,
 ) -> list[AssessmentOutcomeRevision]:
-    """Revisions the published rows add to the log; empty when nothing changed."""
+    """Revisions the published rows add to the log; empty when nothing changed.
+
+    ``replaced`` are the summaries that were published before these rows.
+    ``excludes`` says whether the operator's profile leaves a month out.
+    """
     latest = {
         (item.assessment_key, item.period): item
         for item in store.list_assessment_outcome_revisions()
     }
+    replaced_mapping = {str(row["decision_month"]): _mapping_ref(row) for row in replaced}
     pending = []
     for row in sorted(summaries, key=lambda item: str(item["decision_month"])):
         window = _observation_window(str(row["decision_month"]))
@@ -99,10 +119,95 @@ def pending_assessment_revisions(
         content = _content(row, row_values, window)
         # Wording may be edited between releases without the result changing.
         fingerprint = _digest({k: v for k, v in content.items() if k != "limitations"})
-        if previous is not None and previous.content_fingerprint == fingerprint:
-            continue
-        pending.append(_revision(row, content, fingerprint, previous, recorded_at))
+        mapping = _mapping_ref(row)
+        remapped = False
+        if previous is not None:
+            stored = json.loads(previous.envelope)
+            known = stored.get(SOURCE_MAPPING_MEMBER) or replaced_mapping.get(previous.period)
+            remapped = stored["result"] != WITHDRAWN and known not in (None, mapping)
+            if previous.content_fingerprint == fingerprint and not remapped:
+                continue
+        if remapped:
+            content = {**content, "correction": {"reason": "source_mapping_corrected"}}
+        pending.append(
+            _revision(
+                content,
+                fingerprint,
+                previous,
+                recorded_at,
+                key=str(row["decision_key"]),
+                period=str(row["decision_month"]),
+                recorded_from=row,
+                mapping=mapping,
+            )
+        )
+    if excludes is not None:
+        published = {(str(row["decision_key"]), str(row["decision_month"])) for row in summaries}
+        for (key, period), previous in sorted(latest.items()):
+            stored = json.loads(previous.envelope)
+            if (
+                key != BATTERY_PLAN_DECISION_KEY
+                or (key, period) in published
+                or stored["result"] == WITHDRAWN
+                or not excludes(period)
+            ):
+                continue
+            content = _withdrawn(stored)
+            pending.append(
+                _revision(
+                    content, _digest(content), previous, recorded_at, key=key, period=period
+                )
+            )
     return pending
+
+
+def _mapping_ref(row: Mapping[str, Any]) -> str:
+    return _digest(json.loads(str(row["source_entity_ids_json"])))
+
+
+def _withdrawn(envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """The result's own references, with nothing claimed any more."""
+    kept = (
+        "schema_version", "repo_id", "operation", "outcome_ref", "record_kind", "is_decision",
+        "statement", "decision_ref", "work_ref", "authority", "assessment_ref",
+        "publication_ref", "observation_window", "unknown_is_zero", "evidence_pointer",
+        "history_coverage", "excluded",
+    )
+    return {
+        **{name: envelope[name] for name in kept},
+        "result": WITHDRAWN,
+        "evidence_status": WITHDRAWN,
+        "claim_basis": "none",
+        "measured": {
+            "values": [], "expected_window_count": None, "complete_window_count": None,
+        },
+        "estimates": {"claimed": False, "values": []},
+        "monthly_cost": {
+            "effective": _optional({}, _EFFECTIVE_COST_KEY),
+            "method": None,
+            "inputs": [_optional({}, name) for name in _COST_INPUT_KEYS],
+        },
+        "coverage": {
+            "basis": "source_window_counters",
+            "coverage_pct": None,
+            "is_missing": True,
+            "expected_window_count": None,
+        },
+        "tariff_basis": {
+            "snapshot_id": None,
+            "tariff_mode": None,
+            "calculation_method": None,
+            "is_missing": True,
+        },
+        "gaps": {
+            "reason_codes": ["month_not_in_profile"],
+            "missing_fields": [],
+            "source_freshness_at_assessment": None,
+        },
+        "limitations": [
+            "The month was taken out of the assessment profile. Earlier revisions are history."
+        ],
+    }
 
 
 def record_assessment_outcomes(
@@ -111,6 +216,8 @@ def record_assessment_outcomes(
     values: Sequence[Mapping[str, Any]],
     *,
     recorded_at: datetime | None = None,
+    replaced: Sequence[Mapping[str, Any]] = (),
+    excludes: Callable[[str], bool] | None = None,
 ) -> list[str]:
     """Log changed results of published rows; returns the new event ids."""
     if not isinstance(store, AssessmentOutcomeStore):
@@ -120,7 +227,14 @@ def record_assessment_outcomes(
     # A concurrent refresh can take a revision number first. Its result is then
     # the one to compare with, so look again once.
     for _ in range(2):
-        pending = pending_assessment_revisions(store, summaries, values, recorded_at=moment)
+        pending = pending_assessment_revisions(
+            store,
+            summaries,
+            values,
+            recorded_at=moment,
+            replaced=replaced,
+            excludes=excludes,
+        )
         appended = [
             item.event_id for item in pending if store.append_assessment_outcome_revision(item)
         ]
@@ -131,13 +245,16 @@ def record_assessment_outcomes(
 
 
 def _revision(
-    row: Mapping[str, Any],
     content: dict[str, Any],
     fingerprint: str,
     previous: AssessmentOutcomeRevision | None,
     recorded_at: datetime,
+    *,
+    key: str,
+    period: str,
+    recorded_from: Mapping[str, Any] | None = None,
+    mapping: str | None = None,
 ) -> AssessmentOutcomeRevision:
-    key, period = str(row["decision_key"]), str(row["decision_month"])
     number = previous.revision + 1 if previous is not None else 1
     supersedes = previous.event_id if previous is not None else None
     body = {**content, "revision": number, "supersedes": supersedes}
@@ -147,9 +264,10 @@ def _revision(
         "event_id": event_id,
         "idempotency_key": f"hla:assessment:{key}:{period}:r{number}",
         "recorded_from": {
-            "assessment_id": row["assessment_id"],
-            "assessed_at": row["assessed_at"],
+            name: recorded_from[name] if recorded_from is not None else None
+            for name in ("assessment_id", "assessed_at")
         },
+        SOURCE_MAPPING_MEMBER: mapping,
     }
     return AssessmentOutcomeRevision(
         event_id=event_id,

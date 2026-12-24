@@ -29,6 +29,7 @@ from packages.application.use_cases.decision_ledger import (
     FollowUpRequest,
     record_decision,
     record_follow_up,
+    reopen_commitment,
     stop_commitment,
 )
 from packages.application.use_cases.decision_outcome_reference import (
@@ -250,10 +251,16 @@ def test_result_mapping_and_terminal_feed_events() -> None:
         assert by_decision[accepted.decision_id]["data"]["result"] == "accepted"
         assert by_decision[unmeasured.decision_id]["data"]["result"] == "insufficient_evidence"
         assert by_decision[defect.decision_id]["data"]["result"] == "insufficient_evidence"
-        assert by_decision[defect.decision_id]["terminal"] is True
-        assert by_decision[accepted.decision_id]["terminal"] is False
+        # A stop can be taken back, so not even its revision is the last one.
+        assert not any(event["terminal"] for event in feed["events"])
+        reopen_commitment(
+            store, decision_id=defect.decision_id, reason="Again.", actor=OPERATOR,
+            definition_lookup=definition_lookup, now=DECIDED_AT + timedelta(days=62),
+        )
+        stopped, reopened = latest_outcome_reference(store, defect.decision_id)[1][-2:]
+        assert reopened["supersedes"] == stopped["event_id"]
         full = outcome_reference_feed(store, decision_key=KEY)
-        assert len(full["events"]) == 7  # 3 records + 3 follow-ups + 1 stop
+        assert len(full["events"]) == 8  # 3 records + 3 follow-ups + stop + reopen
         record = store.get_decision_record(accepted.decision_id)
         assert build_outcome_references(
             record, store.list_decision_follow_ups(record.decision_id), []

@@ -81,6 +81,8 @@ NOT_CAPTURED_COST = {
     "capture_coverage": "not_captured",
     "unknown_is_zero": False,
 }
+# Kept with a stored assessment to notice a corrected mapping; never exported.
+SOURCE_MAPPING_MEMBER = "source_mapping_ref"
 EXCLUDED_CONTENT = ("raw_transactions", "source_rows", "evidence_snapshot", "credentials")
 
 
@@ -190,7 +192,9 @@ def outcome_reference_feed(
             events.append(
                 {
                     "event_id": envelope["event_id"],
-                    "terminal": envelope["lifecycle_state"] == "stopped",
+                    # A stopped commitment can be reopened or its follow-up
+                    # corrected, so no revision is final.
+                    "terminal": False,
                     "data": envelope,
                 }
             )
@@ -227,7 +231,11 @@ def _assessment_events(
             # A closed month can still be corrected, so no revision is final.
             "terminal": False,
             "data": {
-                **json.loads(revision.envelope),
+                **{
+                    key: value
+                    for key, value in json.loads(revision.envelope).items()
+                    if key != SOURCE_MAPPING_MEMBER
+                },
                 # Nobody enters time or cost for an assessment. Said on export,
                 # so that stored events say it too and keep their ids.
                 "attention": _attention([]),

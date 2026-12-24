@@ -5,10 +5,11 @@ from __future__ import annotations
 import io
 import json
 import logging
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -379,6 +380,96 @@ def test_rerun_repeats_the_event_and_a_changed_result_supersedes_it(
     assert third["data"]["revision"] == 3
     assert third["data"]["supersedes"] == correction["event_id"]
     assert third["event_id"] != original["event_id"]
+
+
+@pytest.mark.parametrize("stored_by_earlier_release", [False, True])
+@pytest.mark.parametrize("unattended", [False, True])
+def test_corrected_mapping_is_a_revision_even_with_the_same_values(
+    household: Household, stored_by_earlier_release: bool, unattended: bool
+) -> None:
+    publish = household.run if unattended else household.refresh
+    household.profile = _profile(decision_months=["2026-01"])
+    household.snapshot({"2026-01": _month("30.0", "2026-01")})
+    publish()
+    [first] = household.events()
+    if stored_by_earlier_release:
+        with closing(sqlite3.connect(household.settings.resolved_config_database_path)) as db:
+            db.execute(
+                "UPDATE assessment_outcome_revisions"
+                " SET envelope = json_remove(envelope, '$.source_mapping_ref')"
+            )
+            db.commit()
+    publish(NOW + timedelta(minutes=1))
+    assert household.events() == [first]
+
+    entities = {"battery_savings": SAVINGS_ENTITY, "grid_power_kw": "sensor.synthetic_grid"}
+    household.profile = _profile(decision_months=["2026-01"], entity_map=entities)
+    publish(NOW + timedelta(minutes=2))
+    before, corrected = household.events()
+    assert before == first
+    assert corrected["data"]["supersedes"] == first["event_id"]
+    assert corrected["data"]["correction"] == {"reason": "source_mapping_corrected"}
+    assert corrected["data"]["estimates"] == first["data"]["estimates"]
+    assert "synthetic_grid" not in json.dumps(corrected)
+    assert "source_mapping_ref" not in corrected["data"]
+    publish(NOW + timedelta(minutes=3))
+    assert len(household.events()) == 2
+
+
+@pytest.mark.parametrize("unattended", [False, True])
+def test_month_taken_out_of_the_profile_is_withdrawn_and_can_return(
+    household: Household, unattended: bool
+) -> None:
+    publish = household.run if unattended else household.refresh
+    both, one = (_profile(decision_months=months) for months in (["2026-01", "2026-02"], ["2026-02"]))
+    household.profile = both
+    household.snapshot(
+        {"2026-01": _month("30.0", "2026-01"), "2026-02": _month("55.0", "2026-02")}
+    )
+    publish()
+    january, february = household.events()
+
+    household.profile = one
+    for minute in (1, 2):
+        publish(NOW + timedelta(minutes=minute))
+        kept, withdrawn, other = household.events()
+        assert (kept, other) == (january, february)
+    data = withdrawn["data"]
+    assert data["supersedes"] == january["event_id"]
+    assert data["result"] == data["evidence_status"] == "withdrawn"
+    assert data["gaps"]["reason_codes"] == ["month_not_in_profile"]
+    assert data["estimates"] == {"claimed": False, "values": []}
+    assert set(data) == set(january["data"])
+
+    # A profile that cannot be read says nothing about which months count.
+    household.profile = BatteryPlanProfileResolution(None, "invalid")
+    publish(NOW + timedelta(minutes=3))
+    assert len(household.events()) == 3
+
+    household.profile = both
+    publish(NOW + timedelta(minutes=4))
+    returned = household.events()[2]["data"]
+    assert returned["supersedes"] == withdrawn["event_id"]
+    assert returned["result"] == january["data"]["result"]
+    assert "correction" not in returned
+
+
+def test_month_dropped_before_the_upgrade_is_withdrawn_by_the_next_run(
+    household: Household, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    household.profile = _profile(decision_months=["2026-01", "2026-02"])
+    household.snapshot(
+        {"2026-01": _month("30.0", "2026-01"), "2026-02": _month("55.0", "2026-02")}
+    )
+    household.run()
+    household.profile = _profile(first_decision_month="2026-02", decision_months=["2026-02"])
+    with monkeypatch.context() as earlier:
+        earlier.setattr(BatteryPlanProfileResolution, "excludes", lambda self, month: False)
+        household.run(NOW + timedelta(minutes=1))
+    assert len(household.events()) == 2
+    result = household.run(NOW + timedelta(minutes=2))
+    assert result["status"] == "published" and len(result["assessment_events"]) == 1
+    assert household.run(NOW + timedelta(minutes=3))["status"] == "unchanged"
 
 
 def test_event_id_is_reproducible_from_the_result_alone(tmp_path: Path) -> None:

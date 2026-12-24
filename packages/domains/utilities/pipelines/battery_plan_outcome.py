@@ -185,11 +185,24 @@ class BatteryPlanEvidenceProfile:
     # Start of the automatic month selection; ignored with decision_months.
     first_decision_month: str | None = None
 
+    def excludes(self, month: str) -> bool:
+        """Whether the operator's own selection leaves ``month`` out.
+
+        A month older than the automatic look-back is not excluded: nobody took
+        it out, and its last result still holds.
+        """
+        if self.decision_months:
+            return month not in self.decision_months
+        return self.first_decision_month is not None and month < self.first_decision_month
+
 
 @dataclass(frozen=True)
 class BatteryPlanProfileResolution:
     profile: BatteryPlanEvidenceProfile | None
     status: str  # configured | unconfigured | invalid
+
+    def excludes(self, month: str) -> bool:
+        return self.profile is not None and self.profile.excludes(month)
 
 
 def load_battery_plan_profile(
