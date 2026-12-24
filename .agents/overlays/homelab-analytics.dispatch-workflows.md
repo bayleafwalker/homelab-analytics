@@ -30,14 +30,13 @@
 - On a failing targeted check, diagnose, repair, and rerun up to five times
   before escalating a design decision or persistent failure.
 
-## Claim and worktree discipline
+## Reservation and worktree discipline
 
-- Use `sprintctl agent-protocol --json` as the authoritative claim lifecycle.
-  Keep claim proof with the orchestrator; local recovery files under
-  `.sprintctl/claims/` aid crash recovery but do not transfer identity.
+- Use `sprintctl agent-protocol --json` as the authoritative reservation protocol.
+  Reservations are advisory: they have no tokens and grant no authority.
 - Use isolated worktrees for concurrent scopes that touch overlapping files.
-  Never pass claim tokens to a subagent or treat stale workspace metadata as
-  ownership proof.
+  Keep the reservation with the orchestrator, and do not treat stale workspace
+  metadata as authority.
 - Commit at the smallest reviewable scope boundary rather than mechanically per
   item. Do not commit with failing targeted tests.
 

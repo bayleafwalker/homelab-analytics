@@ -51,7 +51,7 @@ This application is deployed to the `appservice` cluster at `clusters/main/kuber
 1. **Two-tier testing model:**
    - **In-session (blocking, targeted):** Run only the tests covering changed files: `pytest tests/test_foo.py -x --tb=short`. Run foreground and wait — never background `pytest` for sequential work.
    - **Broader validation (operator-initiated):** There is no blocking full-suite CI job in this repo today. Run `make test` when you want the full Python suite, or `make verify-all` when you want the broader local verification path. Neither is a sprint-item gate.
-2. Gate done transitions on targeted test exit code: `pytest <files> -x --tb=short && sprintctl item done-from-claim ...`
+2. Gate done transitions on targeted test exit code: `pytest <files> -x --tb=short && sprintctl item status --id <item-id> --status done --json`
 3. **Never commit with failing tests.**
 4. **Commit at the smallest reviewable scope boundary, not mechanically per sprint item.** A scope may be one item or a tight batch of related items that should be reviewed together. Run targeted tests before each commit.
 5. Run `make verify-fast` before opening a PR or pushing a branch that will trigger CI.

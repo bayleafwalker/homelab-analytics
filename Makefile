@@ -40,11 +40,7 @@ TEST ?=
 DOMAIN ?=
 ITEM ?=
 SPRINT_ID ?=
-CLAIM_ID ?=
-CLAIM ?=
-CLAIM_TOKEN ?=
-TOKEN_FILE ?=
-CLAIM_TTL ?=
+RESERVATION_ID ?=
 ACTOR ?=
 PY_FILES ?=
 TESTS ?=
@@ -58,7 +54,7 @@ VERIFY_CONFIG_ARGS ?=
 CONTRACT_BASE_REF ?=
 CONTRACT_RELEASE_DIR ?= dist/contracts
 
-export ITEM SPRINT_ID CLAIM_ID CLAIM CLAIM_TOKEN TOKEN_FILE CLAIM_TTL ACTOR PY_FILES TESTS CANDIDATE CATEGORY BODY TITLE TAGS COORDINATION
+export ITEM SPRINT_ID RESERVATION_ID ACTOR PY_FILES TESTS CANDIDATE CATEGORY BODY TITLE TAGS COORDINATION
 export SPRINTCTL_INSTANCE_ID SPRINTCTL_RUNTIME_SESSION_ID CODEX_THREAD_ID
 
 .PHONY: lint typecheck test test-fast test-slow test-target test-integration test-e2e-local \
@@ -71,7 +67,7 @@ export SPRINTCTL_INSTANCE_ID SPRINTCTL_RUNTIME_SESSION_ID CODEX_THREAD_ID
 	contract-export-check contract-compat-report contract-release-artifacts \
 	agent-preflight sprintctl-health sprintctl-preflight sprintctl-close \
 	dev-setup dev-check dev-smoke \
-	sprint-resume claim-recover claim-heartbeat item-verify-auth snapshot-refresh knowledge-publish
+	sprint-resume reservation-touch item-verify-auth snapshot-refresh knowledge-publish
 
 hooks-install:
 	@git config core.hooksPath githooks
@@ -302,11 +298,8 @@ sprintctl-close:
 sprint-resume:
 	$(WORKFLOW_HELPER) sprint-resume
 
-claim-recover:
-	$(WORKFLOW_HELPER) claim-recover
-
-claim-heartbeat:
-	$(WORKFLOW_HELPER) claim-heartbeat
+reservation-touch:
+	$(WORKFLOW_HELPER) reservation-touch
 
 item-verify-auth:
 	$(WORKFLOW_HELPER) item-verify-auth

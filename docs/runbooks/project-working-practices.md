@@ -14,7 +14,7 @@ For sprintctl and kctl command details, use `runbooks/sprint-and-knowledge-opera
 
 When sources disagree, follow them in this order:
 
-1. `sprintctl` live state for execution status, claims, active work, and structured events
+1. `sprintctl` live state for execution status, reservations, active work, and structured events
 2. `docs/sprint-snapshots/sprint-current.txt` for the shared current sprint view when a tracked artifact is needed
 3. runbooks, `AGENTS.md`, mode guides, and skills for durable process rules
 4. requirements, architecture docs, and product docs for intended behavior and design constraints
@@ -86,20 +86,18 @@ then rerun `make agent-preflight`:
 
 **Start trigger:** the request is phrased as continue sprint work, pick up the next sprint item, resume a brief, or otherwise execute already-scoped work.
 
-**Consult first:** live `sprintctl` item state and claims.
+**Consult first:** live `sprintctl` item state and reservations.
 
 **While in progress:**
 - load `.envrc` before consulting or mutating sprint state
-- inspect item status, active claims, and recent events
-- follow the claim lifecycle in `runbooks/sprint-and-knowledge-operations.md` or `sprintctl agent-protocol --json` before repo edits when parallel overlap is possible
-- if an exclusive claim already exists, only continue when the current session clearly owns it through `claim_id` plus `claim_token`; otherwise stop repo edits and resolve a handoff or pick different work
-- when starting a claim, persist the `claim_token` immediately to `.sprintctl/claims/claim-<item_id>.token`; keep it in memory for normal execution and treat the file as crash recovery only
-- when reattaching after context loss, read `.sprintctl/claims/claim-<item_id>.token` before deciding whether to resume the active claim
+- inspect item status, active reservations, and recent events
+- follow the reservation protocol in `runbooks/sprint-and-knowledge-operations.md` or `sprintctl agent-protocol --json` before repo edits when parallel overlap is possible
+- reservations are advisory; if another live session has reserved the item, stop repo edits and resolve a handoff or pick different work
 - move the item to `active` before implementation when appropriate
 - log `decision` or `lesson-learned` events when process, coordination, or design rules are clarified during execution; do not wait until sprint close to capture them
 - use sprint docs, requirements, and architecture docs only as implementation context for the selected item
 
-**Close-out artifacts:** updated item state, claim metadata, relevant events, and a refreshed snapshot when the state must be shared immediately or at a natural batch boundary.
+**Close-out artifacts:** updated item state, released reservations, relevant events, and a refreshed snapshot when the state must be shared immediately or at a natural batch boundary.
 
 **Primary references:** `AGENTS.md`, `runbooks/sprint-and-knowledge-operations.md`, `.agents/skills/sprint-resume/SKILL.md`
 
@@ -250,35 +248,27 @@ Minimum done criteria:
 - refresh `docs/sprint-snapshots/sprint-current.txt` only after the state change exists in the DB, and only when a shared artifact is needed or a natural batch boundary is reached
 - keep snapshot updates separate from unrelated feature commits when committed
 - add `sprintctl event` or `sprintctl handoff` output when the change materially affects ownership, decisions, blockers, or execution history
-- for multi-agent work, keep ownership transfers explicit through matching claim identity or a handoff artifact before another agent resumes implementation
+- for multi-agent work, keep transfers explicit through reservation reassignment or a handoff artifact before another agent resumes implementation
 
 ## Multi-Agent Coordination
 
-Use claims and handoff artifacts to coordinate shared sprint work.
+Use reservations and handoff artifacts to coordinate shared sprint work.
 
 For exact CLI steps, use `sprintctl agent-protocol --json`.
 
-Claim before repo edits when:
+Reserve before repo edits when:
 - the work is already represented as a sprint item and more than one agent or worktree may act on it
 - the next task is being selected from live sprint state rather than assigned explicitly by the user
-- ownership of the item would otherwise be ambiguous
-
-Required claim identity for multi-agent work when the local workflow supports it:
-- ownership proof: `claim_id` plus `claim_token`
-- identity metadata: `runtime_session_id`, `instance_id`, actor label, and workspace metadata such as branch, worktree, commit SHA, and PR reference when available
 
 Coordination rules:
-- do not infer ownership from sprint docs, plans, or session notes when live `sprintctl` state exists
-- do not treat matching actor, workspace token, branch, worktree, or commit SHA by themselves as proof of ownership
-- persist each new `claim_token` immediately to `.sprintctl/claims/claim-<item_id>.token`; keep the token in memory for normal execution and use the file only for local crash recovery
-- if an exclusive claim already exists and the current session holds its `claim_token` and the identity clearly matches, refresh the heartbeat and continue
-- if reattaching after context loss, read `.sprintctl/claims/claim-<item_id>.token` first and use it to decide whether the active claim still belongs to the current session
-- if an exclusive claim already exists and the identity is missing, ambiguous, or points to another live workspace, do not heartbeat it and do not edit repo files until a handoff is produced or a different item is selected
+- reservations are advisory: they have no tokens and grant no authority
+- do not infer active work from sprint docs, plans, or session notes when live `sprintctl` state exists
+- if another live session has reserved the item, do not edit repo files until a handoff is produced or a different item is selected
 - add `sprintctl event` records when decisions are made or blockers are resolved, not only at close-out
 - log reusable workflow corrections and coordination lessons as `decision` or `lesson-learned` events with `--payload` keys `summary`, `detail`, `tags`, and `confidence` at the moment they are discovered
-- use `sprintctl claim handoff` when ownership of an active claim moves to another live session
+- use `sprintctl reservation reassign` when work moves to another live session
 - use `sprintctl handoff --output <path>` when work pauses materially or the next session needs broader machine-readable sprint context
-- remove `.sprintctl/claims/claim-<item_id>.token` after successful `claim release` or `item done-from-claim`
+- release reservations after the item is done or released back
 - keep handoff bundles local unless the task explicitly asks for a committed artifact
 
 ## Mid-Sprint Breaks and Session Handoffs
@@ -309,7 +299,7 @@ resume
 
 ## State
 - Which sprint(s) are active and which items are pending vs done
-- Any active or recently released claims
+- Any active or recently released reservations
 - Any uncommitted changes and whether they should be left alone
 
 ## Item <id> — <title> (<S/M/L>)
@@ -325,12 +315,12 @@ resume
 
 Omit planning that has not yet been done — do not fabricate a plan to fill the template.
 
-### Claim state before pausing
+### Reservations before pausing
 
 Before closing a session mid-item:
-- if the item is incomplete, release the claim with `sprintctl claim release --claim-id <id> --claim-token <token>` so the next session can start cleanly
-- if the item is complete but not yet marked done, mark it done first with `sprintctl item done-from-claim`, then commit
-- if context was lost before claim state could be confirmed, check `sprintctl claim list --item-id <id>` at the start of the next session; if no claims exist, start a new claim
+- if the item is incomplete, release or reassign the reservation with `sprintctl reservation release --id <reservation-id>` or `sprintctl reservation reassign`
+- if the item is complete but not yet marked done, mark it done first with `sprintctl item status --id <item-id> --status done --json`, release the reservation, then commit
+- if the reservation id was lost, check `sprintctl reservation list --item-id <id>` at the start of the next session
 
 ### Resuming from a handoff prompt
 
@@ -338,7 +328,7 @@ Open the handoff file and paste its contents as the opening message, or say:
 
 > resume — see `.agents/handoffs/<filename>.md`
 
-The next session should run `sprint-resume` first to verify live claim state before touching repo files.
+The next session should run `sprint-resume` first to verify live reservation state before touching repo files.
 
 ### Relationship to `sprintctl handoff`
 
