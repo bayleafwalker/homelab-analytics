@@ -7,6 +7,9 @@ publication refresh registry.
 
 from __future__ import annotations
 
+from packages.domains.finance.pipelines.own_account_transfers import (
+    refresh_own_account_transfers,
+)
 from packages.domains.finance.pipelines.transformation_assets import (
     refresh_asset_value,
     refresh_depreciation_schedule,
@@ -46,6 +49,7 @@ from packages.pipelines.transformation_refresh_registry import (
 
 FINANCE_PUBLICATION_REFRESH_HANDLERS: dict[str, PublicationRefreshHandler] = {
     "mart_monthly_cashflow": StoreRefreshHandler(refresh_monthly_cashflow),
+    "mart_own_account_transfers": StoreRefreshHandler(refresh_own_account_transfers),
     "mart_monthly_cashflow_by_counterparty": StoreRefreshHandler(refresh_monthly_cashflow_by_counterparty),
     "mart_spend_by_category_monthly": StoreRefreshHandler(refresh_spend_by_category_monthly),
     "mart_recent_large_transactions": StoreRefreshHandler(refresh_recent_large_transactions),

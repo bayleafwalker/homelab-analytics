@@ -4,6 +4,12 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, Callable
 
+from packages.domains.finance.pipelines.bank_references import (
+    BANK_REFERENCES_DOMAIN,
+    count_bank_references,
+    load_bank_references,
+)
+
 if TYPE_CHECKING:
     from packages.pipelines.transformation_service import TransformationService
 
@@ -83,6 +89,17 @@ def build_builtin_transformation_domain_registry() -> TransformationDomainRegist
                 )
             ),
             count_rows=lambda service, run_id: service.count_transactions(run_id=run_id),
+        )
+    )
+    registry.register(
+        TransformationDomainHandler(
+            domain_key=BANK_REFERENCES_DOMAIN,
+            load_rows=lambda service, rows, run_id, effective_date, source_system: (
+                load_bank_references(service.store, rows, run_id=str(run_id))
+            ),
+            count_rows=lambda service, run_id: count_bank_references(
+                service.store, run_id=run_id
+            ),
         )
     )
     registry.register(

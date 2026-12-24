@@ -182,6 +182,14 @@ them and verifies that fact rows are unchanged. It needs free space of twice the
 size plus 200 MiB. Exit 1 means it stopped part-way: run it again. It includes the
 currency-separation upgrade described below.
 
+It also reads bank references from the kept files of imports that an earlier release loaded
+(`imports_read` in the output), rebuilds the totals and republishes them, so that moves between
+two imported accounts are left out without uploading again. A kept file that cannot be read is
+listed in `imports_unreadable`, its transactions stay counted, and the next start tries again;
+none of this stops the app from starting. The references are a copy: to take them back, stop the
+API and worker and empty `transaction_bank_reference` and `transaction_bank_reference_run`. The
+next start or import reads them again from the files. The links themselves are never stored.
+
 To restore, stop the API and worker, copy the file named in the output over
 `analytics/warehouse.duckdb`, remove `warehouse.duckdb.wal` and
 `warehouse.duckdb.upgrade-in-progress` if present, and start the earlier release. The copy

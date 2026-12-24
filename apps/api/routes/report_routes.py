@@ -467,8 +467,11 @@ class CashflowMapLink(BaseModel):
 
 
 class CashflowMapTransfer(BaseModel):
-    income_counterparty: str
-    expense_counterparty: str
+    # Either side is empty when it is not an imported transaction.
+    expense_account: str | None
+    income_account: str | None
+    expense_booked_at: date | None
+    income_booked_at: date | None
     amount: str
 
 
@@ -486,7 +489,12 @@ class CashflowMapTotals(BaseModel):
     mapped_expense: str
     kept: str
     drawn_from_savings: str
+    # Moves between own accounts, which income and expense leave out: each
+    # transfer once, then the part that arrived and the part that left in the
+    # month (they differ when a transfer crosses the end of the month).
     transfers: str
+    transfers_in: str
+    transfers_out: str
 
 
 class CashflowMapProvenance(BaseModel):
@@ -1128,6 +1136,7 @@ def register_report_routes(
         anchor_month = month if month in months else (months[-1] if months else None)
         counterparty_rows: list[dict[str, Any]] = []
         category_rows: list[dict[str, Any]] = []
+        transfer_rows: list[dict[str, Any]] = []
         if anchor_month is not None:
             from_month, to_month = cashflow_map_window(anchor_month)
             counterparty_rows = _of_currency(
@@ -1142,10 +1151,18 @@ def register_report_routes(
                     to_month=to_month,
                 )
             )
+            # Not published yet: then the published totals leave nothing out either.
+            try:
+                transfer_rows = _of_currency(
+                    resolved_reporting_service.get_own_account_transfers(month=to_month)
+                )
+            except KeyError:
+                transfer_rows = []
         payload = build_cashflow_map(
             monthly_rows=monthly_rows,
             counterparty_rows=counterparty_rows,
             category_rows=category_rows,
+            transfer_rows=transfer_rows,
             month=month,
             currency=currency,
             include_transfers=include_transfers,

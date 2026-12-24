@@ -38,6 +38,11 @@ from packages.domains.finance.pipelines.loan_models import (
     MART_LOAN_SCHEDULE_PROJECTED_COLUMNS,
     MART_LOAN_SCHEDULE_PROJECTED_TABLE,
 )
+from packages.domains.finance.pipelines.own_account_transfers import (
+    MART_OWN_ACCOUNT_TRANSFERS_COLUMNS,
+    MART_OWN_ACCOUNT_TRANSFERS_TABLE,
+    OWN_ACCOUNT_TRANSFERS_ORDER,
+)
 from packages.domains.finance.pipelines.scenario_models import (
     FACT_SCENARIO_PROJECTION_ASSUMPTION_EDGE_COLUMNS,
     FACT_SCENARIO_PROJECTION_ASSUMPTION_EDGE_TABLE,
@@ -193,6 +198,11 @@ PUBLICATION_RELATIONS: dict[str, PublicationRelation] = {
         relation_name=MART_MONTHLY_CASHFLOW_TABLE,
         columns=MART_MONTHLY_CASHFLOW_COLUMNS,
         order_by="booking_month, currency",
+    ),
+    MART_OWN_ACCOUNT_TRANSFERS_TABLE: PublicationRelation(
+        relation_name=MART_OWN_ACCOUNT_TRANSFERS_TABLE,
+        columns=MART_OWN_ACCOUNT_TRANSFERS_COLUMNS,
+        order_by=OWN_ACCOUNT_TRANSFERS_ORDER,
     ),
     MART_CASHFLOW_BY_COUNTERPARTY_TABLE: PublicationRelation(
         relation_name=MART_CASHFLOW_BY_COUNTERPARTY_TABLE,

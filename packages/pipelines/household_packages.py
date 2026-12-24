@@ -96,6 +96,7 @@ BUILTIN_TRANSFORMATION_PACKAGE_SPECS = (
         refresh_publication_keys=(
             "mart_monthly_cashflow",
             "mart_monthly_cashflow_by_counterparty",
+            "mart_own_account_transfers",
             "mart_spend_by_category_monthly",
             "mart_recent_large_transactions",
             "mart_account_balance_trend",
