@@ -106,12 +106,9 @@ initContainer ran on the live cluster).
 Optional hardening. The 2026-09-19 operator decision (agentops#2408, event
 2989) chose the Object-Lock bucket over dedicated keys for the pgdump path,
 and `backup-ship` follows that today with the shared
-`analytics-cnpg-backup-s3`. Object Lock already stops a leaked key from
-erasing recent bundles; a dedicated key additionally stops the app pod's
-credential from reading the pgdump series. Hetzner keys are valid for every
-bucket in their project, so the confinement comes from explicit bucket-policy
-denies, the same pattern as the etcd max-age monitor key; other buckets in
-the project stay reachable unless the key lives in its own project.
+`analytics-cnpg-backup-s3`. A dedicated key would narrow what the app pod's
+credential can reach, through explicit bucket-policy denies. A bucket policy
+limits a key only in that bucket; for full separation, use a separate project.
 
 1. Hetzner console, project that owns `appservice-pgdump-locked`: create an S3
    credential named `homelab-analytics-app-bundles`. Keep the secret key out
