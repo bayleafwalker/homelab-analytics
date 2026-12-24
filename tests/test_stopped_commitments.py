@@ -214,6 +214,36 @@ def test_no_surface_proposes_what_the_household_stopped(client: TestClient) -> N
     assert "policies:battery_watch" in resumed["brief_policies"]
 
 
+def test_a_stopped_contract_does_not_silence_a_rule_over_a_live_one(
+    client: TestClient,
+) -> None:
+    rule = {
+        **RULE,
+        "publication_key": "contract_review_candidates",
+        "field_name": "score",
+        "operator": "gte",
+        "threshold": 1,
+    }
+
+    def preview() -> dict[str, Any]:
+        response = client.post("/control/policies/preview", json={"rule_document": rule})
+        assert response.status_code == 200, response.text
+        return response.json()["preview"]
+
+    rows = client.get("/reports/contract-review-candidates").json()["rows"]
+    first = rows[0]["contract_id"]
+    others = [row["contract_id"] for row in rows[1:]]
+    assert others
+    assert preview()["verdict"] == "breach"
+
+    _decide_and_stop(client, CONTRACT, first, "keep_current_contract")
+    assert preview()["verdict"] == "breach"
+
+    for contract_id in others:
+        _decide_and_stop(client, CONTRACT, contract_id, "keep_current_contract")
+    assert preview()["verdict"] == "unavailable"
+
+
 def test_a_stop_covers_its_own_subject_only() -> None:
     jan, feb, mar = (f"2026-0{month}" for month in (1, 2, 3))
     commitments = StoppedCommitments(

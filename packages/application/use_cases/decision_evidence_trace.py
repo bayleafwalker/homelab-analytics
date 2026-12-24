@@ -232,10 +232,11 @@ def _trace_one(
         if not differs:
             return base(status="unchanged"), set()
     elif "superseding_evidence" not in known_details:
-        if not differs:
-            return base(status="unchanged"), set()
-        adopts = known_details.get("verdict_after") == current.verdict and set(changed) <= set(
-            known_details.get("changed_components") or ()
+        # With nothing different, today's evidence becomes the baseline, so a
+        # later correction is compared with it and not taken for this event's.
+        adopts = not differs or (
+            known_details.get("verdict_after") == current.verdict
+            and set(changed) <= set(known_details.get("changed_components") or ())
         )
     else:
         since, moved_since = definition.changed_evidence(
@@ -331,7 +332,7 @@ def _trace_one(
         )
     )
     if adopts:
-        return already_recorded, set()
+        return (already_recorded if differs else base(status="unchanged")), set()
     return (
         base(
             status=(

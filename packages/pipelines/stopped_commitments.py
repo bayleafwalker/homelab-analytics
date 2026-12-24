@@ -63,6 +63,23 @@ class StoppedCommitments:
         period = row.get(column)
         return self.covers(definition, str(period) if period is not None else None)
 
+    def without_stopped(
+        self, publication_key: str, rows: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The rows a rule may compare, and whether the stop leaves it none to.
+
+        A rule compares the first row. One row per subject (contracts) drops the
+        stopped ones. A recurring subject keeps them all: the next row is an
+        older period and must not stand in for the stopped one.
+        """
+        proposing = _PROPOSING_PUBLICATIONS.get(publication_key)
+        if not rows or proposing is None:
+            return rows, False
+        if proposing[0].recurring_subject:
+            return rows, self.covers_row(publication_key, rows[0])
+        kept = [row for row in rows if not self.covers_row(publication_key, row)]
+        return kept, not kept
+
 
 def read_stopped_commitments(store: object) -> StoppedCommitments:
     if not isinstance(store, DecisionLedgerStore):

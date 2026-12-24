@@ -363,7 +363,17 @@ def test_spurious_event_of_release_0_2_0_leaves_an_unchanged_decision_alone(
     forget_announced_evidence(tmp_path)
     table.rows["2026-01"] = battery_row(assessment_id="bpo_a", **NEWER_READ)
     assert _trace(store, table, days=4)["counts"] == {"unchanged": 1}
-    assert len(_events(store, decision)) == 1
+    assert [kind for kind, _ in _events(store, decision)] == [
+        "evidence_superseded",
+        "evidence_baseline_adopted",
+    ]
+    assert _trace(store, table, days=5)["counts"] == {"unchanged": 1}
+    assert len(_events(store, decision)) == 2
+
+    # A correction that lands later is a new one, even in a component the
+    # spurious event named.
+    table.rows["2026-01"] = battery_row(assessment_id="bpo_c", tariff_snapshot_id="tariff-c")
+    assert _trace(store, table, days=6)["counts"] == {"superseded": 1}
 
 
 def test_evidence_that_flips_back_and_forth_reopens_a_finished_review(tmp_path: Path) -> None:

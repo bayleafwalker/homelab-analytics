@@ -274,9 +274,9 @@ def build_ha_startup_runtime(
             if sampled is None:
                 continue
             rows, _total = sampled
+            rows, all_stopped = commitments.without_stopped(relation_name, rows)
             fetched[f"publication_{key}"] = rows
-            # A rule compares the first row.
-            if rows and commitments.covers_row(relation_name, rows[0]):
+            if all_stopped:
                 stopped.add(key)
         fetched[STOPPED_PUBLICATIONS_KEY] = stopped
         return fetched
