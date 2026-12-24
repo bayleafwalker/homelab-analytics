@@ -63,10 +63,13 @@ def booked_rows(
     A run that cannot be read is left out with a warning, so that it never stops
     another upload; it is read again next time.
     """
+    # Here, because the landing service imports this module.
+    from packages.pipelines.runs_in_force import runs_in_force
+
     runs = [
         run
-        for run in metadata_repository.list_runs()
-        if run.passed and books_accounts(run.header)
+        for run in runs_in_force(metadata_repository)
+        if books_accounts(run.header)
     ]
     index_locator = blob_store.locate(_INDEX_PATH)
     try:

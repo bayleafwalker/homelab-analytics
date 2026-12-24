@@ -408,3 +408,26 @@ def test_folder_processing_by_the_service_refuses_plain_after_op(tmp_path: Path)
     (inbox / "a-plain.csv").write_bytes(plain("2026-01-05"))
     result = service.process_inbox(inbox, tmp_path / "done", tmp_path / "failed")
     assert (result.processed_files, result.rejected_files) == (0, 1)
+
+
+CARD = (Path(__file__).parent / "fixtures" / "op_card_export_synthetic.csv").read_bytes()
+
+
+def test_a_card_export_and_a_plain_file_never_both_count(tmp_path: Path) -> None:
+    def send(client, source: bytes):
+        return client.post(
+            "/ingest/account-transactions",
+            data={"account_id": "Card"},
+            files={"file": ("export.csv", source, "text/csv")},
+        )
+
+    for name, first, second in (
+        ("card-first", CARD, plain("2026-01-09", account="Card")),
+        ("plain-first", plain("2026-01-09", account="Card"), CARD),
+    ):
+        install = Install(tmp_path / name)
+        client = install.client()
+        assert send(client, first).status_code == 201
+        booked = _facts(install)
+        assert send(client, second).status_code >= 400, name
+        assert _facts(install) == booked
