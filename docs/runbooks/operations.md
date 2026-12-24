@@ -163,6 +163,32 @@ When to run each:
 - `db-migrate-postgres-run-metadata`: ingestion run-history and run-issue schema changes only.
 - `db-migrate-postgres`: standard operator path for normal releases or when unsure.
 
+### Upgrading a warehouse created by an earlier release
+
+Table creation is create-if-missing only, so a long-lived warehouse keeps the old columns of
+its derived marts. Run this before the API and worker start, on every start (for example an
+init container after the PostgreSQL migrations, with the data volume and the reporting
+settings):
+
+```bash
+homelab-analytics-worker upgrade-warehouse --check   # what would change
+homelab-analytics-worker upgrade-warehouse
+```
+
+On a current or fresh install it reads the catalogues only and exits 0. Otherwise it refuses
+(exit 2, nothing changed) on any difference it cannot fix, copies the warehouse to
+`analytics/upgrade-copies/`, adds the columns, rebuilds those marts from facts, republishes
+them and verifies that fact rows are unchanged. It needs free space of twice the warehouse
+size plus 200 MiB. Exit 1 means it stopped part-way: run it again. It includes the
+currency-separation upgrade described below.
+
+To restore, stop the API and worker, copy the file named in the output over
+`analytics/warehouse.duckdb`, remove `warehouse.duckdb.wal` and
+`warehouse.duckdb.upgrade-in-progress` if present, and start the earlier release. The copy
+holds the data as it was before the first attempt, so anything imported since is not in it.
+The previous release also runs on the upgraded file, so a restore is only needed if the file
+itself is wrong. Delete the copy once the upgraded install is confirmed.
+
 ### Upgrading an installed store to currency-separated reporting
 
 Monetary marts (monthly cashflow, by-counterparty, spend by category, usage-vs-price,

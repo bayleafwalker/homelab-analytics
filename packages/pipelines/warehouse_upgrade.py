@@ -22,15 +22,14 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import os
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from psycopg import sql
-
 from packages.pipelines.reporting_service import ReportingAccessMode, ReportingService
-from packages.pipelines.reporting_upgrade import run_upgrade
+from packages.pipelines.reporting_upgrade import legacy_published_relations, run_upgrade
 from packages.pipelines.transformation_service import TransformationService
 from packages.shared.settings import AppSettings
 from packages.storage.duckdb_store import DuckDBStore
@@ -55,10 +54,18 @@ ADDED_COLUMNS: dict[str, frozenset[str]] = {
         )
     },
     "mart_utility_cost_summary": frozenset({"usage_observations"}),
-    "mart_affordability_ratios": frozenset({"state"}),
     "reporting_publication_snapshot": frozenset({"contract_version"}),
 }
-_BATTERY_MART = "mart_battery_plan_outcome"
+#: Columns the app itself adds to an older table when it opens the warehouse.
+SELF_HEALED: dict[str, frozenset[str]] = {
+    mart: frozenset({"state"})
+    for mart in (
+        "mart_affordability_ratios",
+        "mart_budget_variance",
+        "mart_budget_progress_current",
+        "mart_budget_envelope_drift",
+    )
+}
 _FREE_SPACE_MARGIN = 200 * 1024 * 1024
 
 
@@ -77,8 +84,8 @@ def _columns(store: DuckDBStore) -> dict[str, dict[str, str]]:
     return tables
 
 
-def _missing_columns(warehouse: Path) -> dict[str, list[str]]:
-    """Known missing columns per table; raises on any other difference."""
+def _compare_schema(warehouse: Path) -> tuple[dict[str, list[str]], list[str]]:
+    """(columns to add, other differences); raises on a gap nothing can fill."""
     fresh = DuckDBStore.memory()
     try:
         TransformationService(fresh)
@@ -91,25 +98,32 @@ def _missing_columns(warehouse: Path) -> dict[str, list[str]]:
     finally:
         store.close()
     missing: dict[str, list[str]] = {}
-    problems: list[str] = []
+    unfillable: list[str] = []
+    differences: list[str] = []
     for table in sorted(set(expected) & set(actual)):
         want, have = expected[table], actual[table]
-        absent = set(want) - set(have)
+        absent = set(want) - set(have) - SELF_HEALED.get(table, frozenset())
+        if table.startswith("dim_"):
+            absent = set()  # the app adds dimension attributes when it starts
         unknown = absent - ADDED_COLUMNS.get(table, frozenset())
         if unknown:
-            problems.append(f"{table} lacks {', '.join(sorted(unknown))}")
+            unfillable.append(f"{table} lacks {', '.join(sorted(unknown))}")
+        elif absent:
+            missing[table] = sorted(absent)
         if set(have) - set(want):
-            problems.append(f"{table} has unknown {', '.join(sorted(set(have) - set(want)))}")
+            differences.append(f"{table} has unknown {', '.join(sorted(set(have) - set(want)))}")
         changed = [name for name in set(want) & set(have) if want[name] != have[name]]
         if changed:
-            problems.append(f"{table} has another type for {', '.join(sorted(changed))}")
-        if absent and not unknown:
-            missing[table] = sorted(absent)
-    if problems:
-        raise UpgradeRefused(
-            "The warehouse has tables this release cannot upgrade: " + "; ".join(problems)
-        )
-    return missing
+            differences.append(f"{table} has another type for {', '.join(sorted(changed))}")
+    if unfillable:
+        raise _refusal(unfillable)
+    return missing, differences
+
+
+def _refusal(problems: list[str]) -> UpgradeRefused:
+    return UpgradeRefused(
+        "The warehouse has tables this release cannot upgrade: " + "; ".join(problems)
+    )
 
 
 def _postgres_target(settings: AppSettings) -> tuple[str, str] | None:
@@ -127,17 +141,6 @@ def _postgres_target(settings: AppSettings) -> tuple[str, str] | None:
     return (dsn, schema) if found else None
 
 
-def _battery_coverage_is_not_null(target: tuple[str, str]) -> bool:
-    dsn, schema = target
-    with connect_with_retry(dsn) as connection:
-        row = connection.execute(
-            "SELECT is_nullable FROM information_schema.columns WHERE table_schema = %s "
-            "AND table_name = %s AND column_name = 'coverage_pct'",
-            (schema, _BATTERY_MART),
-        ).fetchone()
-    return row is not None and row[0] == "NO"
-
-
 def _digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -146,12 +149,25 @@ def _digest(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _fsync(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def _copy_warehouse(warehouse: Path) -> Path:
     store = DuckDBStore.open(str(warehouse))
     try:
         store.execute("CHECKPOINT")
     finally:
         store.close()
+    directory = warehouse.parent / "upgrade-copies"
+    directory.mkdir(exist_ok=True)
+    # A copy that was killed part-way is useless and would fill the volume.
+    for abandoned in directory.glob("*.partial"):
+        abandoned.unlink()
     size = warehouse.stat().st_size
     free = shutil.disk_usage(warehouse.parent).free
     if free < 2 * size + _FREE_SPACE_MARGIN:
@@ -159,8 +175,6 @@ def _copy_warehouse(warehouse: Path) -> Path:
             f"Not enough free space for a safety copy: {free} bytes free, "
             f"{2 * size + _FREE_SPACE_MARGIN} needed."
         )
-    directory = warehouse.parent / "upgrade-copies"
-    directory.mkdir(exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     copy = directory / f"{warehouse.stem}-before-upgrade-{stamp}{warehouse.suffix}"
     partial = copy.with_suffix(".partial")
@@ -168,7 +182,9 @@ def _copy_warehouse(warehouse: Path) -> Path:
     if _digest(partial) != _digest(warehouse):
         partial.unlink()
         raise UpgradeRefused("The safety copy does not match the warehouse.")
+    _fsync(partial)
     partial.replace(copy)
+    _fsync(directory)
     return copy
 
 
@@ -205,25 +221,29 @@ def _upgrade(settings: AppSettings, check_only: bool, receipt: dict[str, Any]) -
         receipt["status"] = "nothing_to_upgrade"
         return
     marker = warehouse.with_name(warehouse.name + ".upgrade-in-progress")
-    missing = _missing_columns(warehouse)
+    missing, differences = _compare_schema(warehouse)
     target = _postgres_target(settings)
+    legacy_published: list[str] = []
     if target is None:
         settings = dataclasses.replace(settings, reporting_backend="duckdb")
+    else:
+        with connect_with_retry(target[0]) as connection:
+            legacy_published = legacy_published_relations(connection, target[1])
+    receipt["missing_columns"] = missing
+    receipt["legacy_published"] = legacy_published
+    if differences:
+        receipt["differences"] = differences
+    # A healthy install stops here: this runs before every start, so it reads
+    # the catalogue only and never keeps a working app from starting.
+    if not (missing or legacy_published or marker.exists()):
+        receipt["status"] = "current"
+        return
+    if differences:
+        raise _refusal(differences)
     # Refusals of the reporting upgrade (both stores) also come before any change.
     code, check = run_upgrade(settings, check_only=True)
     if code != 0:
         raise UpgradeRefused("; ".join(check.get("refusals") or [check.get("error", "")]))
-    legacy_published = [
-        name
-        for name, state in (check.get("postgres") or {}).get("states", {}).items()
-        if state == "legacy"
-    ]
-    relax_battery = target is not None and _battery_coverage_is_not_null(target)
-    receipt["missing_columns"] = missing
-    receipt["legacy_published"] = legacy_published
-    if not (missing or legacy_published or relax_battery or marker.exists()):
-        receipt["status"] = "current"
-        return
     if check_only:
         receipt["status"] = "upgrade_needed"
         return
@@ -235,6 +255,7 @@ def _upgrade(settings: AppSettings, check_only: bool, receipt: dict[str, Any]) -
         copy = _copy_warehouse(warehouse)
         receipt["copy"] = str(copy)
         marker.write_text(f"{copy}\n")
+        _fsync(marker)
 
     store = DuckDBStore.open(str(warehouse))
     try:
@@ -248,15 +269,7 @@ def _upgrade(settings: AppSettings, check_only: bool, receipt: dict[str, Any]) -
     if code != 0:
         raise RuntimeError(reporting.get("error") or "; ".join(reporting.get("refusals") or []))
     _rebuild_charge_marts(warehouse, target)
-    if relax_battery and target is not None:
-        dsn, schema = target
-        with connect_with_retry(dsn) as connection:
-            connection.execute(
-                sql.SQL("ALTER TABLE {} ALTER COLUMN coverage_pct DROP NOT NULL").format(
-                    sql.Identifier(schema, _BATTERY_MART)
-                )
-            )
-    left = _missing_columns(warehouse)
+    left, _ = _compare_schema(warehouse)
     if left:
         raise RuntimeError(f"Columns are still missing after the upgrade: {left}")
     marker.unlink()

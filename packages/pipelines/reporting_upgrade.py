@@ -566,6 +566,18 @@ class _PgPlan:
     existing_keys: list[str]
 
 
+def legacy_published_relations(conn: psycopg.Connection[Any], schema: str) -> list[str]:
+    """Published tables that lack the added columns. Reads the catalogue only."""
+    return [
+        relation.name
+        for relation in _RELATIONS
+        if classify_shape(
+            _pg_observed(conn, schema, relation.name), relation.columns, postgres=True
+        )
+        == "legacy"
+    ]
+
+
 def _pg_preflight(conn: psycopg.Connection[Any], schema: str) -> _PgPlan:
     if not _pg_schema_exists(conn, schema):
         raise _Refused(

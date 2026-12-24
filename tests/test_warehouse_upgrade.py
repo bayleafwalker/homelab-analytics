@@ -1,6 +1,8 @@
 """A warehouse created by the first deployed release upgrades and keeps its data.
 
-``fixtures/warehouse_schema_v0_1_2.sql`` is the schema that release created.
+``fixtures/warehouse_schema_v0_1_2.sql`` is the schema that release created, plus
+the one mart a later release added in its old shape. This is the release check for
+upgrading from the oldest deployed version.
 """
 
 from __future__ import annotations
@@ -71,8 +73,7 @@ def test_a_saved_run_that_failed_twice_finishes_after_the_upgrade(tmp_path: Path
     assert code == 0, receipt
     assert receipt["status"] == "upgraded"
     assert receipt["missing_columns"]["mart_subscription_summary"] == ["charge_id"]
-    # The weekday mart is younger than v0.1.2, so ten tables here.
-    assert len(receipt["missing_columns"]) == 10
+    assert len(receipt["missing_columns"]) == 11
 
     upgraded = FileInstall(tmp_path, path)
     upgraded.published = old.published
@@ -165,3 +166,47 @@ def test_no_copy_without_room_for_it(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert (code, receipt["status"]) == (2, "refused")
     assert "free space" in receipt["error"]
     assert not _copies(path)
+
+
+def test_a_killed_copy_is_removed_before_the_next_one(tmp_path: Path) -> None:
+    path = _old_warehouse(tmp_path)
+    (path.parent / "upgrade-copies").mkdir()
+    (path.parent / "upgrade-copies" / "warehouse-before-upgrade-x.partial").write_bytes(b"half")
+    assert _upgrade(tmp_path)[0] == 0
+    [copy] = _copies(path)
+    assert copy.suffix == ".duckdb"
+
+
+def test_a_current_install_starts_without_reading_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _old_warehouse(tmp_path)
+    assert _upgrade(tmp_path)[0] == 0
+    with duckdb.connect(str(path)) as connection:
+        connection.execute("ALTER TABLE mart_monthly_cashflow ADD COLUMN surprise VARCHAR")
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the full preflight ran")
+
+    monkeypatch.setattr(warehouse_upgrade, "run_upgrade", refuse)
+    code, receipt = _upgrade(tmp_path)
+    assert (code, receipt["status"]) == (0, "current"), receipt
+    assert receipt["differences"] == ["mart_monthly_cashflow has unknown surprise"]
+
+
+def test_columns_the_app_adds_itself_are_not_drift(tmp_path: Path) -> None:
+    path = _old_warehouse(tmp_path)
+    assert _upgrade(tmp_path)[0] == 0
+    store = DuckDBStore.open(str(path))
+    TransformationService(store)
+    store.close()
+    with duckdb.connect(str(path)) as connection:
+        connection.execute("ALTER TABLE mart_budget_variance DROP COLUMN state")
+        table = connection.execute(
+            "SELECT table_name, column_name FROM duckdb_columns() "
+            "WHERE table_name LIKE 'dim_%' AND column_name = 'source_run_id' LIMIT 1"
+        ).fetchone()
+        assert table
+        connection.execute(f"ALTER TABLE {table[0]} DROP COLUMN {table[1]}")
+    code, receipt = _upgrade(tmp_path)
+    assert (code, receipt["status"]) == (0, "current"), receipt

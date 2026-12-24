@@ -98,3 +98,5 @@ CREATE VIEW rpt_current_dim_meter AS SELECT sk, meter_id, meter_name, utility_ty
 CREATE VIEW rpt_current_dim_node AS SELECT sk, hostname, node_name, "role", cpu, ram_gb, os FROM dim_node WHERE (is_current = CAST('t' AS BOOLEAN));
 CREATE VIEW rpt_current_dim_service AS SELECT sk, service_id, service_name, service_type, host, criticality, managed_by FROM dim_service WHERE (is_current = CAST('t' AS BOOLEAN));
 CREATE VIEW rpt_current_dim_workload AS SELECT sk, workload_id, entity_id, display_name, host, workload_type FROM dim_workload WHERE (is_current = CAST('t' AS BOOLEAN));
+-- Added by a later release, before the currency columns: a long-lived warehouse has it too.
+CREATE TABLE mart_spend_by_weekday_hour(booked_at DATE NOT NULL, day_of_week INTEGER NOT NULL, hour_of_day INTEGER, total_expense DECIMAL(18,4) NOT NULL, transaction_count INTEGER NOT NULL);

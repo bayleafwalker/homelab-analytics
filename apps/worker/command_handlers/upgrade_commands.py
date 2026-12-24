@@ -34,6 +34,8 @@ def handle_upgrade_warehouse(
 ) -> int:
     code, receipt = run_warehouse_upgrade(settings, check_only=bool(args.check))
     _write_json(output, receipt)
+    if code == 0 and receipt.get("differences"):
+        error_output.write("upgrade-warehouse warning: " + "; ".join(receipt["differences"]) + "\n")
     if code != 0:
         error_output.write(f"upgrade-warehouse {receipt['status']}: {receipt['error']}\n")
         if receipt.get("copy"):
