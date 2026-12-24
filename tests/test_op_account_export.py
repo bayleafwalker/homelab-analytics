@@ -89,6 +89,16 @@ def test_the_original_file_is_kept(tmp_path: Path) -> None:
     assert (tmp_path / "landing" / run["raw_path"]).read_bytes() == SOURCE
 
 
+def test_retrying_a_finished_import_asks_for_the_file_again(tmp_path: Path) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    run = _import(client, account_id=ACCOUNT).json()["run"]
+    response = client.post(f"/runs/{run['run_id']}/retry")
+    assert response.status_code == 400
+    assert "upload the file" in response.json()["detail"]
+    assert _facts(install) == 5
+
+
 def test_the_account_is_asked_for(tmp_path: Path) -> None:
     response = _import(Install(tmp_path).client())
     assert response.status_code == 400

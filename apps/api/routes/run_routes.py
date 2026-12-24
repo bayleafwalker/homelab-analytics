@@ -13,6 +13,7 @@ from packages.domains.finance.pipelines.account_transaction_service import Accou
 from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
 from packages.domains.finance.pipelines.loan_service import LoanService
+from packages.domains.finance.pipelines.op_account_export import is_op_export
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
 from packages.pipelines.promotion import PromotionResult
@@ -117,6 +118,13 @@ def register_run_routes(
         retry_context = merge_run_context(context, retry_of_run_id=original_run.run_id)
         assert retry_context is not None  # retry_of_run_id is always populated
         retry_kind = recovery["retry_kind"]
+
+        if retry_kind == "account_transactions" and is_op_export(source_bytes):
+            # The file names no account, so it cannot be landed from here.
+            raise HTTPException(
+                status_code=400,
+                detail="To run this import again, upload the file and name the account.",
+            )
 
         # Source asset validation for configured_csv stays in the route (raises HTTPException).
         source_asset = None
