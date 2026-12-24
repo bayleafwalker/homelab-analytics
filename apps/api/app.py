@@ -121,6 +121,7 @@ from packages.pipelines.reporting_service import (
     publish_promotion_reporting,
 )
 from packages.pipelines.run_context import RunControlContext
+from packages.pipelines.runs_in_force import find_run_in_force
 from packages.platform.action_proposals import ActionProposalRegistry as ApprovalActionRegistry
 from packages.platform.action_proposals import build_action_proposal_registry
 from packages.platform.auth.break_glass import BreakGlassController
@@ -706,8 +707,8 @@ def create_app(
     def respond_finishing_saved(run, *, promotion=None):
         # A repeat of a file that was saved but never imported finishes it.
         if any(issue.code == "duplicate_file" for issue in run.issues):
-            original = resolved_service.metadata_repository.find_run_by_sha256(
-                run.sha256, dataset_name=run.dataset_name
+            original = find_run_in_force(
+                resolved_service.metadata_repository, run.sha256, run.dataset_name
             )
             if original is not None and original.run_id in unfinished_imports.awaiting(
                 [original]

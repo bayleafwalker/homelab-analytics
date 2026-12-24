@@ -169,9 +169,11 @@ class LandingService:
             self.metadata_repository is not None
             and (run_context is None or run_context.retry_of_run_id is None)
         ):
-            existing_run = self.metadata_repository.find_run_by_sha256(
-                sha256,
-                dataset_name=contract.dataset_name,
+            # Here, because importing it loads the run store first.
+            from packages.pipelines.runs_in_force import find_run_in_force
+
+            existing_run = find_run_in_force(
+                self.metadata_repository, sha256, contract.dataset_name
             )
             if existing_run is not None:
                 validation = _with_issue(
