@@ -135,7 +135,7 @@ def _battery_coverage_is_not_null(target: tuple[str, str]) -> bool:
             "AND table_name = %s AND column_name = 'coverage_pct'",
             (schema, _BATTERY_MART),
         ).fetchone()
-    return bool(row) and row[0] == "NO"
+    return row is not None and row[0] == "NO"
 
 
 def _digest(path: Path) -> str:
