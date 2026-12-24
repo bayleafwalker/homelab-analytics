@@ -192,7 +192,9 @@ fail with a warehouse lock error: DuckDB admits one writing process at a time.
 
 Each changed result is also added to the outcome-reference feed
 (`export-outcome-references`, `GET /control/decisions/outcome-references`) as an
-`hla-assessment-reference/v1` event. It is not a decision.
+`hla-assessment-reference/v1` event. It is not a decision. Taking a published
+month out of `decision_months`, or moving `first_decision_month` past it, adds a
+`withdrawn` event for it.
 
 An `insufficient_evidence` month states no saving or net benefit, even when the
 source offered a figure, and coverage nobody attested is null, not 0. Freshness

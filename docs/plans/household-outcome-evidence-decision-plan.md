@@ -140,9 +140,75 @@ follow-up on authorized household data, recorded with its attribution
 review, then a second scheduled review that continues or stops the
 commitment; synthetic fixtures cannot close it); HLA-K04's receipt and
 correction demonstration in Vuoro (VU-K09's experiment contract is not
-available to HLA yet, and HLA does not hold a Vuoro work reference, so
-`work_ref` stays `null`). Attention is captured only when the operator enters
+available to HLA yet; `work_ref` holds only what the owner enters). Attention is captured only when the operator enters
 minutes on a follow-up; there is no passive time capture.
+
+### Acceptance corrections (December 2026)
+
+An audit of the 0.2.0 code against the K01, K02 and K04 acceptance found cases
+that the tests had not covered. This section takes precedence over the tables
+above. It rests on synthetic fixtures and closes no live gate.
+
+**Stopped commitments (K01).** `packages/pipelines/stopped_commitments.py`
+decides what a stop silences, and `tests/test_stopped_commitments.py` checks each
+surface.
+
+| Surface | After a stop |
+|---|---|
+| Review queue | Leaves it out, as before |
+| Attention list, brief attention, assistant operations answer, domain cards | No `contract_review` item for the stopped contract |
+| Brief battery section | One information line saying the commitment is stopped |
+| Policies on a publication about the commitment, saved or previewed | `unavailable` with the reason; one information line in the brief |
+| Contract renewals, operating horizon, contract prices | Stay: they are dated facts |
+| Reports, attention record details, decision pages, `as_of` views | Stay: history and evidence are read there on request |
+
+A contract stop covers that contract. A battery-plan stop also covers later
+months, because every month asks the same question. A reopen, or a decision on
+any month that is not stopped, lifts it.
+
+**Corrections (K02).**
+
+- What was read is not evidence: run ids, ingestion time and newest period of the
+  snapshot are no longer compared. The share of windows the savings rest on
+  (`coverage_pct`) is. Records of earlier releases are compared the same way, so
+  the upgrade itself marks nothing.
+- The next month of the trailing electricity usage is not a correction. If it
+  moves the verdict, the event says that nothing was corrected.
+- The newest announced evidence is compared as well, so evidence that changes,
+  is reviewed, and changes back asks for a review again. Events of earlier
+  releases did not keep that evidence. The first trace after the upgrade takes
+  the current evidence as announced when the components and the verdict fit. A
+  correction of the same component that lands before that trace is therefore not
+  told apart.
+- The worker compares contract decisions too
+  (`apps/worker/decision_evidence_trace.py`), at the assessment interval.
+- The definition version stays `1.1.0`. The question and its criteria are the
+  same, and a bump would add a revision to every assessment.
+
+**Outcome feed (K04).**
+
+- Revisions replay in recording order (`recorded_seq`; SQLite `0018`, Postgres
+  `0028`). Events exported by 0.2.0 keep their ids and places. Where the old order
+  had left a corrected value newest, one more revision follows.
+- The same follow-up from the same actor is stored once; the API answers a retry
+  with 200. `corrects_follow_up_id` names the follow-up that a new one corrects.
+  It takes that review's place, both stay readable, and the minutes count once
+  (SQLite `0020`, Postgres `0029`).
+- `cost` in `hla-outcome-reference/v1` holds the realized value, which is not a
+  cost. It stays, because the `event_id` covers it, and is listed in
+  `deprecated_members`. `realized_value` repeats it under the right name.
+  `review_cost` says `not_captured`: HLA has no input for it. All three are outside
+  the `event_id`. A v2 would drop `cost`.
+- `work_ref` carries the owner's own reference when a decision was recorded with
+  one, and is otherwise `null` (SQLite `0021`, Postgres `0030`). It cannot be added
+  to a decision afterwards.
+- Assessments state `attention` and `review_cost` as `not_captured`.
+- A corrected entity mapping gives a revision with
+  `correction.reason = source_mapping_corrected`, even if no value changed.
+- A month taken out of `decision_months`, or before `first_decision_month`, gets a
+  `withdrawn` revision without values. A month that is only older than the
+  automatic look-back is not withdrawn.
+- `terminal` is always `false`, because a stop can be reopened.
 
 ### Basis revalidation qualification (2026-11-14)
 
