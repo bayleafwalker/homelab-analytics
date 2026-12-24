@@ -5,9 +5,11 @@ from typing import TYPE_CHECKING
 
 from packages.application.use_cases.ingest_promotion import (
     PublishReporting,
+    promote_and_publish_budgets,
     promote_and_publish_configured_csv,
     promote_and_publish_configured_csv_batch,
     promote_and_publish_contract_prices,
+    promote_and_publish_loan_repayments,
     promote_and_publish_subscription,
 )
 from packages.pipelines.promotion import PromotionResult, promote_run
@@ -16,7 +18,9 @@ if TYPE_CHECKING:
     from packages.domains.finance.pipelines.account_transaction_service import (
         AccountTransactionService,
     )
+    from packages.domains.finance.pipelines.budget_service import BudgetService
     from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+    from packages.domains.finance.pipelines.loan_service import LoanService
     from packages.domains.finance.pipelines.subscription_service import SubscriptionService
     from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
     from packages.pipelines.configured_ingestion_definition import (
@@ -264,6 +268,60 @@ def ingest_contract_prices_file(
         promotion = promote_and_publish_contract_prices(
             run.run_id,
             contract_price_service=contract_price_service,
+            transformation_service=transformation_service,
+            publish_reporting=publish_reporting,
+        )
+    return run, promotion
+
+
+def ingest_budgets_bytes(
+    source_bytes: bytes,
+    file_name: str,
+    source_name: str,
+    *,
+    budget_service: "BudgetService",
+    transformation_service: "TransformationService | None",
+    publish_reporting: PublishReporting,
+    run_context: "RunControlContext | None" = None,
+) -> "tuple[IngestionRunRecord, PromotionResult | None]":
+    run = budget_service.ingest_bytes(
+        source_bytes=source_bytes,
+        file_name=file_name,
+        source_name=source_name,
+        run_context=run_context,
+    )
+    promotion: PromotionResult | None = None
+    if run.passed:
+        promotion = promote_and_publish_budgets(
+            run.run_id,
+            budget_service=budget_service,
+            transformation_service=transformation_service,
+            publish_reporting=publish_reporting,
+        )
+    return run, promotion
+
+
+def ingest_loan_repayments_bytes(
+    source_bytes: bytes,
+    file_name: str,
+    source_name: str,
+    *,
+    loan_service: "LoanService",
+    transformation_service: "TransformationService | None",
+    publish_reporting: PublishReporting,
+    run_context: "RunControlContext | None" = None,
+) -> "tuple[IngestionRunRecord, PromotionResult | None]":
+    run = loan_service.ingest_bytes(
+        source_bytes=source_bytes,
+        file_name=file_name,
+        source_name=source_name,
+        run_context=run_context,
+    )
+    promotion: PromotionResult | None = None
+    if run.passed:
+        promotion = promote_and_publish_loan_repayments(
+            run.run_id,
+            loan_service=loan_service,
             transformation_service=transformation_service,
             publish_reporting=publish_reporting,
         )

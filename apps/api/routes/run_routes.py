@@ -9,7 +9,9 @@ from fastapi.responses import JSONResponse
 from apps.api.response_models import RunMutationResponseModel
 from packages.application.use_cases.run_management import retry_ingest_run
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
+from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+from packages.domains.finance.pipelines.loan_service import LoanService
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
 from packages.pipelines.promotion import PromotionResult
@@ -30,6 +32,8 @@ def register_run_routes(
     transformation_service: TransformationService | None,
     subscription_service: SubscriptionService | None,
     contract_price_service: ContractPriceService | None,
+    budget_service: BudgetService,
+    loan_service: LoanService,
     registry: ExtensionRegistry,
     promotion_handler_registry: PromotionHandlerRegistry | None,
     load_run_manifest_and_context: Callable[[IngestionRunRecord], tuple[Any, Any]],
@@ -132,6 +136,8 @@ def register_run_routes(
             configured_ingestion_service=configured_ingestion_service,
             subscription_service=subscription_service,
             contract_price_service=contract_price_service,
+            budget_service=budget_service,
+            loan_service=loan_service,
             config_repository=resolved_config_repository,
             source_asset=source_asset,
             transformation_service=transformation_service,

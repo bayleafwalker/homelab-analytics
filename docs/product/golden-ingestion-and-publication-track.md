@@ -65,6 +65,10 @@ Removed domain-specific endpoints:
 - `POST /ingest/subscriptions` was deprecated on 2026-04-25 and removed after the 2026-08-01 sunset. Use `/upload` or `POST /ingest/configured-csv` with `/upload/subscriptions` as `upload_path`.
 - `POST /ingest/contract-prices` was deprecated on 2026-04-25 and removed after the 2026-08-01 sunset. Use `/upload` or `POST /ingest/configured-csv` with `/upload/contract-prices` as `upload_path`.
 
+The built-in budget and loan-repayment uploads use the same endpoint: `POST /ingest/configured-csv` with
+`/upload/budgets` or `/upload/loan-repayments` as `upload_path`. There is no `/ingest/budgets` or `/ingest/loan-repayments`.
+`tests/test_web_upload_backend_routes.py` checks every browser upload route against the API route table.
+
 ### Worker CLI commands
 
 | Command | Note |

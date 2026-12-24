@@ -96,7 +96,9 @@ from packages.application.use_cases.run_management import (
 )
 from packages.application.use_cases.run_recovery import build_run_recovery
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
+from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+from packages.domains.finance.pipelines.loan_service import LoanService
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
 from packages.pipelines.composition.builtin_packs import BUILTIN_CAPABILITY_PACKS
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
@@ -504,6 +506,17 @@ def create_app(
         resolved_identity_mode = normalize_identity_mode(identity_mode or "disabled")
         resolved_auth_mode = normalize_auth_mode(resolved_identity_mode)
 
+    budget_service = BudgetService(
+        landing_root=resolved_service.landing_root,
+        metadata_repository=resolved_service.metadata_repository,
+        blob_store=resolved_service.blob_store,
+    )
+    loan_service = LoanService(
+        landing_root=resolved_service.landing_root,
+        metadata_repository=resolved_service.metadata_repository,
+        blob_store=resolved_service.blob_store,
+    )
+
     # Auto-build a reporting service from transformation_service when reporting_service
     # was not explicitly provided — preserves the behaviour of the original create_app().
     if reporting_service is None and transformation_service is not None:
@@ -667,6 +680,8 @@ def create_app(
         transformation_service=transformation_service,
         subscription_service=resolved_subscription_service,
         contract_price_service=resolved_contract_price_service,
+        budget_service=budget_service,
+        loan_service=loan_service,
         registry=container.extension_registry,
         promotion_handler_registry=container.promotion_handler_registry,
         load_run_manifest_and_context=load_run_manifest_and_context,
@@ -834,6 +849,8 @@ def create_app(
         transformation_service=transformation_service,
         subscription_service=resolved_subscription_service,
         contract_price_service=resolved_contract_price_service,
+        budget_service=budget_service,
+        loan_service=loan_service,
         require_unsafe_admin=require_unsafe_admin,
         promotion_handler_registry=container.promotion_handler_registry,
         publish_reporting=publish_reporting,

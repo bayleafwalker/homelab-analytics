@@ -5,13 +5,17 @@ from typing import TYPE_CHECKING
 
 from packages.pipelines.promotion import (
     PromotionResult,
+    promote_budget_run,
     promote_contract_price_run,
+    promote_loan_repayment_run,
     promote_source_asset_run,
     promote_subscription_run,
 )
 
 if TYPE_CHECKING:
+    from packages.domains.finance.pipelines.budget_service import BudgetService
     from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+    from packages.domains.finance.pipelines.loan_service import LoanService
     from packages.domains.finance.pipelines.subscription_service import SubscriptionService
     from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
     from packages.pipelines.promotion_registry import PromotionHandlerRegistry
@@ -142,6 +146,44 @@ def promote_and_publish_contract_prices(
     promotion = promote_contract_price_run(
         run_id,
         contract_price_service=contract_price_service,
+        transformation_service=transformation_service,
+    )
+    publish_reporting(promotion)
+    return promotion
+
+
+def promote_and_publish_budgets(
+    run_id: str,
+    *,
+    budget_service: "BudgetService",
+    transformation_service: "TransformationService | None",
+    publish_reporting: PublishReporting,
+) -> "PromotionResult | None":
+    """Promote a successful budget run and publish reporting."""
+    if transformation_service is None:
+        return None
+    promotion = promote_budget_run(
+        run_id,
+        budget_service=budget_service,
+        transformation_service=transformation_service,
+    )
+    publish_reporting(promotion)
+    return promotion
+
+
+def promote_and_publish_loan_repayments(
+    run_id: str,
+    *,
+    loan_service: "LoanService",
+    transformation_service: "TransformationService | None",
+    publish_reporting: PublishReporting,
+) -> "PromotionResult | None":
+    """Promote a successful loan-repayment run and publish reporting."""
+    if transformation_service is None:
+        return None
+    promotion = promote_loan_repayment_run(
+        run_id,
+        loan_service=loan_service,
         transformation_service=transformation_service,
     )
     publish_reporting(promotion)
