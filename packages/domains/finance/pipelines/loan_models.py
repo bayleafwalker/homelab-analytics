@@ -28,6 +28,16 @@ DIM_LOAN = DimensionDefinition(
 
 CURRENT_DIM_LOAN_VIEW = "rpt_current_dim_loan"
 
+#: Without these the loan marts cannot be built, so a file must carry them all.
+LOAN_DETAIL_COLUMNS = (
+    "loan_name",
+    "lender",
+    "principal",
+    "annual_rate",
+    "term_months",
+    "start_date",
+)
+
 # ---------------------------------------------------------------------------
 # Fact table: fact_loan_repayment
 # ---------------------------------------------------------------------------
@@ -46,6 +56,10 @@ FACT_LOAN_REPAYMENT_COLUMNS: list[tuple[str, str]] = [
     ("currency", "VARCHAR NOT NULL"),
     ("run_id", "VARCHAR"),
 ]
+
+#: Rows moved out of the fact table, unchanged, when a complete file replaces
+#: a repayment that was stored without the loan's details.
+FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE = "fact_loan_repayment_set_aside"
 
 # ---------------------------------------------------------------------------
 # Mart: mart_loan_schedule_projected
@@ -127,23 +141,24 @@ MART_DEBT_OVERVIEW_COLUMNS: list[tuple[str, str]] = [
 def extract_loan_dimensions(rows: list[dict]) -> list[dict]:
     """Derive distinct dim_loan rows from canonical repayment dicts.
 
-    Deduplicates by loan_id — only present when loan definition columns exist.
+    Deduplicates by loan_id. A row without all the loan details defines nothing,
+    so it never replaces a stored definition with blanks.
     """
     seen: dict[str, dict] = {}
     for row in rows:
         loan_id = row.get("loan_id", "")
-        if not loan_id or "loan_name" not in row:
+        if not loan_id or any(row.get(name) in (None, "") for name in LOAN_DETAIL_COLUMNS):
             continue
         seen[loan_id] = {
             "loan_id": loan_id,
-            "loan_name": row.get("loan_name", loan_id),
-            "lender": row.get("lender", ""),
+            "loan_name": row["loan_name"],
+            "lender": row["lender"],
             "loan_type": row.get("loan_type", "personal"),
             "currency": row.get("currency", ""),
-            "principal": row.get("principal", "0"),
-            "annual_rate": row.get("annual_rate", "0"),
-            "term_months": row.get("term_months", 0),
-            "start_date": row.get("start_date"),
+            "principal": row["principal"],
+            "annual_rate": row["annual_rate"],
+            "term_months": row["term_months"],
+            "start_date": row["start_date"],
             "payment_frequency": row.get("payment_frequency", "monthly"),
         }
     return list(seen.values())
