@@ -149,6 +149,14 @@ _OVERVIEW_COMPOSITION_MARTS = frozenset({
     MART_OPEN_ATTENTION_ITEMS_TABLE,
     MART_RECENT_SIGNIFICANT_CHANGES_TABLE,
     MART_CURRENT_OPERATING_BASELINE_TABLE,
+    # Categories change these; without a push here they would stay as they
+    # were when a saved category first published them.
+    MART_HOUSEHOLD_COST_MODEL_TABLE,
+    MART_COST_TREND_12M_TABLE,
+    MART_AFFORDABILITY_RATIOS_TABLE,
+    "mart_budget_variance",
+    "mart_budget_progress_current",
+    "mart_budget_envelope_drift",
 })
 
 

@@ -83,3 +83,30 @@ def test_review_rows_carry_reason_name_and_amount(tmp_path: Path) -> None:
 
     assert anomalies and all(row["anomaly_reason"] for row in anomalies)
     assert upcoming and all(row["contract_name"] and row["expected_amount"] for row in upcoming)
+
+
+def test_a_later_import_updates_what_a_saved_category_published(tmp_path: Path) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    _import_account(client)
+    client.put("/categories/overrides/Example Grocer", params={"category": "groceries"})
+
+    day = (datetime.now(UTC).date() - timedelta(days=4)).isoformat()
+    more = (
+        "booked_at,account_id,counterparty_name,amount,currency,description\n"
+        f"{day},current,Example Grocer,-500.00,EUR,more food\n"
+    ).encode()
+    response = client.post(
+        "/ingest/account-transactions",
+        data={"source_name": "t"},
+        files={"file": ("more.csv", more, "text/csv")},
+    )
+    assert response.status_code == 201, response.text
+
+    for relation in (
+        "mart_household_cost_model",
+        "mart_cost_trend_12m",
+        "mart_affordability_ratios",
+    ):
+        query = f"SELECT * FROM {relation} ORDER BY ALL"
+        assert install.published.store.fetchall(query) == install.warehouse.fetchall(query), relation
