@@ -56,18 +56,20 @@ def ensure_current_loan_view(store: DuckDBStore) -> None:
 
 
 def _set_aside_replaced_repayments(store: DuckDBStore, repayment_ids: list[str]) -> None:
-    """Move repayments stored without loan details out of the way of a new file.
+    """Move a damaged loan's repayments out of the way of a new file.
 
-    Only rows that the incoming file repeats are moved, unchanged. To take a move
-    back, replace the fact row of the same repayment_id with the set-aside one.
+    A loan is damaged if a file without the loan details was ever stored for it.
+    Which run stored which row cannot be told after a second such file, so every
+    row of that loan that the incoming file repeats is moved, unchanged. To take
+    a move back, replace the fact row of the same repayment_id with the set-aside
+    one.
     """
     placeholders = ", ".join("?" for _ in repayment_ids)
     bad = f"""
         repayment_id IN ({placeholders}) AND (
             loan_id NOT IN (SELECT loan_id FROM {DIM_LOAN.table_name} WHERE {_COMPLETE})
-            OR (loan_id, run_id) IN (
-                SELECT (loan_id, source_run_id) FROM {DIM_LOAN.table_name}
-                WHERE NOT ({_COMPLETE}) AND source_run_id IS NOT NULL
+            OR loan_id IN (
+                SELECT loan_id FROM {DIM_LOAN.table_name} WHERE NOT ({_COMPLETE})
             )
         )
     """

@@ -94,6 +94,12 @@ _BUILTIN_CSV_TARGETS: tuple[BuiltinCsvTarget, ...] = (
         "contract_id": "loan_repayments",
         "required_columns": (
             "loan_id",
+            "loan_name",
+            "lender",
+            "principal",
+            "annual_rate",
+            "term_months",
+            "start_date",
             "repayment_date",
             "payment_amount",
             "currency",

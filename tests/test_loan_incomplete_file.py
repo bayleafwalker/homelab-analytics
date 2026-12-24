@@ -129,3 +129,45 @@ def test_an_incomplete_loan_alone_does_not_block_the_reports(api: Api) -> None: 
 
     assert _overview(api) == {}
     assert service.get_current_dimension_rows("dim_loan") == []
+
+
+def test_a_second_incomplete_file_does_not_leave_the_install_stuck(api: Api) -> None:  # noqa: F811
+    header, first = COMPLETE.decode().strip().splitlines()[:2]
+    assert api.upload("loan-repayments", f"{header}\n{first}".encode()).status_code == 201
+    blank = {column.name: None for column in DIM_LOAN.attribute_columns}
+    for month, run in (("02", "bad-feb"), ("03", "bad-mar")):
+        api.store.upsert_dimension_rows(
+            DIM_LOAN,
+            [{**blank, "loan_id": "mortgage-001", "currency": "EUR"}],
+            source_run_id=run,
+        )
+        api.store.insert_rows(
+            FACT_LOAN_REPAYMENT_TABLE,
+            [
+                {
+                    "repayment_id": loan_repayment_id("mortgage-001", f"2026-{month}-01"),
+                    "loan_id": "mortgage-001",
+                    "repayment_date": f"2026-{month}-01",
+                    "repayment_month": f"2026-{month}",
+                    "payment_amount": "1700.00",
+                    "currency": "EUR",
+                    "run_id": run,
+                }
+            ],
+        )
+    stored = api.store.fetchall_dicts(
+        "SELECT * FROM fact_loan_repayment WHERE run_id LIKE 'bad-%' ORDER BY run_id"
+    )
+    names = header.split(",")
+    rows = []
+    for month in ("02", "03"):
+        row = first.split(",")
+        row[names.index("repayment_date")] = f"2026-{month}-01"
+        rows.append(",".join(row))
+
+    response = api.upload("loan-repayments", "\n".join([header, *rows]).encode())
+
+    assert response.status_code == 201, response.text
+    assert api.store.fetchall_dicts(
+        f"SELECT * FROM {FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE} ORDER BY run_id"
+    ) == sorted(stored, key=lambda row: row["run_id"])
