@@ -131,8 +131,9 @@ class AccountTransactionService:
         first = min(row.booked_at for row in incoming)
         last = max(row.booked_at for row in incoming)
         unreferenced: set = set()
-        for run in self.list_runs():
-            for row in self.get_canonical_transactions(run.run_id):
+        # Every dataset: a configured import loads the same account facts.
+        for run in self.metadata_repository.list_runs():
+            for row in self._transactions_of(run):
                 if (
                     not row.provider_transaction_ref
                     and row.account_id == account
@@ -161,6 +162,16 @@ class AccountTransactionService:
                 f"Export a period that starts after "
                 f"{max(row[0] for row in unreferenced)} and upload that."
             )
+
+    def _transactions_of(self, run: IngestionRunRecord) -> list[CanonicalTransaction]:
+        """The run's account transactions; none if it holds something else."""
+        try:
+            rows = self.get_canonical_transactions(run.run_id)
+        except (KeyError, ValueError, ArithmeticError, OSError):
+            if run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
+                raise
+            return []
+        return rows
 
     def list_runs(self) -> list[IngestionRunRecord]:
         return self.metadata_repository.list_runs(

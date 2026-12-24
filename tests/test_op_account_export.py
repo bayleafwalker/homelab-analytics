@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from packages.domains.finance.pipelines import op_account_export as op
 from packages.domains.finance.pipelines.account_transaction_service import (
+    ACCOUNT_TRANSACTION_CONTRACT,
     AccountTransactionService,
+    UploadRefused,
 )
 from packages.pipelines.transformation_facets import transactions as transactions_facet
 from packages.pipelines.transformation_service import TransformationService
@@ -109,6 +112,24 @@ def test_rows_from_another_format_in_the_same_period_are_not_doubled(tmp_path: P
     assert _facts(install) == 2
 
 
+def test_rows_imported_under_another_dataset_count_too(tmp_path: Path) -> None:
+    service = AccountTransactionService(
+        tmp_path / "landing", RunMetadataRepository(tmp_path / "r.db")
+    )
+    plain = (
+        "booked_at,account_id,counterparty_name,amount,currency\n"
+        f"2026-01-05,{ACCOUNT},Example Cafe,-12.50,EUR\n"
+    ).encode()
+    service.landing_service.ingest_csv_bytes(
+        source_bytes=plain,
+        file_name="bank.csv",
+        source_name="configured",
+        contract=replace(ACCOUNT_TRANSACTION_CONTRACT, dataset_name="other_bank"),
+    )
+    with pytest.raises(UploadRefused, match="without a bank reference"):
+        service.ingest_bytes(source_bytes=SOURCE, file_name="export.csv", account_id=ACCOUNT)
+
+
 def test_the_original_file_is_kept(tmp_path: Path) -> None:
     client = Install(tmp_path).client()
     run = _import(client, account_id=ACCOUNT).json()["run"]
@@ -163,8 +184,13 @@ _HEADER = SOURCE.split(b"\n", 1)[0] + b"\n"
         (SOURCE.replace(b"20260105/SYN/A003", b""), "missing reference"),
         (SOURCE.replace(b"20260105/SYN/A003", b"20260105/SYN/A002"), "duplicate reference"),
         (_HEADER, "no rows"),
+        # Stray quotes around two rows would merge them into one.
+        (
+            SOURCE.replace(b"ref-2;;", b'ref-2;"a;').replace(b"ref-3;;", b'ref-3;b";'),
+            "line break in value",
+        ),
     ],
-    ids=["word", "thousands", "dot", "open-quote", "extra-column", "no-ref", "same-ref", "empty"],
+    ids=["word", "thousands", "dot", "open-quote", "extra-column", "no-ref", "same-ref", "empty", "merged"],
 )
 def test_a_file_that_cannot_be_read_in_full_imports_nothing(
     tmp_path: Path, source: bytes, code: str

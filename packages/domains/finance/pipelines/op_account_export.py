@@ -112,6 +112,9 @@ def convert_op_export(source_bytes: bytes, *, account_id: str) -> ConvertedExpor
     for number, cells in enumerate(rows, start=2):
         if len(cells) != len(header):
             issues.append(("column_count_mismatch", number))
+        # A stray quote can swallow whole rows into one well-formed cell.
+        if any("\n" in cell or "\r" in cell for cell in cells):
+            issues.append(("line_break_in_value", number))
         row = dict(zip(header, (cell.strip() for cell in cells)))
         booked = _date(row.get(BOOKED, ""))
         amount = _amount(row.get(AMOUNT, ""))

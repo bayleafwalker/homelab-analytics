@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -189,3 +190,19 @@ def test_only_runs_that_can_be_finished_are_shown_as_waiting(
     imports._load_context = lambda run: (None, None)
     imports._recovery = lambda run, context: {"retry_kind": kind}
     assert imports._promotable(None) is promotable  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("package", ["account", None])
+def test_a_configured_upload_by_binding_is_shown_as_waiting(package: str | None) -> None:
+    context = SimpleNamespace(
+        source_asset_id=None,
+        source_system_id="bank",
+        dataset_contract_id="contract",
+        column_mapping_id="mapping",
+    )
+    asset = SimpleNamespace(transformation_package_id=package)
+    imports = UnfinishedImports.__new__(UnfinishedImports)
+    imports._load_context = lambda run: (None, context)
+    imports._recovery = lambda run, context: {"retry_kind": "configured_csv"}
+    imports._config = SimpleNamespace(find_source_asset_by_binding=lambda **_: asset)
+    assert imports._promotable(None) is (package is not None)  # type: ignore[arg-type]

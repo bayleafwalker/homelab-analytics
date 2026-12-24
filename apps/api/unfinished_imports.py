@@ -96,7 +96,21 @@ class UnfinishedImports:
         if kind != "configured_csv" and kind not in _BUILTIN_KINDS:
             return False
         if context is None or not context.source_asset_id:
-            return kind in _BUILTIN_KINDS
+            if kind in _BUILTIN_KINDS:
+                return True
+            # Uploaded by binding: promotion finds the asset from the binding.
+            if context is None or not (
+                context.source_system_id
+                and context.dataset_contract_id
+                and context.column_mapping_id
+            ):
+                return False
+            asset = self._config.find_source_asset_by_binding(
+                source_system_id=context.source_system_id,
+                dataset_contract_id=context.dataset_contract_id,
+                column_mapping_id=context.column_mapping_id,
+            )
+            return asset is not None and asset.transformation_package_id is not None
         try:
             asset = self._config.get_source_asset(context.source_asset_id)
         except KeyError:
