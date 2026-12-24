@@ -331,3 +331,31 @@ class PromoteBudgetRunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_two_payees_in_one_category_count_against_one_budget() -> None:
+    svc = TransformationService(DuckDBStore.memory())
+    svc.load_budget_targets(
+        [
+            {
+                "budget_id": "bgt-food",
+                "budget_name": "Food",
+                "category_id": "groceries",
+                "period_type": "monthly",
+                "period_label": "2026-01",
+                "target_amount": "100.00",
+                "currency": "EUR",
+            }
+        ],
+        run_id="run-001",
+    )
+    for payee, amount in (("Shop A", "120"), ("Shop B", "30")):
+        svc.store.execute(
+            "INSERT INTO mart_spend_by_category_monthly VALUES"
+            " ('2026-01', ?, 'groceries', ?, 1, 'EUR')",
+            [payee, amount],
+        )
+    refresh_budget_variance(svc.store)
+
+    (row,) = get_budget_variance(svc.store)
+    assert (row["actual_amount"], row["status"]) == (Decimal("150"), "over_budget")
