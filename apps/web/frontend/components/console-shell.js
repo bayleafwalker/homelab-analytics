@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 
 import { ConsoleKeys } from "./console-keys";
+import { UnpublishedNotice } from "./unpublished-notice";
 
 // <ConsoleShell> — the Ops Console frame: one status bar, then a 3x2 grid
 // (1.1fr 1.4fr 1fr / 1fr 1fr, 10px gap) that fits one 1440x900 screen.
@@ -73,6 +74,7 @@ export function ConsoleShell({ title = "Ops console", user, stamp, status = [], 
           ) : null}
         </nav>
       </header>
+      <UnpublishedNotice />
       <div className="consoleGrid">{children}</div>
       <ConsoleKeys />
     </div>

@@ -268,6 +268,18 @@ def _dedupe(values: list[str]) -> list[str]:
     return list(dict.fromkeys(values))
 
 
+class PublicationNotPublishedError(KeyError):
+    """Nothing has ever been published to this relation: an empty state, not a fault."""
+
+    def __init__(self, publication: str) -> None:
+        super().__init__(f"Published reporting relation is unavailable: {publication}")
+        self.publication = publication
+
+
+class PublicationMissingError(PublicationNotPublishedError):
+    """The relation was published before and is gone: a fault, never an empty state."""
+
+
 class ReportingService:
     def __init__(
         self,
@@ -524,9 +536,7 @@ class ReportingService:
             MART_UTILITY_COST_SUMMARY_TABLE
         ):
             if self._access_mode == ReportingAccessMode.PUBLISHED:
-                raise KeyError(
-                    "Published reporting relation is unavailable: mart_utility_cost_summary"
-                )
+                raise self._unpublished(MART_UTILITY_COST_SUMMARY_TABLE)
             self._assert_utility_usage_provenance(
                 self._warehouse_column_names(MART_UTILITY_COST_SUMMARY_TABLE)
             )
@@ -1413,9 +1423,7 @@ class ReportingService:
             relation_name
         ):
             if self._access_mode == ReportingAccessMode.PUBLISHED:
-                raise KeyError(
-                    f"Published reporting relation is unavailable: {relation_name}"
-                )
+                raise self._unpublished(relation_name)
             self._assert_warehouse_currency_schema_current(relation_name)
             return _current_rows(relation_name, fallback())
         self._assert_published_currency_schema_current(relation_name)
@@ -1427,6 +1435,14 @@ class ReportingService:
                 params,
             ),
         )
+
+    def _unpublished(self, relation_name: str) -> PublicationNotPublishedError:
+        store = self._control_plane_store
+        if isinstance(store, PublicationAuditStore) and store.list_publication_audit(
+            publication_key=relation_name
+        ):
+            return PublicationMissingError(relation_name)
+        return PublicationNotPublishedError(relation_name)
 
     def _assert_published_currency_schema_current(self, relation_name: str) -> None:
         """Refuse a published currency-grouped relation still in its legacy shape.

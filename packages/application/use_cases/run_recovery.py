@@ -5,6 +5,9 @@ from typing import Any
 from packages.pipelines.run_context import RunControlContext
 from packages.storage.run_metadata import IngestionRunRecord
 
+# Built-in datasets whose landing service exists in every API runtime.
+_ALWAYS_RETRYABLE_DATASETS = frozenset({"account_transactions", "budgets", "loan_repayments"})
+
 
 def build_run_recovery(
     run: IngestionRunRecord,
@@ -30,10 +33,10 @@ def build_run_recovery(
             "retry_kind": "configured_csv",
             "reason": None,
         }
-    if run.dataset_name == "account_transactions":
+    if run.dataset_name in _ALWAYS_RETRYABLE_DATASETS:
         return {
             "retry_supported": True,
-            "retry_kind": "account_transactions",
+            "retry_kind": run.dataset_name,
             "reason": None,
         }
     if run.dataset_name == "subscriptions":

@@ -94,6 +94,7 @@ _ACCOUNT_TRANSACTION_SPEC = BuiltinPromotionSpec(
             "amount": str(row.amount),
             "currency": row.currency,
             "description": row.description or "",
+            "provider_transaction_ref": row.provider_transaction_ref,
         },
         required_header=_ACCOUNT_TRANSACTION_HEADER,
         contract_mismatch_reason="run does not match the account-transaction canonical contract",

@@ -19,14 +19,18 @@ from apps.api.support import read_upload_limited
 from packages.application.use_cases.source_ingestion import (
     ingest_account_transaction_bytes,
     ingest_account_transaction_file,
+    ingest_budgets_bytes,
     ingest_configured_csv_bytes,
     ingest_configured_csv_file,
     ingest_contract_prices_bytes,
+    ingest_loan_repayments_bytes,
     ingest_subscription_bytes,
     process_and_promote_ingestion_definition,
 )
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
+from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+from packages.domains.finance.pipelines.loan_service import LoanService
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
 from packages.domains.homelab.pipelines.ha_bridge_ingestion import (
     HaBridgeEventsPayload,
@@ -53,9 +57,11 @@ from packages.storage.control_plane import ConfigCatalogStore
 
 HA_BRIDGE_INGEST_RATE_LIMIT_MAX_REQUESTS = 12
 HA_BRIDGE_INGEST_RATE_LIMIT_WINDOW_SECONDS = 60.0
-_BUILTIN_CONFIGURED_UPLOAD_PATHS = {
+BUILTIN_CONFIGURED_UPLOAD_PATHS = {
     "/upload/subscriptions",
     "/upload/contract-prices",
+    "/upload/budgets",
+    "/upload/loan-repayments",
 }
 
 
@@ -146,6 +152,8 @@ def register_ingest_routes(
     transformation_service: TransformationService | None,
     subscription_service: SubscriptionService | None,
     contract_price_service: ContractPriceService | None,
+    budget_service: BudgetService,
+    loan_service: LoanService,
     require_unsafe_admin: Callable[[], None],
     promotion_handler_registry: PromotionHandlerRegistry | None,
     publish_reporting: Callable[[PromotionResult | None], None],
@@ -286,7 +294,7 @@ def register_ingest_routes(
             upload = require_upload(form.get("file"))
             upload_path = str(form.get("upload_path") or "")
             if (
-                upload_path in _BUILTIN_CONFIGURED_UPLOAD_PATHS
+                upload_path in BUILTIN_CONFIGURED_UPLOAD_PATHS
                 and not form.get("source_asset_id")
                 and not form.get("source_system_id")
                 and not form.get("dataset_contract_id")
@@ -304,6 +312,24 @@ def register_ingest_routes(
                         file_name,
                         source_name,
                         subscription_service=subscription_service,
+                        transformation_service=transformation_service,
+                        publish_reporting=publish_reporting,
+                    )
+                elif upload_path == "/upload/budgets":
+                    run, promotion = ingest_budgets_bytes(
+                        source_bytes,
+                        file_name,
+                        source_name,
+                        budget_service=budget_service,
+                        transformation_service=transformation_service,
+                        publish_reporting=publish_reporting,
+                    )
+                elif upload_path == "/upload/loan-repayments":
+                    run, promotion = ingest_loan_repayments_bytes(
+                        source_bytes,
+                        file_name,
+                        source_name,
+                        loan_service=loan_service,
                         transformation_service=transformation_service,
                         publish_reporting=publish_reporting,
                     )
@@ -502,6 +528,7 @@ async def _handle_account_transaction_ingest(
             service=service,
             transformation_service=transformation_service,
             publish_reporting=publish_reporting,
+            account_id=str(form.get("account_id") or "").strip() or None,
         )
         return build_run_response(run, promotion=promotion)
 

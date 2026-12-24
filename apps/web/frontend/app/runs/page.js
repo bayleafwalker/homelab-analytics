@@ -109,6 +109,13 @@ export default async function RunsPage({ searchParams }) {
                       </td>
                       <td>
                         <span className={`statusPill status-${run.status}`}>{run.status}</span>
+                        {run.awaiting_reports ? (
+                          <div>
+                            <Link className="inlineLink" href={`/runs/${run.run_id}`}>
+                              saved, not yet in reports
+                            </Link>
+                          </div>
+                        ) : null}
                       </td>
                       <td>{run.source_name}</td>
                       <td>{run.dataset_name}</td>

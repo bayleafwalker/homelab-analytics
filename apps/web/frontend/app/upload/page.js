@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
 import { UploadDetectionWizard } from "@/components/upload-detection-wizard";
-import { getCurrentUser, getSourceAssets } from "@/lib/backend";
+import { getCurrentUser, getKnownAccounts, getSourceAssets } from "@/lib/backend";
 
 function errorCopy(error) {
   switch (error) {
@@ -99,6 +99,7 @@ export default async function UploadPage({ searchParams }) {
   const activeSourceAssets = sourceAssets.filter(
     (record) => record.enabled && !record.archived
   );
+  const knownAccounts = await getKnownAccounts();
   const feedback = parseFeedback(searchParams?.feedback);
   const error = errorCopy(searchParams?.error || feedback?.errorCode);
 
@@ -110,6 +111,11 @@ export default async function UploadPage({ searchParams }) {
       eyebrow="Operator Access"
       lede="Browser uploads stay API-backed. Built-in datasets and configured source assets land through the same ingest contracts the worker and CLI already use."
     >
+      <datalist id="known-accounts">
+        {knownAccounts.map((account) => (
+          <option key={account} value={account} />
+        ))}
+      </datalist>
       <section className="stack">
         <UploadDetectionWizard activeSourceAssets={activeSourceAssets} />
 
@@ -191,7 +197,12 @@ export default async function UploadPage({ searchParams }) {
             title="Account transactions"
             action="/upload/account-transactions"
             description="Direct browser upload into the household account-transactions landing contract."
-          />
+          >
+            <div className="field">
+              <label htmlFor="account-card-account">Account (needed for OP exports)</label>
+              <input id="account-card-account" name="account_id" type="text" list="known-accounts" />
+            </div>
+          </UploadCard>
           <UploadCard
             eyebrow="Built-In Domain"
             title="Subscriptions"

@@ -27,6 +27,10 @@ export async function POST(request, { params }) {
       status: 303
     });
   }
+  // A saved run that was finished comes back under its own id.
+  if (retriedRunId === params.runId) {
+    return redirectTo(`/runs/${params.runId}?notice=import-finished`, { status: 303 });
+  }
   return redirectTo(
     `/runs/${retriedRunId}?notice=retry-created&retry_of=${params.runId}`,
     { status: 303 }

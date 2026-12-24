@@ -18,6 +18,7 @@ class CanonicalTransaction:
     currency: str
     description: str
     direction: str
+    provider_transaction_ref: str = ""
 
 
 def load_canonical_transactions(source_path: Path) -> list[CanonicalTransaction]:
@@ -42,6 +43,7 @@ def load_canonical_transactions_bytes(source_bytes: bytes) -> list[CanonicalTran
                 currency=row["currency"].strip(),
                 description=row.get("description", "").strip(),
                 direction="income" if amount >= 0 else "expense",
+                provider_transaction_ref=(row.get("provider_transaction_ref") or "").strip(),
             )
         )
 

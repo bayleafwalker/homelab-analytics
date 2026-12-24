@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING, Any
 from packages.application.use_cases.run_recovery import build_run_recovery
 from packages.application.use_cases.source_ingestion import (
     ingest_account_transaction_bytes,
+    ingest_budgets_bytes,
     ingest_configured_csv_bytes,
     ingest_contract_prices_bytes,
+    ingest_loan_repayments_bytes,
     ingest_subscription_bytes,
 )
 from packages.pipelines.promotion import PromotionResult
@@ -18,7 +20,9 @@ if TYPE_CHECKING:
     from packages.domains.finance.pipelines.account_transaction_service import (
         AccountTransactionService,
     )
+    from packages.domains.finance.pipelines.budget_service import BudgetService
     from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+    from packages.domains.finance.pipelines.loan_service import LoanService
     from packages.domains.finance.pipelines.subscription_service import SubscriptionService
     from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
     from packages.pipelines.promotion_registry import PromotionHandlerRegistry
@@ -102,6 +106,8 @@ def retry_ingest_run(
     configured_ingestion_service: "ConfiguredCsvIngestionService | None" = None,
     subscription_service: "SubscriptionService | None" = None,
     contract_price_service: "ContractPriceService | None" = None,
+    budget_service: "BudgetService | None" = None,
+    loan_service: "LoanService | None" = None,
     config_repository: "ConfigCatalogStore | None" = None,
     source_asset: "SourceAssetRecord | None" = None,
     transformation_service: "TransformationService | None",
@@ -165,6 +171,30 @@ def retry_ingest_run(
             original_run.file_name,
             original_run.source_name,
             contract_price_service=contract_price_service,
+            transformation_service=transformation_service,
+            publish_reporting=publish_reporting,
+            run_context=retry_context,
+        )
+
+    if retry_kind == "budgets":
+        assert budget_service is not None
+        return ingest_budgets_bytes(
+            source_bytes,
+            original_run.file_name,
+            original_run.source_name,
+            budget_service=budget_service,
+            transformation_service=transformation_service,
+            publish_reporting=publish_reporting,
+            run_context=retry_context,
+        )
+
+    if retry_kind == "loan_repayments":
+        assert loan_service is not None
+        return ingest_loan_repayments_bytes(
+            source_bytes,
+            original_run.file_name,
+            original_run.source_name,
+            loan_service=loan_service,
             transformation_service=transformation_service,
             publish_reporting=publish_reporting,
             run_context=retry_context,

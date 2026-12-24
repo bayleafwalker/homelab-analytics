@@ -2,6 +2,8 @@ import createClient, { type MaybeOptionalInit } from "openapi-fetch";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { noteUnpublished, unpublishedPublication } from "./unpublished";
+
 import type {
   ErrorResponseJSON,
   HttpMethod,
@@ -519,6 +521,13 @@ async function backendGet<Path extends TypedGetApiPath>(
     redirect("/login");
   }
   if (!response.response.ok) {
+    // Nothing published yet is an empty page, not a failure. Any other 404,
+    // and a publication that went missing (503), still fail.
+    const publication = unpublishedPublication(response.response.status, response.error);
+    if (publication !== null) {
+      noteUnpublished(publication);
+      return { rows: [] } as unknown as JsonResponseForPath<Path>;
+    }
     throw new Error(`Backend request failed for ${path}: ${response.response.status}`);
   }
   if (response.data === undefined) {
@@ -682,6 +691,14 @@ export async function getRecentLargeTransactions() {
 export async function getAccountBalanceTrend() {
   const payload = await backendGet("/reports/account-balance-trend");
   return getResponseArray(payload, "rows");
+}
+// Suggestions for the upload form. An empty or unreadable report suggests nothing
+// and adds no "not published yet" notice to the upload page itself.
+export async function getKnownAccounts(): Promise<string[]> {
+  const client = createBackendClient();
+  const response = await client.GET("/reports/account-balance-trend");
+  const rows = (response.data?.rows ?? []) as Array<{ account_id?: unknown }>;
+  return [...new Set(rows.map((row) => String(row.account_id ?? "")).filter(Boolean))].sort();
 }
 export async function getTransactionAnomalies() {
   const payload = await backendGet("/reports/transaction-anomalies");

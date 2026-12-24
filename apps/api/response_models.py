@@ -235,6 +235,8 @@ class RunModel(BaseModel):
     created_at: str
     context: dict[str, Any] | None = None
     recovery: dict[str, Any] | None = None
+    # Saved and valid, but its rows have not reached the reports yet.
+    awaiting_reports: bool = False
 
 
 class RunMutationResponseModel(BaseModel):

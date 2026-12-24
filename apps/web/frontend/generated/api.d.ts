@@ -7395,6 +7395,11 @@ export interface components {
         };
         /** RunModel */
         RunModel: {
+            /**
+             * Awaiting Reports
+             * @default false
+             */
+            awaiting_reports: boolean;
             /** Context */
             context?: {
                 [key: string]: unknown;

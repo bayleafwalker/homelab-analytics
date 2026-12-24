@@ -4,6 +4,7 @@ import Link from "next/link";
 import { isActivePath, navGroupsForUser, paletteEntriesForUser } from "../lib/nav-model";
 import { CommandPalette } from "./command-palette";
 import { NavToggle } from "./nav-toggle";
+import { UnpublishedNotice } from "./unpublished-notice";
 
 const RAIL_ID = "shell-rail";
 
@@ -78,6 +79,7 @@ export function AppShell({ currentPath, user, title, eyebrow, lede, children }) 
             {lede ? <div className="lede">{lede}</div> : null}
           </div>
         </header>
+        <UnpublishedNotice />
         {children}
       </main>
     </div>

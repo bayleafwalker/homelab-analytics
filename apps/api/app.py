@@ -65,6 +65,7 @@ from apps.api.support import (
     serialize_run,
     to_jsonable,
 )
+from apps.api.unfinished_imports import UnfinishedImports
 from apps.api.warehouse_access import install_warehouse_access
 from packages.adapters.contracts import AdapterPack, TrustLevel
 from packages.adapters.export_renderer import EXPORT_RENDERER_MANIFEST
@@ -95,8 +96,13 @@ from packages.application.use_cases.run_management import (
     load_run_manifest_and_context as _uc_load_run_manifest_and_context,
 )
 from packages.application.use_cases.run_recovery import build_run_recovery
-from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
+from packages.domains.finance.pipelines.account_transaction_service import (
+    AccountTransactionService,
+    UploadRefused,
+)
+from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+from packages.domains.finance.pipelines.loan_service import LoanService
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
 from packages.pipelines.composition.builtin_packs import BUILTIN_CAPABILITY_PACKS
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
@@ -109,6 +115,8 @@ from packages.pipelines.promotion_registry import (
 )
 from packages.pipelines.reporting_currency import StaleReportingSchemaError
 from packages.pipelines.reporting_service import (
+    PublicationMissingError,
+    PublicationNotPublishedError,
     ReportingService,
     publish_promotion_reporting,
 )
@@ -237,6 +245,23 @@ def _register_exception_handlers(app: FastAPI) -> None:
     async def handle_missing_key(_, exc: KeyError) -> JSONResponse:
         message = exc.args[0] if exc.args else str(exc)
         return JSONResponse(status_code=404, content={"error": message})
+
+    @app.exception_handler(PublicationNotPublishedError)
+    async def handle_not_published(_, exc: PublicationNotPublishedError) -> JSONResponse:
+        missing = isinstance(exc, PublicationMissingError)
+        return JSONResponse(
+            status_code=503 if missing else 404,
+            content={
+                "error": exc.args[0],
+                "code": "publication_missing" if missing else "publication_not_published",
+                "publication": exc.publication,
+            },
+        )
+
+    @app.exception_handler(UploadRefused)
+    async def handle_upload_refused(_, exc: UploadRefused) -> JSONResponse:
+        # "detail" tells the web app that nothing was saved.
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     @app.exception_handler(ValueError)
     async def handle_value_error(_, exc: ValueError) -> JSONResponse:
@@ -490,6 +515,17 @@ def create_app(
         resolved_identity_mode = normalize_identity_mode(identity_mode or "disabled")
         resolved_auth_mode = normalize_auth_mode(resolved_identity_mode)
 
+    budget_service = BudgetService(
+        landing_root=resolved_service.landing_root,
+        metadata_repository=resolved_service.metadata_repository,
+        blob_store=resolved_service.blob_store,
+    )
+    loan_service = LoanService(
+        landing_root=resolved_service.landing_root,
+        metadata_repository=resolved_service.metadata_repository,
+        blob_store=resolved_service.blob_store,
+    )
+
     # Auto-build a reporting service from transformation_service when reporting_service
     # was not explicitly provided — preserves the behaviour of the original create_app().
     if reporting_service is None and transformation_service is not None:
@@ -645,14 +681,52 @@ def create_app(
         to_jsonable=to_jsonable,
     )
 
+    unfinished_imports = UnfinishedImports(
+        metadata_repository=resolved_service.metadata_repository,
+        config_repository=resolved_config_repository,
+        load_context=load_run_manifest_and_context,
+        recovery=lambda run, context: _build_run_recovery_payload(
+            run,
+            context,
+            has_subscription_service=resolved_subscription_service is not None,
+            has_contract_price_service=resolved_contract_price_service is not None,
+        ),
+        service=resolved_service,
+        configured_ingestion_service=configured_ingestion_service,
+        subscription_service=resolved_subscription_service,
+        contract_price_service=resolved_contract_price_service,
+        budget_service=budget_service,
+        loan_service=loan_service,
+        transformation_service=transformation_service,
+        registry=container.extension_registry,
+        promotion_handler_registry=container.promotion_handler_registry,
+        publish_reporting=publish_reporting,
+    )
+
+    def respond_finishing_saved(run, *, promotion=None):
+        # A repeat of a file that was saved but never imported finishes it.
+        if any(issue.code == "duplicate_file" for issue in run.issues):
+            original = resolved_service.metadata_repository.find_run_by_sha256(
+                run.sha256, dataset_name=run.dataset_name
+            )
+            if original is not None and original.run_id in unfinished_imports.awaiting(
+                [original]
+            ):
+                promotion = unfinished_imports.finish(original)
+                return build_run_response(original, promotion=promotion)
+        return build_run_response(run, promotion=promotion)
+
     register_run_routes(
         app,
+        unfinished_imports=unfinished_imports,
         service=resolved_service,
         configured_ingestion_service=configured_ingestion_service,
         resolved_config_repository=resolved_config_repository,
         transformation_service=transformation_service,
         subscription_service=resolved_subscription_service,
         contract_price_service=resolved_contract_price_service,
+        budget_service=budget_service,
+        loan_service=loan_service,
         registry=container.extension_registry,
         promotion_handler_registry=container.promotion_handler_registry,
         load_run_manifest_and_context=load_run_manifest_and_context,
@@ -820,6 +894,8 @@ def create_app(
         transformation_service=transformation_service,
         subscription_service=resolved_subscription_service,
         contract_price_service=resolved_contract_price_service,
+        budget_service=budget_service,
+        loan_service=loan_service,
         require_unsafe_admin=require_unsafe_admin,
         promotion_handler_registry=container.promotion_handler_registry,
         publish_reporting=publish_reporting,
@@ -827,7 +903,7 @@ def create_app(
             payload,
             config_repository=resolved_config_repository,
         ),
-        build_run_response=build_run_response,
+        build_run_response=respond_finishing_saved,
         require_upload=require_upload,
         serialize_run=serialize_run,
         serialize_promotion=serialize_promotion,

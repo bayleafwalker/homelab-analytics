@@ -321,6 +321,22 @@ export function UploadDetectionWizard({ activeSourceAssets }) {
           />
         </div>
 
+        {uploadPath === "/upload/account-transactions" ? (
+          <div className="field spanTwo">
+            <label htmlFor="guided-account">
+              Account {detection?.candidate?.needs_account ? "" : "(only if the file has none)"}
+            </label>
+            <input
+              id="guided-account"
+              name="account_id"
+              type="text"
+              list="known-accounts"
+              placeholder="for example: Daily account"
+              required={Boolean(detection?.candidate?.needs_account)}
+            />
+          </div>
+        ) : null}
+
         {needsSourceAsset ? (
           <div className="field spanTwo">
             <label htmlFor="guided-source-asset">Source asset</label>

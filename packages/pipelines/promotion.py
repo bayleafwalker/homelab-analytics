@@ -22,6 +22,7 @@ from dataclasses import replace
 from packages.pipelines.household_promotion_handlers import (
     promote_budget_run,
     promote_contract_price_run,
+    promote_loan_repayment_run,
     promote_run,
     promote_subscription_run,
     promote_utility_bill_run,
@@ -46,6 +47,7 @@ __all__ = [
     "get_builtin_promotion_handler",
     "promote_budget_run",
     "promote_contract_price_run",
+    "promote_loan_repayment_run",
     "promote_run",
     "promote_source_asset_run",
     "promote_subscription_run",

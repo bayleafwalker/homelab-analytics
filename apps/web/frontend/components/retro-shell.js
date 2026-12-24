@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { UnpublishedNotice } from "./unpublished-notice";
 
 function navItemsForUser(user) {
   const items = [
@@ -87,6 +88,7 @@ export function RetroShell({
           </div>
         </div>
       </header>
+      <UnpublishedNotice />
       <section className="retroStack">{children}</section>
     </main>
   );

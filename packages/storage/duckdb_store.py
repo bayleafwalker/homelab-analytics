@@ -11,6 +11,7 @@ database is used via ``connect(":memory:")``.
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -136,6 +137,7 @@ class DuckDBStore:
 
     def __init__(self, connection: duckdb.DuckDBPyConnection) -> None:
         self._con = connection
+        self._transaction_owner: int | None = None
 
     # -- connection helpers --------------------------------------------------
 
@@ -180,15 +182,22 @@ class DuckDBStore:
     def atomic(self) -> Generator["DuckDBStore", None, None]:
         """Context manager that wraps a block of DuckDB statements in a single
         transaction.  If the block raises, the transaction is rolled back and
-        the exception is re-raised; otherwise it is committed.
+        the exception is re-raised; otherwise it is committed.  A nested block
+        joins the outer transaction of the same thread.
         """
+        if getattr(self, "_transaction_owner", None) == threading.get_ident():
+            yield self
+            return
         self._con.begin()
+        self._transaction_owner = threading.get_ident()
         try:
             yield self
             self._con.commit()
-        except Exception:
+        except BaseException:
             self._con.rollback()
             raise
+        finally:
+            self._transaction_owner = None
 
     # -- DDL helpers ---------------------------------------------------------
 
