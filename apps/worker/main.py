@@ -40,7 +40,7 @@ def main(
     # stdout carries exactly one completion JSON object, so worker/runtime logs
     # go to stderr for this command only. Ordinary commands keep logs on
     # stdout for normal observability.
-    if args.command == "upgrade-reporting":
+    if args.command in ("upgrade-reporting", "upgrade-warehouse"):
         configure_logging(stream=error_output)
     else:
         configure_logging()

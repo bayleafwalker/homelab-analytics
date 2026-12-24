@@ -15,8 +15,9 @@ export async function POST(request, { params }) {
   });
 
   if (!response.ok) {
+    const error = response.status >= 500 ? "retry-server-fault" : "retry-failed";
     return redirectTo(
-      `/runs/${params.runId}?error=retry-failed`,
+      `/runs/${params.runId}?error=${error}`,
       { status: 303 }
     );
   }

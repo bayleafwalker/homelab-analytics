@@ -30,6 +30,8 @@ function noticeCopy(notice) {
 
 function errorCopy(error) {
   switch (error) {
+    case "retry-server-fault":
+      return "The server could not finish this import. Retrying will not help until the fault is fixed. The saved file is kept.";
     case "retry-failed":
       return "Could not retry this run. Check the saved binding context and source freshness state.";
     default:

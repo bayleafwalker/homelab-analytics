@@ -12,6 +12,7 @@ from typing import TextIO
 
 from apps.worker.serialization import _write_json
 from packages.pipelines.reporting_upgrade import run_upgrade
+from packages.pipelines.warehouse_upgrade import run_warehouse_upgrade
 from packages.shared.settings import AppSettings
 
 
@@ -25,4 +26,18 @@ def handle_upgrade_reporting(
         error_output.write(f"upgrade-reporting {receipt['status']}: {detail}\n")
         if receipt.get("next_step"):
             error_output.write(f"{receipt['next_step']}\n")
+    return code
+
+
+def handle_upgrade_warehouse(
+    args: Namespace, settings: AppSettings, output: TextIO, error_output: TextIO
+) -> int:
+    code, receipt = run_warehouse_upgrade(settings, check_only=bool(args.check))
+    _write_json(output, receipt)
+    if code == 0 and receipt.get("differences"):
+        error_output.write("upgrade-warehouse warning: " + "; ".join(receipt["differences"]) + "\n")
+    if code != 0:
+        error_output.write(f"upgrade-warehouse {receipt['status']}: {receipt['error']}\n")
+        if receipt.get("copy"):
+            error_output.write(f"Copy from before the upgrade: {receipt['copy']}\n")
     return code
