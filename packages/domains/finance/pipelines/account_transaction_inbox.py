@@ -3,7 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
+from packages.domains.finance.pipelines.account_transaction_service import (
+    AccountTransactionService,
+    UploadRefused,
+)
 
 
 @dataclass(frozen=True)
@@ -30,7 +33,13 @@ def process_account_transaction_inbox(
 
     for source_path in sorted(inbox_dir.glob("*.csv")):
         discovered_files += 1
-        run = service.ingest_file(source_path, source_name=source_name)
+        try:
+            run = service.ingest_file(source_path, source_name=source_name)
+        except UploadRefused:
+            # For example an export that names no account; the rest still import.
+            source_path.replace(failed_dir / f"refused-{source_path.name}")
+            rejected_files += 1
+            continue
         if run.passed:
             destination_path = processed_dir / f"{run.run_id}-{source_path.name}"
             processed_files += 1

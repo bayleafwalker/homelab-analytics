@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.app import create_app
+from apps.api.unfinished_imports import UnfinishedImports
 from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
 )
@@ -169,3 +170,22 @@ def test_a_failed_publish_is_finished_without_loading_twice(
     assert _facts(install) == 2
     assert client.get("/reports/monthly-cashflow").json()["rows"][0]["transaction_count"] == 2
     assert _run(client, again.json()["run"]["run_id"])["awaiting_reports"] is False
+
+
+@pytest.mark.parametrize(
+    ("kind", "promotable"),
+    [
+        ("account_transactions", True),
+        ("subscriptions", True),
+        ("utility_bills", False),
+        (None, False),
+        ("configured_csv", False),
+    ],
+)
+def test_only_runs_that_can_be_finished_are_shown_as_waiting(
+    kind: str | None, promotable: bool
+) -> None:
+    imports = UnfinishedImports.__new__(UnfinishedImports)
+    imports._load_context = lambda run: (None, None)
+    imports._recovery = lambda run, context: {"retry_kind": kind}
+    assert imports._promotable(None) is promotable  # type: ignore[arg-type]

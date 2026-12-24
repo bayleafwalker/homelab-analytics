@@ -97,8 +97,8 @@ from packages.application.use_cases.run_management import (
 )
 from packages.application.use_cases.run_recovery import build_run_recovery
 from packages.domains.finance.pipelines.account_transaction_service import (
-    AccountNameError,
     AccountTransactionService,
+    UploadRefused,
 )
 from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
@@ -258,8 +258,8 @@ def _register_exception_handlers(app: FastAPI) -> None:
             },
         )
 
-    @app.exception_handler(AccountNameError)
-    async def handle_account_name(_, exc: AccountNameError) -> JSONResponse:
+    @app.exception_handler(UploadRefused)
+    async def handle_upload_refused(_, exc: UploadRefused) -> JSONResponse:
         # "detail" tells the web app that nothing was saved.
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 

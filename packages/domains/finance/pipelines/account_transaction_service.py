@@ -41,8 +41,8 @@ ACCOUNT_TRANSACTION_CONTRACT = DatasetContract(
 )
 
 
-class AccountNameError(ValueError):
-    """The typed account name cannot be used. Raised before anything lands."""
+class UploadRefused(ValueError):
+    """The upload cannot be imported as it is. Raised before anything lands."""
 
 
 class AccountTransactionService:
@@ -85,11 +85,21 @@ class AccountTransactionService:
         canonical = None
         if is_op_export(source_bytes):
             if not (account_id or "").strip():
-                raise AccountNameError(ACCOUNT_REQUIRED_MESSAGE)
-            canonical = convert_op_export(
+                raise UploadRefused(ACCOUNT_REQUIRED_MESSAGE)
+            converted = convert_op_export(
                 source_bytes, account_id=str(account_id).strip()
-            ).canonical_bytes
-            self._refuse_a_second_account_name(canonical)
+            )
+            if converted.issues:
+                # Never import part of a file: a dropped row is lost money.
+                listed = ", ".join(
+                    f"line {line}: {code.replace('_', ' ')}"
+                    for code, line in converted.issues[:5]
+                )
+                raise UploadRefused(
+                    f"Nothing was imported, because the file could not be read in full ({listed})."
+                )
+            canonical = converted.canonical_bytes
+            self._refuse_conflicting_bookings(canonical)
         landing_result = self.landing_service.ingest_csv_bytes(
             validation_source_bytes=canonical,
             canonical_source_bytes=canonical,
@@ -101,10 +111,11 @@ class AccountTransactionService:
         )
         return self.metadata_repository.get_run(landing_result.run_id)
 
-    def _refuse_a_second_account_name(self, canonical: bytes) -> None:
-        """The account is typed by hand; a new spelling must not double bookings.
+    def _refuse_conflicting_bookings(self, canonical: bytes) -> None:
+        """Refuse bookings that would be counted twice or silently ignored.
 
-        The amount is part of the match because the two sides of a transfer
+        The account is typed by hand, so a new spelling must not double them;
+        a known reference with a new amount would otherwise be skipped. The amount is part of the match because the two sides of a transfer
         between own accounts may share a reference, with opposite signs.
         """
         try:
@@ -112,20 +123,23 @@ class AccountTransactionService:
         except (ValueError, ArithmeticError):
             return  # Unreadable rows: landing validation rejects the file.
         account = incoming[0].account_id if incoming else ""
-        booked = {
-            (row.provider_transaction_ref, row.amount)
-            for row in incoming
-            if row.provider_transaction_ref
-        }
+        booked: dict[str, set] = {}
+        for row in incoming:
+            booked.setdefault(row.provider_transaction_ref, set()).add(row.amount)
         for run in self.list_runs():
             for row in self.get_canonical_transactions(run.run_id):
-                if (
-                    row.account_id != account
-                    and (row.provider_transaction_ref, row.amount) in booked
-                ):
-                    raise AccountNameError(
+                amounts = booked.get(row.provider_transaction_ref)
+                if not row.provider_transaction_ref or amounts is None:
+                    continue
+                if row.account_id != account and row.amount in amounts:
+                    raise UploadRefused(
                         "These bookings are already imported under the account "
                         f"'{row.account_id}'. Use that name."
+                    )
+                if row.account_id == account and row.amount not in amounts:
+                    raise UploadRefused(
+                        "Nothing was imported: a booking reference in this file is "
+                        "already imported with a different amount."
                     )
 
     def list_runs(self) -> list[IngestionRunRecord]:

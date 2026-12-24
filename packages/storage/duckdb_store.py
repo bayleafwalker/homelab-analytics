@@ -180,15 +180,22 @@ class DuckDBStore:
     def atomic(self) -> Generator["DuckDBStore", None, None]:
         """Context manager that wraps a block of DuckDB statements in a single
         transaction.  If the block raises, the transaction is rolled back and
-        the exception is re-raised; otherwise it is committed.
+        the exception is re-raised; otherwise it is committed.  A nested block
+        joins the outer transaction.
         """
+        if getattr(self, "_in_transaction", False):
+            yield self
+            return
         self._con.begin()
+        self._in_transaction = True
         try:
             yield self
             self._con.commit()
-        except Exception:
+        except BaseException:
             self._con.rollback()
             raise
+        finally:
+            self._in_transaction = False
 
     # -- DDL helpers ---------------------------------------------------------
 

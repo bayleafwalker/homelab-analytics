@@ -8,11 +8,11 @@ the bank's booking reference and is kept as the provider reference.
 from __future__ import annotations
 
 import csv
+import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
 
@@ -34,6 +34,8 @@ _CANONICAL = (
     "description",
     "provider_transaction_ref",
 )
+#: A decimal comma and at most two decimals; anything else is not guessed at.
+_AMOUNT_PATTERN = re.compile(r"[+-]?\d+(,\d{1,2})?")
 ACCOUNT_REQUIRED_MESSAGE = (
     "This OP export does not say which account it is from. Enter an account name."
 )
@@ -56,19 +58,26 @@ def _decode(source_bytes: bytes) -> str:
         return source_bytes.decode("cp1252", errors="replace")
 
 
-def _rows(source_bytes: bytes) -> tuple[list[str], list[list[str]]]:
-    reader = csv.reader(StringIO(_decode(source_bytes), newline=""), delimiter=";")
+def _rows(source_bytes: bytes) -> tuple[list[str], list[list[str]], int | None]:
+    """Header, data rows and, for a broken file, the line where reading stopped."""
+    reader = csv.reader(
+        StringIO(_decode(source_bytes), newline=""), delimiter=";", strict=True
+    )
+    header: list[str] = []
+    rows: list[list[str]] = []
     try:
-        header = next(reader, [])
-        rows = [row for row in reader if any(cell.strip() for cell in row)]
+        header = [cell.strip().lower() for cell in next(reader, [])]
+        for row in reader:
+            if any(cell.strip() for cell in row):
+                rows.append(row)
     except csv.Error:
-        return [], []
-    return [cell.strip().lower() for cell in header], rows
+        return header, rows, reader.line_num
+    return header, rows, None
 
 
 def is_op_export(source_bytes: bytes) -> bool:
     first_line = source_bytes[:4096].split(b"\n", 1)[0]
-    header, _ = _rows(first_line)
+    header, _, _ = _rows(first_line)
     return _REQUIRED <= set(header)
 
 
@@ -83,22 +92,23 @@ def _date(value: str) -> str | None:
 
 def _amount(value: str) -> str | None:
     text = value.replace("\u2212", "-").replace("\u00a0", "").replace(" ", "")
-    if "," in text:
-        text = text.replace(".", "").replace(",", ".")
-    try:
-        number = Decimal(text)
-    except InvalidOperation:
+    if not _AMOUNT_PATTERN.fullmatch(text):
         return None
-    return str(number) if number.is_finite() else None
+    return text.replace(",", ".").lstrip("+")
 
 
 def convert_op_export(source_bytes: bytes, *, account_id: str) -> ConvertedExport:
-    header, rows = _rows(source_bytes)
+    header, rows, broken_at = _rows(source_bytes)
     output = StringIO()
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(_CANONICAL)
     issues: list[tuple[str, int]] = []
     dates: list[str] = []
+    references: set[str] = set()
+    if broken_at is not None:
+        issues.append(("unreadable_file", broken_at))
+    elif not rows:
+        issues.append(("no_rows", 1))
     for number, cells in enumerate(rows, start=2):
         if len(cells) != len(header):
             issues.append(("column_count_mismatch", number))
@@ -114,6 +124,9 @@ def convert_op_export(source_bytes: bytes, *, account_id: str) -> ConvertedExpor
             issues.append(("invalid_decimal", number))
         if not reference:
             issues.append(("missing_reference", number))
+        elif reference in references:
+            issues.append(("duplicate_reference", number))
+        references.add(reference)
         kind = row.get(TYPE, "")
         # An empty value fails landing validation, so a bad row is never dropped.
         writer.writerow(
@@ -163,8 +176,9 @@ def main(argv: list[str], contract: DatasetContract | None = None) -> int:
     codes = Counter(code for code, _ in converted.issues)
     print(f"conversion_issues={dict(codes)}")
     print(f"validation_issues={dict(Counter(issue.code for issue in result.issues))}")
-    print(f"would_import={'yes' if result.passed else 'no'}")
-    return 0 if result.passed else 1
+    would_import = result.passed and not converted.issues
+    print(f"would_import={'yes' if would_import else 'no'}")
+    return 0 if would_import else 1
 
 
 __all__ = [

@@ -25,6 +25,10 @@ from packages.storage.run_metadata import IngestionRunRecord, IngestionRunStatus
 
 logger = logging.getLogger("homelab_analytics.api")
 _LIMIT = 100_000
+#: The kinds finish() can promote without any other configuration.
+_BUILTIN_KINDS = frozenset(
+    {"account_transactions", "subscriptions", "contract_prices", "budgets", "loan_repayments"}
+)
 
 
 class UnfinishedImports:
@@ -88,8 +92,11 @@ class UnfinishedImports:
 
     def _promotable(self, run: IngestionRunRecord) -> bool:
         context = self._load_context(run)[1]
+        kind = self._recovery(run, context)["retry_kind"]
+        if kind != "configured_csv" and kind not in _BUILTIN_KINDS:
+            return False
         if context is None or not context.source_asset_id:
-            return True
+            return kind in _BUILTIN_KINDS
         try:
             asset = self._config.get_source_asset(context.source_asset_id)
         except KeyError:

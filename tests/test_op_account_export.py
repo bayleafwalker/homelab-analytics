@@ -7,6 +7,12 @@ from pathlib import Path
 import pytest
 
 from packages.domains.finance.pipelines import op_account_export as op
+from packages.domains.finance.pipelines.account_transaction_service import (
+    AccountTransactionService,
+)
+from packages.pipelines.transformation_facets import transactions as transactions_facet
+from packages.pipelines.transformation_service import TransformationService
+from packages.storage.run_metadata import RunMetadataRepository
 from tests.test_saved_uploads import Install, _facts
 
 SOURCE = (Path(__file__).parent / "fixtures" / "op_account_export_synthetic.csv").read_bytes()
@@ -123,13 +129,79 @@ def test_encodings_dates_and_signs(tmp_path: Path, source: bytes) -> None:
     assert _facts(install) == 5
 
 
-def test_a_bad_value_rejects_the_file_rather_than_dropping_the_row(tmp_path: Path) -> None:
+_HEADER = SOURCE.split(b"\n", 1)[0] + b"\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "code"),
+    [
+        (SOURCE.replace(b"-3,20", b"three"), "invalid decimal"),
+        (SOURCE.replace(b"-3,20", b"-1,234.56"), "invalid decimal"),
+        (SOURCE.replace(b"-3,20", b"-1.234"), "invalid decimal"),
+        (SOURCE.replace(b";PKORTTIMAKSU;", b';"PKORTTIMAKSU;', 1), "unreadable file"),
+        (SOURCE.replace(b";ref-2;;", b";ref-2;a;b;"), "column count mismatch"),
+        (SOURCE.replace(b"20260105/SYN/A003", b""), "missing reference"),
+        (SOURCE.replace(b"20260105/SYN/A003", b"20260105/SYN/A002"), "duplicate reference"),
+        (_HEADER, "no rows"),
+    ],
+    ids=["word", "thousands", "dot", "open-quote", "extra-column", "no-ref", "same-ref", "empty"],
+)
+def test_a_file_that_cannot_be_read_in_full_imports_nothing(
+    tmp_path: Path, source: bytes, code: str
+) -> None:
     install = Install(tmp_path)
-    response = _import(
-        install.client(), SOURCE.replace(b"-3,20", b"three"), account_id=ACCOUNT
-    )
+    client = install.client()
+    response = _import(client, source, account_id=ACCOUNT)
+    assert response.status_code == 400, response.text
+    assert code in response.json()["detail"]
+    assert client.get("/runs").json()["runs"] == []
+    preview = _post(
+        client, "/ingest/dry-run", source, upload_path="/upload/account-transactions"
+    ).json()["preview"]
+    assert preview["ready"] is False
+
+
+def test_a_changed_amount_for_a_known_reference_is_refused(tmp_path: Path) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    assert _import(client, account_id=ACCOUNT).status_code == 201
+    response = _import(client, SOURCE.replace(b"-89,90", b"-99,90"), account_id=ACCOUNT)
     assert response.status_code == 400
-    assert response.json()["run"]["passed"] is False
+    assert "different amount" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("stop_at", ["reconcile", "refresh"])
+def test_a_restart_inside_the_import_is_finished_by_a_repeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_at: str
+) -> None:
+    def stop(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("stopped")
+
+    install = Install(tmp_path)
+    with monkeypatch.context() as patched:
+        if stop_at == "reconcile":
+            patched.setattr(transactions_facet, "reconcile_batch", stop)
+        else:
+            patched.setattr(TransformationService, "refresh_publications", stop)
+        response = _import(install.client(), account_id=ACCOUNT)
+        assert response.status_code == 500
+    client = install.client()
+    assert _import(client, account_id=ACCOUNT).status_code == 201
+    [month] = client.get("/reports/monthly-cashflow").json()["rows"]
+    assert month["transaction_count"] == 5
+    assert float(month["expense"]) == pytest.approx(118.10)
+
+
+def test_an_export_in_the_inbox_does_not_block_the_files_after_it(tmp_path: Path) -> None:
+    service = AccountTransactionService(tmp_path / "landing", RunMetadataRepository(tmp_path / "r.db"))
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    (inbox / "a-export.csv").write_bytes(SOURCE)
+    (inbox / "b-plain.csv").write_bytes(
+        b"booked_at,account_id,counterparty_name,amount,currency\n2026-01-02,A,B,1.00,EUR\n"
+    )
+    result = service.process_inbox(inbox, tmp_path / "done", tmp_path / "failed")
+    assert (result.processed_files, result.rejected_files) == (1, 1)
 
 
 def test_another_kind_of_file_gets_one_sentence(tmp_path: Path) -> None:

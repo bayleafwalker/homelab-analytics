@@ -71,21 +71,24 @@ class TransactionTransformationMixin(TransformationFacetBase):
         counterparty_names = list({row["counterparty_name"] for row in rows})
         category_resolver = resolve_categories_bulk(self._store, counterparty_names)
 
-        inserted, batch_id = load_transactions(
-            self._store,
-            rows=rows,
-            normalize_row=self._normalize_row,
-            record_lineage=self._record_lineage,
-            dim_account=DIM_ACCOUNT,
-            dim_counterparty=DIM_COUNTERPARTY,
-            category_resolver=category_resolver,
-            run_id=run_id,
-            effective_date=effective_date,
-            source_system=source_system,
-            batch_sha256=batch_sha256,
-            source_asset_id=source_asset_id,
-        )
-        reconcile_batch(self._store, batch_id, run_id=run_id)
+        # One transaction: facts without their reconciled rows would look
+        # "already promoted" after a restart and never reach the reports.
+        with self._store.atomic():
+            inserted, batch_id = load_transactions(
+                self._store,
+                rows=rows,
+                normalize_row=self._normalize_row,
+                record_lineage=self._record_lineage,
+                dim_account=DIM_ACCOUNT,
+                dim_counterparty=DIM_COUNTERPARTY,
+                category_resolver=category_resolver,
+                run_id=run_id,
+                effective_date=effective_date,
+                source_system=source_system,
+                batch_sha256=batch_sha256,
+                source_asset_id=source_asset_id,
+            )
+            reconcile_batch(self._store, batch_id, run_id=run_id)
         return inserted
 
     def count_transactions(self, run_id: str | None = None) -> int:
