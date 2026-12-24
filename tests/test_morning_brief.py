@@ -381,6 +381,19 @@ def test_attention_items_sorted_by_severity() -> None:
     assert items[0].severity == BriefSeverity.WARNING
 
 
+def test_attention_item_of_unknown_priority_is_last_and_says_so() -> None:
+    pubs = _publications()
+    rows = pubs[ATTENTION_ITEMS_KEY].rows or ()
+    odd = [{**rows[0], "item_id": f"odd-{value}", "severity": value} for value in (99, None)]
+    pubs[ATTENTION_ITEMS_KEY] = replace(pubs[ATTENTION_ITEMS_KEY], rows=(*odd, *rows))
+    items = _section(compose_morning_brief(_inputs(publications=pubs)), "attention").items
+    assert [item.item_id for item in items] == [
+        "attention:a1", "attention:a2", "attention:odd-99", "attention:odd-None",
+    ]
+    assert [item.severity for item in items[2:]] == [BriefSeverity.INFO] * 2
+    assert ["priority unknown" in (item.detail or "") for item in items] == [False, False, True, True]
+
+
 def test_empty_trusted_publication_states_absence() -> None:
     pubs = _publications()
     pubs[ATTENTION_ITEMS_KEY] = replace(pubs[ATTENTION_ITEMS_KEY], rows=())

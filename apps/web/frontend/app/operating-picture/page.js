@@ -255,9 +255,6 @@ export default async function OperatingPicturePage() {
       ? buildHorizonDays(horizon.rows || [], horizon.start_date)
       : [];
 
-  // Urgency-ranked attention queue
-  const rankedAttention = [...attentionItems].sort((a, b) => (a.severity ?? 9) - (b.severity ?? 9));
-
   return (
     <AppShell
       currentPath="/operating-picture"
@@ -273,7 +270,7 @@ export default async function OperatingPicturePage() {
         moneyGroups={moneyGroups}
         freshnessDomains={freshnessDomains}
         horizonDays={horizonDays}
-        rankedAttention={rankedAttention}
+        rankedAttention={attentionItems}
         recentChanges={recentChanges}
         unavailable={unavailable}
       />

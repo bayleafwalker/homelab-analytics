@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 
+import { AttentionPill } from "./attention-items";
 import { Eyebrow } from "./eyebrow";
 import { FreshnessPulse } from "./freshness-pulse";
 import { HorizonStrip } from "./horizon-strip";
@@ -8,16 +9,8 @@ import { NumMono } from "./num-mono";
 import { Pill } from "./pill";
 import { Spark } from "./spark";
 import { stateIndicatorBadge } from "../lib/state-indicators";
+import { attentionHref } from "../lib/attention";
 import { formatMoney } from "../lib/format";
-
-const ATTENTION_TONE = {
-  1: { tone: "warn", label: "urgent" },
-  2: { tone: "warm", label: "soon" },
-};
-
-function attentionMeta(severity) {
-  return ATTENTION_TONE[severity] || { tone: "neutral", label: "watch" };
-}
 
 // Pure, presentational view for the Operating Picture v2 layout. Page.js
 // fetches data and reduces it to plain props; this component owns no
@@ -138,14 +131,15 @@ export function OperatingPictureView({
             <div className="empty">No attention items. All clear.</div>
           ) : (
             <div className="attentionList">
+              {/* Already ranked by the API; rows may repeat an ID. */}
               {rankedAttention.slice(0, 8).map((item, i) => {
-                const meta = attentionMeta(item.severity);
+                const href = attentionHref(item);
                 return (
-                  <div className="attentionRow" key={item.item_id ?? i}>
+                  <div className="attentionRow" key={`${item.item_id}-${i}`}>
                     <div className="attentionIndex">{String(i + 1).padStart(2, "0")}</div>
                     <div>
                       <div className="attentionRowHead">
-                        <Pill tone={meta.tone}>{meta.label}</Pill>
+                        <AttentionPill severity={item.severity} />
                         {item.source_domain && (
                           <span className="attentionDomain">{item.source_domain}</span>
                         )}
@@ -153,9 +147,11 @@ export function OperatingPictureView({
                       <div className="attentionTitle">{item.title}</div>
                       {item.detail && <div className="muted attentionDetail">{item.detail}</div>}
                     </div>
-                    <Link className="inlineLink" href="/review">
-                      Review →
-                    </Link>
+                    {href && (
+                      <Link className="inlineLink" href={href} aria-label={`Details: ${item.title}`}>
+                        Details →
+                      </Link>
+                    )}
                   </div>
                 );
               })}

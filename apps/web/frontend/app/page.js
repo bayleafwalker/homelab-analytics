@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { AttentionItems } from "@/components/attention-items";
 import { AsOfScrubber } from "@/components/as-of-scrubber";
 import { HistoryTag, NoHistory, currentRead, historyNote, isUnavailable } from "@/components/as-of-history";
 import { Explain } from "@/components/explain-server";
@@ -623,25 +624,7 @@ export default async function DashboardPage({ searchParams }) {
             ) : attentionItems.length === 0 ? (
               <div className="empty">Nothing requires attention.</div>
             ) : (
-              <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "10px" }}>
-                {[...attentionItems]
-                  .sort((a, b) => (a.severity ?? 9) - (b.severity ?? 9))
-                  .map((item, i) => (
-                    <li key={i} style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
-                      {item.severity === 1 && (
-                        <span className="statusPill status-failed">warn</span>
-                      )}
-                      <div>
-                        <div style={{ fontWeight: 700 }}>{item.title}</div>
-                        {item.source_domain && (
-                          <div className="muted" style={{ fontSize: "0.82rem" }}>
-                            {item.source_domain}
-                          </div>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-              </ul>
+              <AttentionItems items={attentionItems} linked={!viewingPast} />
             )}
           </article>
 

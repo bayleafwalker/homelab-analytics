@@ -117,7 +117,7 @@ export function WallboardView({
     .sort((a, b) => String(a.expected_date).localeCompare(String(b.expected_date)));
   const next = upcoming[0];
   const nextDays = next ? daysUntil(next.expected_date, today) : null;
-  const urgent = attentionItems.filter((item) => Number(item.severity) >= 2);
+  const urgent = attentionItems.filter((item) => [2, 3].includes(item.severity));
 
   return (
     <div className="wall" data-compact={compact}>

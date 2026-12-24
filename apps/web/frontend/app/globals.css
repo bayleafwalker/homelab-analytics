@@ -942,6 +942,43 @@ th {
   line-height: 1.35;
 }
 
+.attentionItems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.attentionItems li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.attentionItems .pill {
+  flex-shrink: 0;
+}
+
+/* Published facts of one attention item */
+.recordFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.recordFacts dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.recordFacts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .attentionDetail {
   font-size: 0.8rem;
   margin-top: 2px;

@@ -1,7 +1,9 @@
 import Link from "next/link";
 
+import { AttentionTitle } from "@/components/attention-items";
 import { RetroShell } from "@/components/retro-shell";
 import { SparklineChart } from "@/components/sparkline-chart";
+import { attentionPriority } from "@/lib/attention";
 import { splitByCurrency, sumField } from "@/lib/currency-groups";
 import { formatMoney } from "@/lib/format";
 import {
@@ -281,15 +283,15 @@ export default async function RetroDashboardPage() {
                   <tr>
                     <th>Domain</th>
                     <th>Item</th>
-                    <th>Status</th>
+                    <th>Priority</th>
                   </tr>
                 </thead>
                 <tbody>
                   {attentionItems.slice(0, 6).map((row, index) => (
-                    <tr key={`${row.item_key || row.title || index}`}>
-                      <td>{row.domain || "system"}</td>
-                      <td>{row.title || row.description || row.item_key}</td>
-                      <td>{row.status || row.severity || "review"}</td>
+                    <tr key={`${row.item_id}-${index}`}>
+                      <td>{row.source_domain}</td>
+                      <td><AttentionTitle item={row} className="retroModuleLink" /></td>
+                      <td>{attentionPriority(row.severity).label}</td>
                     </tr>
                   ))}
                 </tbody>

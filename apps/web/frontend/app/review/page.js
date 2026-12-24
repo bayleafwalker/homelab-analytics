@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/app-shell";
+import { AttentionPill, AttentionTitle } from "@/components/attention-items";
 import {
   getAttentionItems,
   getCategoryDimension,
@@ -55,25 +56,21 @@ export default async function ReviewPage({ searchParams }) {
               <table>
                 <thead>
                   <tr>
+                    <th>Priority</th>
                     <th>Type</th>
                     <th>Title</th>
                     <th>Domain</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {attentionItems
-                    .sort((a, b) => (b.severity ?? 0) - (a.severity ?? 0))
-                    .map((item, i) => (
-                      <tr key={i}>
-                        <td>
-                          <span className={`statusPill ${item.severity === 3 ? "status-failed" : "status-enqueued"}`}>
-                            {item.item_type || "item"}
-                          </span>
-                        </td>
-                        <td>{item.title}</td>
-                        <td className="muted">{item.source_domain}</td>
-                      </tr>
-                    ))}
+                  {attentionItems.map((item, i) => (
+                    <tr key={i}>
+                      <td><AttentionPill severity={item.severity} /></td>
+                      <td>{(item.item_type || "item").replaceAll("_", " ")}</td>
+                      <td><AttentionTitle item={item} /></td>
+                      <td className="muted">{item.source_domain}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

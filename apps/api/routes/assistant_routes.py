@@ -15,6 +15,7 @@ from apps.api.response_models import (
 
 if TYPE_CHECKING:
     from packages.storage.control_plane import ControlPlaneStore
+from packages.domains.overview.pipelines.attention_priority import attention_priority
 from packages.pipelines.composition.publication_contract_inputs import (
     HOUSEHOLD_PUBLICATION_CONTRACT_REGISTRATIONS,
     build_household_publication_relation_map,
@@ -410,14 +411,13 @@ def _build_operations_answer(
 
     answer_parts: list[str] = []
     if attention_rows:
-        severities = [int(row.get("severity") or 0) for row in attention_rows]
-        top_attention = max(
-            attention_rows,
-            key=lambda row: int(row.get("severity") or 0),
-        )
+        # Rows arrive most urgent first, so the first one is also the first
+        # evidence row below.
+        top_attention = attention_rows[0]
+        top_priority = attention_priority(top_attention.get("severity"))
         answer_parts.append(
             f"There are {len(attention_rows)} open attention items; the highest-severity item is "
-            f"{top_attention.get('title')} (severity {max(severities)})."
+            f"{top_attention.get('title')} (severity {top_priority or 'unknown'})."
         )
     else:
         answer_parts.append("No open attention items are available yet.")
