@@ -7,6 +7,7 @@ from packages.domains.finance.pipelines.account_transaction_service import Accou
 from packages.domains.finance.pipelines.asset_register_service import AssetRegisterService
 from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
+from packages.domains.finance.pipelines.loan_models import LOAN_DETAIL_COLUMNS
 from packages.domains.finance.pipelines.loan_service import LoanService
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
 from packages.domains.utilities.pipelines.utility_bill_service import UtilityBillService
@@ -248,6 +249,7 @@ _BUDGET_SPEC = BuiltinPromotionSpec(
 )
 
 _LOAN_REPAYMENT_HEADER = {
+    *LOAN_DETAIL_COLUMNS,
     "loan_id",
     "repayment_date",
     "payment_amount",

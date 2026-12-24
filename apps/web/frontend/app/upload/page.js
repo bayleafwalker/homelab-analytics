@@ -225,7 +225,7 @@ export default async function UploadPage({ searchParams }) {
             eyebrow="Built-In Domain"
             title="Loan repayments"
             action="/upload/loan-repayments"
-            description="Upload loan repayment records with optional loan definition columns."
+            description="Upload repayments with each loan's details: loan_id, loan_name, lender, principal, annual_rate, term_months, start_date, repayment_date, payment_amount, currency."
           />
           <UploadCard
             eyebrow="Built-In Domain"

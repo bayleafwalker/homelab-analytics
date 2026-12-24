@@ -20,6 +20,12 @@ LOAN_REPAYMENT_CONTRACT = DatasetContract(
     dataset_name="loan_repayments",
     columns=(
         ColumnContract("loan_id", ColumnType.STRING),
+        ColumnContract("loan_name", ColumnType.STRING),
+        ColumnContract("lender", ColumnType.STRING),
+        ColumnContract("principal", ColumnType.DECIMAL),
+        ColumnContract("annual_rate", ColumnType.DECIMAL),
+        ColumnContract("term_months", ColumnType.INTEGER),
+        ColumnContract("start_date", ColumnType.DATE),
         ColumnContract("repayment_date", ColumnType.DATE),
         ColumnContract("payment_amount", ColumnType.DECIMAL),
         ColumnContract("principal_portion", ColumnType.DECIMAL, required=False),
@@ -27,7 +33,7 @@ LOAN_REPAYMENT_CONTRACT = DatasetContract(
         ColumnContract("extra_amount", ColumnType.DECIMAL, required=False),
         ColumnContract("currency", ColumnType.STRING),
     ),
-    allow_extra_columns=True,  # allow loan definition columns alongside repayment cols
+    allow_extra_columns=True,  # loan_type and payment_frequency are optional
 )
 
 

@@ -11,8 +11,11 @@ from packages.domains.finance.pipelines.amortization import (
 )
 from packages.domains.finance.pipelines.loan_models import (
     CURRENT_DIM_LOAN_VIEW,
+    DIM_LOAN,
     FACT_LOAN_REPAYMENT_COLUMNS,
+    FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE,
     FACT_LOAN_REPAYMENT_TABLE,
+    LOAN_DETAIL_COLUMNS,
     MART_DEBT_OVERVIEW_COLUMNS,
     MART_DEBT_OVERVIEW_TABLE,
     MART_LOAN_OVERVIEW_COLUMNS,
@@ -28,9 +31,58 @@ from packages.storage.duckdb_store import DuckDBStore
 
 RecordLineage = Callable[..., None]
 
+_COMPLETE = " AND ".join(f"{name} IS NOT NULL" for name in LOAN_DETAIL_COLUMNS)
+
+
+def ensure_current_loan_view(store: DuckDBStore) -> None:
+    """The latest complete definition of each loan.
+
+    Earlier releases stored a definition of blanks from a file without the loan
+    details. Such a version stays in the dimension and is not read.
+    """
+    columns = ", ".join((DIM_LOAN.surrogate_key_column, *DIM_LOAN.all_business_columns))
+    store.execute(
+        f"""
+        CREATE OR REPLACE VIEW {CURRENT_DIM_LOAN_VIEW} AS
+        SELECT {columns}
+        FROM {DIM_LOAN.table_name}
+        WHERE {_COMPLETE}
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY loan_id
+            ORDER BY is_current DESC, valid_to DESC, valid_from DESC, rowid DESC
+        ) = 1
+        """
+    )
+
+
+def _set_aside_replaced_repayments(store: DuckDBStore, repayment_ids: list[str]) -> None:
+    """Move repayments stored without loan details out of the way of a new file.
+
+    Only rows that the incoming file repeats are moved, unchanged. To take a move
+    back, replace the fact row of the same repayment_id with the set-aside one.
+    """
+    placeholders = ", ".join("?" for _ in repayment_ids)
+    bad = f"""
+        repayment_id IN ({placeholders}) AND (
+            loan_id NOT IN (SELECT loan_id FROM {DIM_LOAN.table_name} WHERE {_COMPLETE})
+            OR (loan_id, run_id) IN (
+                SELECT (loan_id, source_run_id) FROM {DIM_LOAN.table_name}
+                WHERE NOT ({_COMPLETE}) AND source_run_id IS NOT NULL
+            )
+        )
+    """
+    store.execute(
+        f"INSERT INTO {FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE} "
+        f"SELECT * FROM {FACT_LOAN_REPAYMENT_TABLE} WHERE {bad}",
+        repayment_ids,
+    )
+    store.execute(f"DELETE FROM {FACT_LOAN_REPAYMENT_TABLE} WHERE {bad}", repayment_ids)
+
+
 
 def ensure_loan_storage(store: DuckDBStore) -> None:
     store.ensure_table(FACT_LOAN_REPAYMENT_TABLE, FACT_LOAN_REPAYMENT_COLUMNS)
+    store.ensure_table(FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE, FACT_LOAN_REPAYMENT_COLUMNS)
     store.ensure_table(MART_LOAN_SCHEDULE_PROJECTED_TABLE, MART_LOAN_SCHEDULE_PROJECTED_COLUMNS)
     store.ensure_table(MART_LOAN_REPAYMENT_VARIANCE_TABLE, MART_LOAN_REPAYMENT_VARIANCE_COLUMNS)
     store.ensure_table(MART_LOAN_OVERVIEW_TABLE, MART_LOAN_OVERVIEW_COLUMNS)
@@ -53,6 +105,13 @@ def load_loan_repayments(
     eff = effective_date or date.today()
 
     with store.atomic():
+        _set_aside_replaced_repayments(
+            store,
+            [
+                loan_repayment_id(row["loan_id"], str(row.get("repayment_date", "")))
+                for row in rows
+            ],
+        )
         loan_dims = extract_loan_dimensions(rows)
         loans_upserted = 0
         if loan_dims:

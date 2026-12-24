@@ -30,7 +30,6 @@ from packages.domains.finance.pipelines.category_rules import (
 )
 from packages.domains.finance.pipelines.category_seed import seed_system_categories
 from packages.domains.finance.pipelines.loan_models import (
-    CURRENT_DIM_LOAN_VIEW,
     DIM_LOAN,
 )
 from packages.domains.finance.pipelines.subscription_models import (
@@ -60,6 +59,7 @@ from packages.domains.finance.pipelines.transformation_contract_prices import (
     ensure_contract_price_storage,
 )
 from packages.domains.finance.pipelines.transformation_loans import (
+    ensure_current_loan_view,
     ensure_loan_storage,
 )
 from packages.domains.finance.pipelines.transformation_subscriptions import (
@@ -227,7 +227,7 @@ class TransformationService(
         ensure_budget_storage(self._store)
 
         self._store.ensure_dimension(DIM_LOAN)
-        self._store.ensure_current_dimension_view(DIM_LOAN, CURRENT_DIM_LOAN_VIEW)
+        ensure_current_loan_view(self._store)
         ensure_loan_storage(self._store)
         ensure_balance_storage(self._store)
 
