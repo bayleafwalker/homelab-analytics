@@ -369,6 +369,9 @@ def test_spurious_event_of_release_0_2_0_leaves_an_unchanged_decision_alone(
     ]
     assert _trace(store, table, days=5)["counts"] == {"unchanged": 1}
     assert len(_events(store, decision)) == 2
+    *_, baseline = store.list_decision_lifecycle_events(decision.decision_id)
+    assert "matches what the decision was recorded on" in baseline.reason
+    assert "announced" not in baseline.reason
 
     # A correction that lands later is a new one, even in a component the
     # spurious event named.

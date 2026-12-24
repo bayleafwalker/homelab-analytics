@@ -293,7 +293,12 @@ def _trace_one(
         # For the next comparison; stays in HLA (see ``derive_commitment_state``).
         "superseding_evidence": current.evidence_components,
     }
-    if adopts:
+    if adopts and not differs:
+        reason = (
+            f"Evidence of {current.row_ref} matches what the decision was recorded on; "
+            "kept as the baseline for later comparisons."
+        )
+    elif adopts:
         reason = (
             f"Evidence of {current.row_ref} taken as what event "
             f"{already_recorded.event_id} announced; no new review."
