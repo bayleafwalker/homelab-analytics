@@ -202,17 +202,11 @@ def test_columns_the_app_adds_itself_are_not_drift(tmp_path: Path) -> None:
     store.close()
     with duckdb.connect(str(path)) as connection:
         connection.execute("ALTER TABLE mart_budget_variance DROP COLUMN state")
-        table = connection.execute(
-            "SELECT table_name, column_name FROM duckdb_columns() "
-            "WHERE table_name LIKE 'dim_%' AND column_name = 'source_run_id' LIMIT 1"
-        ).fetchone()
-        assert table
-        connection.execute(f"ALTER TABLE {table[0]} DROP COLUMN {table[1]}")
-        # A view over that table as an older release made it, without the column.
-        view = f"rpt_current_{table[0]}"
-        assert connection.execute(
-            "SELECT 1 FROM duckdb_views() WHERE view_name = ?", [view]
-        ).fetchone()
-        connection.execute(f"CREATE OR REPLACE VIEW {view} AS SELECT * FROM {table[0]}")
+        # A dimension attribute missing from the table and its current-rows view.
+        connection.execute("ALTER TABLE dim_account DROP COLUMN currency")
+        connection.execute(
+            "CREATE OR REPLACE VIEW rpt_current_dim_account AS "
+            "SELECT sk, account_id FROM dim_account WHERE is_current"
+        )
     code, receipt = _upgrade(tmp_path)
     assert (code, receipt["status"]) == (0, "current"), receipt
