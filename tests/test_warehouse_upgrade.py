@@ -208,5 +208,11 @@ def test_columns_the_app_adds_itself_are_not_drift(tmp_path: Path) -> None:
         ).fetchone()
         assert table
         connection.execute(f"ALTER TABLE {table[0]} DROP COLUMN {table[1]}")
+        # A view over that table as an older release made it, without the column.
+        view = f"rpt_current_{table[0]}"
+        assert connection.execute(
+            "SELECT 1 FROM duckdb_views() WHERE view_name = ?", [view]
+        ).fetchone()
+        connection.execute(f"CREATE OR REPLACE VIEW {view} AS SELECT * FROM {table[0]}")
     code, receipt = _upgrade(tmp_path)
     assert (code, receipt["status"]) == (0, "current"), receipt

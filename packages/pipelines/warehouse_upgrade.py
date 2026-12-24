@@ -76,7 +76,9 @@ class UpgradeRefused(Exception):
 def _columns(store: DuckDBStore) -> dict[str, dict[str, str]]:
     rows = store.fetchall(
         "SELECT table_name, column_name, data_type FROM duckdb_columns() "
-        "WHERE schema_name = 'main' AND database_name = current_database()"
+        "WHERE schema_name = 'main' AND database_name = current_database() "
+        # Views follow their tables; the app recreates them when it starts.
+        "AND table_name NOT IN (SELECT view_name FROM duckdb_views() WHERE NOT internal)"
     )
     tables: dict[str, dict[str, str]] = {}
     for table, column, dtype in rows:
