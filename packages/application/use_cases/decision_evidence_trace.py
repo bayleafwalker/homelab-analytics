@@ -6,23 +6,33 @@ new assessment. This use case compares, per decision record, the evidence
 fingerprint pinned at record time with the current subject row for the same
 period:
 
-- same fingerprint → the decision's evidence still stands, even if the row
-  was simply re-assessed (a new ``assessment_id`` alone is not a correction);
-- different fingerprint → an ``evidence_superseded`` lifecycle event names the
+- same evidence → the decision stands, even if the row was re-assessed or read
+  from a newer source snapshot, and even if a moving window gained its next
+  ordinary period (``DecisionDefinition.changed_evidence``);
+- different evidence → an ``evidence_superseded`` lifecycle event names the
   changed components, their correction kinds, the affected publications, the
   superseded and superseding row references, the source version and the
   review triggers that fired. The commitment becomes ``review_required``.
 
-A figure that the current row withholds (``DecisionWithheldEvidence``) is not
-compared, and one pinned under a withholding verdict counts as not stated. So
-neither the release that began to withhold it nor a rollback reads as a
-correction.
+A figure that a verdict withholds (``DecisionWithheldEvidence``) is not
+compared. So neither the release that began to withhold it nor a rollback
+reads as a correction.
 
 Only the decision's own period is compared, so corrections to other periods
-leave it valid. Event ``dedupe_key`` = decision + superseding fingerprint, so a
-repeated delivery of the same revision records no duplicate review. The
-original evidence snapshot is never touched: it stays reconstructible next to
-the pointer to the newer assessment.
+leave it valid. Each event keeps the evidence it announced
+(``superseding_evidence``), and the current row is also compared with the
+newest event: a repeated delivery records nothing, while evidence that changes
+again does, also when it returns to an earlier state (``restored`` marks a
+return to what the decision was made on).
+
+Events of releases that did not keep that evidence cannot be compared. When
+what they announced can be the current state, it is taken as announced and
+stored in an ``evidence_baseline_adopted`` event, which asks for no review and
+is not exported. A correction that landed between such an event and the first
+trace after the upgrade is not told apart from it.
+
+The original evidence snapshot is never touched: it stays reconstructible next
+to the pointer to the newer assessment.
 """
 
 from __future__ import annotations
@@ -70,7 +80,8 @@ class EvidenceTraceResult:
     decision_id: str
     decision_key: str
     subject_period: str
-    status: str  # unchanged | superseded | already_recorded | subject_unpublished | untraceable
+    # unchanged | superseded | restored | already_recorded | subject_unpublished | untraceable
+    status: str
     changed_components: tuple[str, ...] = ()
     correction_kinds: tuple[str, ...] = ()
     superseding_row_ref: str | None = None
@@ -145,9 +156,19 @@ def pinned_evidence_components(
     record: DecisionRecord,
     snapshot_components: Callable[[str, Mapping[str, Any]], dict[str, Any] | None],
 ) -> dict[str, Any] | None:
-    if record.commitment is not None:
-        return dict(json.loads(record.commitment.evidence_components))
-    return snapshot_components(record.decision_key, json.loads(record.evidence_snapshot))
+    """Evidence pinned with the decision.
+
+    Fields that a later release began to compare are read from the stored
+    evidence snapshot, so an upgrade does not look like a correction.
+    """
+    snapshot = snapshot_components(record.decision_key, json.loads(record.evidence_snapshot))
+    if record.commitment is None:
+        return snapshot
+    pinned = dict(json.loads(record.commitment.evidence_components))
+    for component, fields in (snapshot or {}).items():
+        if isinstance(fields, dict) and isinstance(pinned.get(component), dict):
+            pinned[component] = {**fields, **pinned[component]}
+    return pinned
 
 
 def _component_label(definition: DecisionDefinition, component: str) -> str:
@@ -159,41 +180,16 @@ def _source_version(lineage: Mapping[str, Any]) -> dict[str, Any]:
     return {key: lineage[key] for key in _SOURCE_VERSION_KEYS if key in lineage}
 
 
-def _recorded_by_other_release(
-    store: DecisionLedgerStore,
-    record: DecisionRecord,
-    current: DecisionSubjectEvidence,
-    changed: tuple[str, ...],
-) -> DecisionLifecycleEvent | None:
-    """The event another release recorded for this same correction, if any.
-
-    Its fingerprint covers the figure withheld here, so ``dedupe_key`` cannot
-    match. The same row does; so does the same source version with the same
-    changes, because a manual refresh gives an unchanged result a new row.
-    """
-
-    def source(version: Mapping[str, Any]) -> dict[str, Any]:
-        return {
-            key: value
-            for key, value in _source_version(version).items()
-            if key not in ("assessment_id", "assessed_at")
-        }
-
-    for event in store.list_decision_lifecycle_events(record.decision_id):
-        if event.event_kind != "evidence_superseded":
-            continue
-        details = json.loads(event.details)
-        if (
-            details["superseding_schema_version"] == current.schema_version
-            or details["verdict_after"] != current.verdict
-        ):
-            continue
-        if details["superseding_row_ref"] == current.row_ref or (
-            details["changed_components"] == list(changed)
-            and source(details["source_version"]) == source(current.lineage_reference)
-        ):
-            return event
-    return None
+def _newest_evidence_event(
+    store: DecisionLedgerStore, decision_id: str
+) -> tuple[DecisionLifecycleEvent | None, int]:
+    """The event that last announced this decision's evidence, and how many did."""
+    events = [
+        event
+        for event in store.list_decision_lifecycle_events(decision_id)
+        if event.event_kind in ("evidence_superseded", "evidence_baseline_adopted")
+    ]
+    return (events[-1] if events else None), len(events)
 
 
 def _trace_one(
@@ -216,29 +212,43 @@ def _trace_one(
     pinned = pinned_evidence_components(record, snapshot_components)
     if pinned is None or definition is None:
         return base(status="untraceable"), set()
-    before = definition.comparable_evidence(pinned, record.subject_verdict, current.verdict)
-    after = definition.comparable_evidence(current.evidence_components, current.verdict)
-    changed = tuple(
-        sorted(
-            component
-            for component in set(before) | set(after)
-            if before.get(component) != after.get(component)
-        )
+    changed, verdict_moved = definition.changed_evidence(
+        pinned,
+        current.evidence_components,
+        verdict_before=record.subject_verdict,
+        verdict_after=current.verdict,
     )
-    if not changed:
-        return base(status="unchanged"), set()
-    if definition.withholds_evidence(current.verdict):
-        recorded = _recorded_by_other_release(store, record, current, changed)
-        if recorded is not None:
-            return (
-                base(
-                    status="already_recorded",
-                    changed_components=changed,
-                    superseding_row_ref=current.row_ref,
-                    event_id=recorded.event_id,
-                ),
-                set(),
-            )
+    differs = bool(changed) or verdict_moved
+    known, announced = _newest_evidence_event(store, record.decision_id)
+    known_details = json.loads(known.details) if known is not None else {}
+    already_recorded = base(
+        status="already_recorded",
+        changed_components=changed,
+        superseding_row_ref=current.row_ref,
+        event_id=known.event_id if known is not None else None,
+    )
+    adopts = False
+    if known is None:
+        if not differs:
+            return base(status="unchanged"), set()
+    elif "superseding_evidence" not in known_details:
+        if not differs:
+            return base(status="unchanged"), set()
+        adopts = known_details.get("verdict_after") == current.verdict and set(changed) <= set(
+            known_details.get("changed_components") or ()
+        )
+    else:
+        since, moved_since = definition.changed_evidence(
+            known_details["superseding_evidence"],
+            current.evidence_components,
+            verdict_before=known_details["verdict_after"],
+            verdict_after=current.verdict,
+        )
+        if not since and not moved_since:
+            return (already_recorded if differs else base(status="unchanged")), set()
+        if not differs:
+            changed = since
+    restored = not differs
     kinds = tuple(
         sorted(
             {
@@ -278,27 +288,55 @@ def _trace_one(
         "verdict_after": current.verdict,
         "source_version": _source_version(current.lineage_reference),
         "traced_at": traced_at.isoformat(),
+        "restored": restored,
+        # For the next comparison; stays in HLA (see ``derive_commitment_state``).
+        "superseding_evidence": current.evidence_components,
     }
+    if adopts:
+        reason = (
+            f"Evidence of {current.row_ref} taken as what event "
+            f"{already_recorded.event_id} announced; no new review."
+        )
+    elif restored:
+        reason = (
+            f"Evidence of {current.row_ref} again matches what the decision was recorded on "
+            f"({', '.join(labels)} changed back)."
+        )
+    elif verdict_moved:
+        reason = (
+            f"Newer periods moved the verdict from {record.subject_verdict} to "
+            f"{current.verdict} ({current.row_ref}); nothing was corrected."
+        )
+    else:
+        reason = (
+            "Evidence superseded by a newer assessment "
+            f"({current.row_ref}): {', '.join(labels)} changed."
+        )
+    kind = "evidence_baseline_adopted" if adopts else "evidence_superseded"
     event, created = store.append_decision_lifecycle_event(
         DecisionLifecycleEventCreate(
             event_id=f"dle_{uuid.uuid4().hex}",
             decision_id=record.decision_id,
-            event_kind="evidence_superseded",
-            dedupe_key=f"{record.decision_id}:evidence_superseded:{superseding_fingerprint}",
-            reason_code="evidence_superseded",
-            reason=(
-                "Evidence superseded by a newer assessment "
-                f"({current.row_ref}): {', '.join(labels)} changed."
+            event_kind=kind,
+            # Numbered, because the same evidence can come back after another change.
+            dedupe_key=(
+                f"{record.decision_id}:evidence:{announced + 1}:{superseding_fingerprint}"
             ),
+            reason_code=kind,
+            reason=reason,
             details=json.dumps(details, sort_keys=True, separators=(",", ":"), default=str),
             actor=TRACE_ACTOR,
             occurred_at=traced_at,
             created_at=traced_at,
         )
     )
+    if adopts:
+        return already_recorded, set()
     return (
         base(
-            status="superseded" if created else "already_recorded",
+            status=(
+                "already_recorded" if not created else "restored" if restored else "superseded"
+            ),
             changed_components=changed,
             correction_kinds=kinds,
             superseding_row_ref=current.row_ref,

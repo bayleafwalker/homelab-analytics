@@ -27,7 +27,6 @@ from apps.worker.battery_plan_assessment import (
 from apps.worker.command_handlers.decision_commands import handle_export_outcome_references
 from apps.worker.command_parser import build_parser
 from apps.worker.main import main
-from packages.application.use_cases import decision_evidence_trace
 from packages.application.use_cases.assessment_outcome_reference import (
     pending_assessment_revisions,
     record_assessment_outcomes,
@@ -67,6 +66,7 @@ from tests.decision_lifecycle_support import (
     SubjectTable,
     battery_row,
     definition_lookup,
+    forget_announced_evidence,
 )
 from tests.test_kotiakku_evidence import _TARIFF_SNAPSHOT, _tariff_snapshot_id
 
@@ -434,7 +434,12 @@ def test_decision_envelopes_are_unchanged_by_assessments(household: Household) -
     pinned = replace(
         record,
         decision_id="dec_pinned",
-        commitment=replace(record.commitment, decision_id="dec_pinned"),
+        commitment=replace(
+            record.commitment,
+            decision_id="dec_pinned",
+            # As 0.2.0 fingerprinted the same row.
+            evidence_fingerprint="evf_c59b89ece379a1e0f31c5c5c",
+        ),
     )
     assert build_outcome_references(pinned, [], [])[0]["event_id"] == "hla_outref_58552a003a3720bdd9ebaea017"
 
@@ -1118,12 +1123,6 @@ def _release_v0_1_9(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             replace(household_decisions.BATTERY_PLAN_OUTCOME_PUBLICATION, schema_version="1.0.0"),
         )
         patch.setattr(
-            decision_evidence_trace,
-            "_recorded_by_other_release",
-            lambda *args: None,
-            raising=False,
-        )
-        patch.setattr(
             DecisionDefinition,
             "comparable_evidence",
             lambda self, components, *verdicts: components,
@@ -1179,6 +1178,7 @@ def test_correction_recorded_by_v0_1_9_is_not_recorded_again(
     household.snapshot({"2026-03": _month("61.0", "2026-03", skipped=900)}, at=corrected)
     with _release_v0_1_9(monkeypatch):
         household.refresh(corrected)
+    forget_announced_evidence(household.settings.resolved_config_database_path.parent)
     assert len(_superseded(household, decision)) == 1
     household.run(corrected)
     # A refresh gives the same result a new row; it is still the same correction.
@@ -1243,6 +1243,26 @@ def test_changed_saving_of_an_estimated_month_supersedes(household: Household) -
     household.snapshot({"2026-03": _month("52.0", "2026-03")}, at=NOW + timedelta(minutes=5))
     household.run(NOW + timedelta(minutes=5))
     assert len(_superseded(household, decision)) == 1
+
+
+def test_manual_refresh_supersedes_only_the_corrected_month(household: Household) -> None:
+    household.profile = _profile(decision_months=["2026-02", "2026-03"])
+    months = {"2026-02": _month("30.0", "2026-02"), "2026-03": _month("31.0", "2026-03")}
+    household.snapshot(months)
+    household.refresh()
+    february, march = _decide(household, "2026-02"), _decide(household, "2026-03")
+    # The source reports the same months again, as it does every few minutes.
+    later = NOW + timedelta(hours=1)
+    household.snapshot(months, at=later)
+    trace = household.refresh(later)["decision_evidence_trace"]
+    assert trace["counts"] == {"unchanged": 2}
+
+    later = NOW + timedelta(hours=2)
+    household.snapshot({**months, "2026-03": _month("60.0", "2026-03")}, at=later)
+    trace = household.refresh(later)["decision_evidence_trace"]
+    assert trace["counts"] == {"unchanged": 1, "superseded": 1}
+    assert _superseded(household, february) == []
+    assert len(_superseded(household, march)) == 1
 
 
 def test_stale_manual_refresh_does_not_supersede_a_decision(household: Household) -> None:

@@ -74,6 +74,8 @@ def build_outcome_references(
     events: Sequence[DecisionLifecycleEvent],
 ) -> list[dict[str, Any]]:
     """Every revision of the decision's outcome reference, oldest first."""
+    # Bookkeeping of the evidence trace says nothing about the outcome.
+    events = [event for event in events if event.event_kind != "evidence_baseline_adopted"]
     exported = recording_order(follow_ups, events, legacy_key=entry_moment)
     legacy_count = sum(1 for entry in exported if entry.recorded_seq is None)
     states: list[tuple[list[LedgerEntry], date]] = [([], record.created_at.date())]

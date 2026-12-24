@@ -37,7 +37,9 @@ FOLLOW_UP_EVIDENCE_EFFECTS = frozenset(
     }
 )
 REALIZED_VALUE_STATUSES = frozenset({"observed", "user_entered"})
-LIFECYCLE_EVENT_KINDS = frozenset({"evidence_superseded", "stopped", "reopened"})
+LIFECYCLE_EVENT_KINDS = frozenset(
+    {"evidence_superseded", "evidence_baseline_adopted", "stopped", "reopened"}
+)
 
 
 @dataclass(frozen=True)

@@ -139,7 +139,7 @@ BATTERY_PLAN_DECISION = DecisionDefinition(
     evidence_components=(
         DecisionEvidenceComponent(
             "source_windows",
-            "Source windows, counters, savings estimate and contributing HA runs",
+            "Source windows, counters and savings estimate",
             "source_window",
         ),
         DecisionEvidenceComponent("tariff_snapshot", "Month tariff snapshot", "tariff_snapshot"),
@@ -152,6 +152,12 @@ BATTERY_PLAN_DECISION = DecisionDefinition(
             "insufficient_evidence", "source_windows", "estimated_savings_eur"
         ),
     ),
+    # Part of the fingerprint up to 0.2.0; records made then still carry them.
+    incidental_evidence=(
+        ("source_windows", "source_run_ids"),
+        ("source_windows", "source_report_ingested_at"),
+        ("source_windows", "source_last_period_end"),
+    ),
     review_triggers=(
         DecisionReviewTrigger(
             "observation_window_closed",
@@ -160,7 +166,7 @@ BATTERY_PLAN_DECISION = DecisionDefinition(
         ),
         DecisionReviewTrigger(
             "source_window_corrected",
-            "HA history for the month was re-landed or corrected (new runs, windows or savings).",
+            "HA history for the month was corrected (window counts or savings changed).",
             "evidence_change",
             ("source_windows",),
         ),
@@ -217,19 +223,20 @@ BATTERY_PLAN_DECISION = DecisionDefinition(
 def battery_plan_evidence_components(outcome_row: Mapping[str, Any]) -> dict[str, Any]:
     """Fingerprinted inputs of one ``mart_battery_plan_outcome`` row.
 
-    Excludes the assessment timestamp and freshness age, so re-assessing
-    unchanged evidence keeps the same fingerprint; any re-landed source run,
-    window counter, savings, tariff, mapping or cost-basis change alters it.
+    Excludes the assessment timestamp, the freshness age and which source
+    snapshot was read (run ids, ingestion time, newest period), so re-assessing
+    unchanged evidence keeps the same fingerprint; any window counter, savings,
+    tariff, mapping or cost-basis change alters it.
     Works on live rows and on decision evidence snapshots alike.
     """
     return {
         "source_windows": {
-            "source_run_ids": sorted(_json_value(outcome_row.get("source_run_ids_json"), [])),
-            "source_report_ingested_at": outcome_row.get("source_report_ingested_at"),
-            "source_last_period_end": outcome_row.get("source_last_period_end"),
             "expected_window_count": _number(outcome_row.get("expected_window_count")),
             "complete_window_count": _number(outcome_row.get("complete_window_count")),
             "missing_window_count": _number(outcome_row.get("missing_window_count")),
+            # Share of the month the savings rest on; the counts above cover the
+            # samples. Zero is how older rows hold coverage nobody attested.
+            "coverage_pct": _number(outcome_row.get("coverage_pct") or None),
             "duplicate_snapshot_count": _number(outcome_row.get("duplicate_snapshot_count")),
             "conflicting_window_count": _number(outcome_row.get("conflicting_window_count")),
             "invalid_record_count": _number(outcome_row.get("invalid_record_count")),

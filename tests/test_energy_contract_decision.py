@@ -236,6 +236,36 @@ def test_energy_contract_decision_flows_through_the_generic_ledger() -> None:
         assert "usage_history_incomplete" in refused.json()["detail"]
 
 
+def _usage_change(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> Any:
+    old, new = _assess(cost_trend_rows=before), _assess(cost_trend_rows=after)
+    return ENERGY_CONTRACT_DECISION.changed_evidence(
+        old["evidence_components"],
+        new["evidence_components"],
+        verdict_before=old["verdict"],
+        verdict_after=new["verdict"],
+    )
+
+
+def test_next_billing_month_is_no_correction_but_a_changed_one_is() -> None:
+    year = _usage(12)
+    assert _usage_change(year, _usage(13)) == ((), False)
+    # Several months later no compared month is left.
+    assert _usage_change(year, _usage(24)[12:]) == ((), False)
+    corrected = [{**row} for row in _usage(13)]
+    corrected[5]["usage_amount"] = "900"
+    assert _usage_change(year, corrected) == (("usage_basis",), False)
+    # A compared month that disappears, and a gap that is filled.
+    gap = [row for row in year if row["billing_month"] != "2025-06"]
+    assert _usage_change(year, gap) == (("usage_basis",), False)
+    assert _usage_change(gap, year) == (("usage_basis",), False)
+    lost_newest = [{**year[0], "billing_month": "2024-12"}, *year[:-1]]
+    assert _usage_change(year, lost_newest) == (("usage_basis",), False)
+
+
+def test_next_billing_month_that_moves_the_verdict_is_told_apart_from_a_correction() -> None:
+    assert _usage_change(_usage(11), _usage(12)) == ((), True)
+
+
 def test_energy_contract_modules_have_no_supplier_or_actuation_path() -> None:
     source = (ROOT / "packages/domains/utilities/energy_contract_decision.py").read_text()
     for token in ("requests", "httpx", "password", "api_key", "call_service"):

@@ -626,7 +626,12 @@ def derive_commitment_state(
             stopped = False
             stop_event = None
             next_review = max(next_review, item.occurred_at.date() + timedelta(days=cadence))
-    superseded_by = [json.loads(event.details) for event in events if event.event_kind == "evidence_superseded"]
+    superseded_by = [
+        _supersession(event) for event in events if event.event_kind == "evidence_superseded"
+    ]
+    if superseded_by and superseded_by[-1].get("restored"):
+        # The evidence is again what the decision was recorded on.
+        superseded_by = []
     stop_conditions_met = (
         json.loads(commitment.stop_conditions_met) if commitment is not None else []
     )
@@ -676,9 +681,18 @@ def derive_commitment_state(
         "stop_recommended": bool(stop_conditions_met) and not stopped,
         "stop_conditions_met": stop_conditions_met,
         "reasons": reasons,
-        "open_supersessions": [json.loads(event.details) for event in open_supersessions],
+        "open_supersessions": [_supersession(event) for event in open_supersessions],
         "superseded_by": latest_supersession,
         "proactive_review": state in REVIEW_QUEUE_STATES,
+    }
+
+
+def _supersession(event: DecisionLifecycleEvent) -> dict[str, Any]:
+    """Event details without the evidence itself, which never leaves HLA."""
+    return {
+        key: value
+        for key, value in json.loads(event.details).items()
+        if key != "superseding_evidence"
     }
 
 
