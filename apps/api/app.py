@@ -109,6 +109,8 @@ from packages.pipelines.promotion_registry import (
 )
 from packages.pipelines.reporting_currency import StaleReportingSchemaError
 from packages.pipelines.reporting_service import (
+    PublicationMissingError,
+    PublicationNotPublishedError,
     ReportingService,
     publish_promotion_reporting,
 )
@@ -237,6 +239,18 @@ def _register_exception_handlers(app: FastAPI) -> None:
     async def handle_missing_key(_, exc: KeyError) -> JSONResponse:
         message = exc.args[0] if exc.args else str(exc)
         return JSONResponse(status_code=404, content={"error": message})
+
+    @app.exception_handler(PublicationNotPublishedError)
+    async def handle_not_published(_, exc: PublicationNotPublishedError) -> JSONResponse:
+        missing = isinstance(exc, PublicationMissingError)
+        return JSONResponse(
+            status_code=503 if missing else 404,
+            content={
+                "error": exc.args[0],
+                "code": "publication_missing" if missing else "publication_not_published",
+                "publication": exc.publication,
+            },
+        )
 
     @app.exception_handler(ValueError)
     async def handle_value_error(_, exc: ValueError) -> JSONResponse:
