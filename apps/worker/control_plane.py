@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Callable, TextIO
 
 from apps.worker.battery_plan_assessment import BatteryPlanAssessmentRunner
+from apps.worker.decision_evidence_trace import DecisionEvidenceTraceRunner
 from apps.worker.ops import (
     ScheduledBackupRunner,
     record_dispatch_outcome,
@@ -535,6 +536,7 @@ def _watch_schedule_dispatches(
     shutdown_event: threading.Event | None = None,
     backup_runner: ScheduledBackupRunner | None = None,
     assessment_runner: BatteryPlanAssessmentRunner | None = None,
+    evidence_trace_runner: DecisionEvidenceTraceRunner | None = None,
 ) -> int:
     iterations = 0
     observed_failure = False
@@ -591,6 +593,10 @@ def _watch_schedule_dispatches(
                     assessment = assessment_runner.maybe_run(now=now)
                     if assessment is not None:
                         payload["battery_plan_assessment"] = assessment
+                if evidence_trace_runner is not None and not resolved_shutdown_event.is_set():
+                    trace = evidence_trace_runner.maybe_run(now=now)
+                    if trace is not None:
+                        payload["decision_evidence_trace"] = trace
                 if backup_runner is not None and not resolved_shutdown_event.is_set():
                     backup_result = backup_runner.maybe_run(now=now)
                     if backup_result is not None:
