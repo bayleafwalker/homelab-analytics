@@ -141,9 +141,9 @@ Do not rely on this file for the current sprint roster. Check live `sprintctl` s
 
 | Store | Latest migration | File count |
 |---|---|---|
-| `migrations/postgres/` | `0028_decision_recording_order` | 27 (`0019` unused and free) |
+| `migrations/postgres/` | `0029_follow_up_corrections` | 28 (`0019` unused and free) |
 | `migrations/duckdb/` | `0021_service_health_history` | 15 (DuckDB-only subset — gaps are intentional; `0017` unused and free) |
-| `migrations/sqlite/` | `0018_decision_recording_order` | 17 (`0012` unused: reserved for the as-of/lineage stream; free) |
+| `migrations/sqlite/` | `0020_follow_up_corrections` | 18 (`0012` unused: reserved for the as-of/lineage stream; free. `0019` skipped: versions must also exist in postgres) |
 | `migrations/postgres_run_metadata/` | `0001_run_metadata_initial_schema` | 1 |
 
 ### Schema versions

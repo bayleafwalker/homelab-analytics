@@ -530,6 +530,7 @@ def initialize_sqlite_control_plane_schema(connection: sqlite3.Connection) -> No
     _ensure_decision_follow_up_attribution_columns(connection)
     _ensure_decision_record_retrospective_columns(connection)
     _ensure_decision_recording_order_columns(connection)
+    _ensure_follow_up_correction_columns(connection)
     _seed_builtin_transformation_packages(connection)
 
 
@@ -745,6 +746,22 @@ def _ensure_decision_recording_order_columns(connection: sqlite3.Connection) -> 
         columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
         if "recorded_seq" not in columns:
             connection.execute(f"ALTER TABLE {table} ADD COLUMN recorded_seq INTEGER")
+
+
+def _ensure_follow_up_correction_columns(connection: sqlite3.Connection) -> None:
+    """Mirror migration 0020_follow_up_corrections on existing databases."""
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(decision_follow_ups)")}
+    for column in ("dedupe_key", "corrects_follow_up_id"):
+        if column not in columns:
+            connection.execute(f"ALTER TABLE decision_follow_ups ADD COLUMN {column} TEXT")
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_follow_ups_dedupe"
+        " ON decision_follow_ups (decision_id, dedupe_key)"
+    )
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_follow_ups_corrects"
+        " ON decision_follow_ups (corrects_follow_up_id)"
+    )
 
 
 def _ensure_worker_heartbeat_table(connection: sqlite3.Connection) -> None:

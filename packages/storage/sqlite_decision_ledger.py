@@ -19,6 +19,7 @@ from packages.storage.decision_ledger import (
     DecisionLifecycleEventCreate,
     DecisionRecord,
     DecisionRecordCreate,
+    FollowUpAlreadyCorrectedError,
     aware_utc,
     coerce_date,
     coerce_datetime,
@@ -38,7 +39,8 @@ _FOLLOW_UP_COLUMNS = """
     realized_value_eur, realized_value_status, evidence_effect, notes, actor,
     actor_role, actor_auth_provider, actor_authenticated, created_at,
     estimated_baseline_eur, estimated_baseline_basis, attribution_hypothesis,
-    confounders, attribution_uncertainty, missing_evidence, attention_minutes
+    confounders, attribution_uncertainty, missing_evidence, attention_minutes,
+    dedupe_key, corrects_follow_up_id
 """
 
 # Rows written before ``recorded_seq`` existed come first, in the order they
@@ -251,6 +253,8 @@ def deserialize_follow_up(row: Any) -> DecisionFollowUpRecord:
         attention_minutes=(
             int(row["attention_minutes"]) if row["attention_minutes"] is not None else None
         ),
+        dedupe_key=row["dedupe_key"],
+        corrects_follow_up_id=row["corrects_follow_up_id"],
         recorded_seq=row["recorded_seq"],
     )
 
@@ -267,7 +271,18 @@ def follow_up_attribution_params(
         follow_up.attribution_uncertainty,
         follow_up.missing_evidence,
         follow_up.attention_minutes,
+        follow_up.dedupe_key,
+        follow_up.corrects_follow_up_id,
     )
+
+
+def stored_follow_up(row: Any, follow_up: DecisionFollowUpCreate) -> DecisionFollowUpRecord:
+    """The row that holds ``follow_up``: its own, or the one an earlier try wrote."""
+    if row is None:
+        raise FollowUpAlreadyCorrectedError(
+            f"Follow-up {follow_up.corrects_follow_up_id} already has a correction."
+        )
+    return deserialize_follow_up(row)
 
 
 class SQLiteDecisionLedgerMixin:
@@ -363,7 +378,8 @@ class SQLiteDecisionLedgerMixin:
                 f"""
                 INSERT INTO decision_follow_ups ({_FOLLOW_UP_COLUMNS}, recorded_seq)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                        {_NEXT_RECORDED_SEQ})
+                        ?, ?, {_NEXT_RECORDED_SEQ})
+                ON CONFLICT DO NOTHING
                 """,
                 (
                     follow_up.follow_up_id,
@@ -392,10 +408,11 @@ class SQLiteDecisionLedgerMixin:
             connection.commit()
             connection.row_factory = sqlite3.Row
             row = connection.execute(
-                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups WHERE follow_up_id = ?",
-                (follow_up.follow_up_id,),
+                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups"
+                " WHERE follow_up_id = ? OR (decision_id = ? AND dedupe_key = ?)",
+                (follow_up.follow_up_id, follow_up.decision_id, follow_up.dedupe_key),
             ).fetchone()
-        return deserialize_follow_up(row)
+        return stored_follow_up(row, follow_up)
 
     def list_decision_follow_ups(self, decision_id: str) -> list[DecisionFollowUpRecord]:
         with self._connect() as connection:

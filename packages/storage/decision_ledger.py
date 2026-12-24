@@ -188,6 +188,9 @@ class DecisionFollowUpCreate:
     attribution_uncertainty: str | None = None
     missing_evidence: str = "[]"  # JSON list
     attention_minutes: int | None = None
+    # Digest of the submitted content: the same key is stored once per decision.
+    dedupe_key: str | None = None
+    corrects_follow_up_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -212,9 +215,15 @@ class DecisionFollowUpRecord:
     attribution_uncertainty: str | None = None
     missing_evidence: str = "[]"  # JSON list
     attention_minutes: int | None = None
+    dedupe_key: str | None = None
+    corrects_follow_up_id: str | None = None
     # Position in the decision's recording order, counted together with its
     # lifecycle events. ``None`` for rows written before it was stored.
     recorded_seq: int | None = None
+
+
+class FollowUpAlreadyCorrectedError(ValueError):
+    """Another follow-up already replaces the one this correction names."""
 
 
 @runtime_checkable

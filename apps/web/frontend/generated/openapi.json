@@ -4163,7 +4163,7 @@
                 "type": "null"
               }
             ],
-            "description": "Operator minutes spent on this review; omit when unknown (never zero).",
+            "description": "Operator minutes spent on this review; omit when unknown (never zero). On a correction: the corrected total, or omit to keep the earlier figure.",
             "title": "Attention Minutes"
           },
           "attribution_hypothesis": {
@@ -4206,6 +4206,18 @@
             },
             "title": "Confounders",
             "type": "array"
+          },
+          "corrects_follow_up_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The follow-up of this decision that this one corrects; both stay readable.",
+            "title": "Corrects Follow Up Id"
           },
           "estimated_baseline_basis": {
             "anyOf": [
@@ -20053,6 +20065,7 @@
     },
     "/control/decisions/{decision_id}/follow-ups": {
       "post": {
+        "description": "Record what was observed. Repeating a request returns the stored follow-up.",
         "operationId": "create_decision_follow_up_control_decisions__decision_id__follow_ups_post",
         "parameters": [
           {
@@ -20076,6 +20089,9 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same follow-up was already recorded."
+          },
           "201": {
             "content": {
               "application/json": {

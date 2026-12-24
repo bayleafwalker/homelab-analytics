@@ -4,6 +4,8 @@ from datetime import UTC, date, datetime, timedelta
 from threading import Barrier, Lock, Thread
 from typing import Any
 
+import pytest
+
 from packages.pipelines.csv_validation import ColumnType
 from packages.shared.auth import issue_service_token
 from packages.storage.auth_store import (
@@ -1451,6 +1453,43 @@ def _assert_decision_recording_order(store: Any, actor: Any) -> None:
     assert numbers == sorted(set(numbers))
 
 
+def _assert_follow_up_corrections(store: Any, actor: Any) -> None:
+    """One row per submitted content, and one correction per follow-up."""
+    from packages.storage.decision_ledger import (
+        DecisionFollowUpCreate,
+        FollowUpAlreadyCorrectedError,
+    )
+
+    def add(name: str, *, key: str, corrects: str | None = None) -> Any:
+        return store.add_decision_follow_up(
+            DecisionFollowUpCreate(
+                follow_up_id=f"fup-correct-{name}",
+                decision_id="dec-contract-2",
+                observed_at=datetime(2026, 4, 3, tzinfo=UTC),
+                observation_period=None,
+                realized_result=name,
+                realized_value_eur=None,
+                realized_value_status=None,
+                evidence_effect="inconclusive",
+                notes=None,
+                actor=actor,
+                created_at=datetime(2026, 4, 4, tzinfo=UTC),
+                dedupe_key=key,
+                corrects_follow_up_id=corrects,
+            )
+        )
+
+    before = len(store.list_decision_follow_ups("dec-contract-2"))
+    first = add("first", key="k1")
+    assert add("retry", key="k1") == first
+    correction = add("second", key="k2", corrects=first.follow_up_id)
+    assert correction.corrects_follow_up_id == first.follow_up_id
+    assert add("retry-2", key="k2", corrects=first.follow_up_id) == correction
+    with pytest.raises(FollowUpAlreadyCorrectedError):
+        add("third", key="k3", corrects=first.follow_up_id)
+    assert store.list_decision_follow_ups("dec-contract-2")[before:] == [first, correction]
+
+
 def _assert_decision_commitment_lifecycle(store: Any, actor: Any) -> None:
     """Commitment terms persist with the record; lifecycle events dedupe."""
     from packages.storage.decision_ledger import (
@@ -1532,6 +1571,7 @@ def _assert_decision_commitment_lifecycle(store: Any, actor: Any) -> None:
     assert duplicate.event_id == "dle-contract-1"
     assert store.list_decision_lifecycle_events("dec-contract-2") == [stored]
     _assert_decision_recording_order(store, actor)
+    _assert_follow_up_corrections(store, actor)
     assert store.list_decision_lifecycle_events("dec-contract-1") == []
     try:
         store.append_decision_lifecycle_event(

@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, cast
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from apps.api.support import to_jsonable
@@ -35,11 +35,11 @@ from packages.application.use_cases.decision_ledger import (
     list_commitment_reviews,
     load_serialized_decision,
     record_decision,
-    record_follow_up,
     reopen_commitment,
     serialize_follow_up,
     serialize_lifecycle_event,
     stop_commitment,
+    submit_follow_up,
 )
 from packages.application.use_cases.decision_outcome_reference import (
     latest_outcome_reference,
@@ -114,7 +114,14 @@ class DecisionFollowUpCreateRequest(BaseModel):
     missing_evidence: list[str] = Field(default_factory=list)
     attention_minutes: int | None = Field(
         default=None,
-        description="Operator minutes spent on this review; omit when unknown (never zero).",
+        description=(
+            "Operator minutes spent on this review; omit when unknown (never zero). "
+            "On a correction: the corrected total, or omit to keep the earlier figure."
+        ),
+    )
+    corrects_follow_up_id: str | None = Field(
+        default=None,
+        description="The follow-up of this decision that this one corrects; both stay readable.",
     )
 
 
@@ -312,15 +319,21 @@ def register_decision_routes(
             raise HTTPException(status_code=404, detail="Unknown decision.") from exc
         return {"reference": latest, "revisions": revisions}
 
-    @app.post("/control/decisions/{decision_id}/follow-ups", status_code=201)
+    @app.post(
+        "/control/decisions/{decision_id}/follow-ups",
+        status_code=201,
+        responses={200: {"description": "The same follow-up was already recorded."}},
+    )
     async def create_decision_follow_up(
         decision_id: str,
         body: DecisionFollowUpCreateRequest,
         request: Request,
+        response: Response,
     ) -> dict[str, Any]:
+        """Record what was observed. Repeating a request returns the stored follow-up."""
         ledger = _ledger()
         try:
-            follow_up = record_follow_up(
+            follow_up, created = submit_follow_up(
                 ledger,
                 decision_id=decision_id,
                 request=FollowUpRequest(
@@ -339,13 +352,18 @@ def register_decision_routes(
                     attribution_uncertainty=body.attribution_uncertainty,
                     missing_evidence=tuple(body.missing_evidence),
                     attention_minutes=body.attention_minutes,
+                    corrects_follow_up_id=body.corrects_follow_up_id,
                 ),
                 actor=_actor(request),
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Unknown decision.") from exc
+        except DecisionStateConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except DecisionValidationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if not created:
+            response.status_code = 200
         return {"follow_up": serialize_follow_up(follow_up)}
 
     @app.post("/control/decisions/{decision_id}/stop", status_code=201)

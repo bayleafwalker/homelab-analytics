@@ -99,7 +99,8 @@ export function createFollowUpPost(pagePath) {
           confounders: lines(formData.get("confounders")),
           attribution_uncertainty: String(formData.get("attribution_uncertainty") || "") || null,
           missing_evidence: lines(formData.get("missing_evidence")),
-          attention_minutes: attentionMinutes === "" ? null : Number(attentionMinutes)
+          attention_minutes: attentionMinutes === "" ? null : Number(attentionMinutes),
+          corrects_follow_up_id: String(formData.get("corrects_follow_up_id") || "") || null
         }
       }
     );

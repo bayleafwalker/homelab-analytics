@@ -35,6 +35,7 @@ from packages.storage.sqlite_decision_ledger import (
     follow_up_attribution_params,
     lifecycle_event_params,
     record_select_sql,
+    stored_follow_up,
 )
 
 
@@ -134,7 +135,8 @@ class PostgresDecisionLedgerMixin:
                 f"""
                 INSERT INTO decision_follow_ups ({_FOLLOW_UP_COLUMNS})
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s)
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT DO NOTHING
                 """,
                 (
                     follow_up.follow_up_id,
@@ -156,10 +158,11 @@ class PostgresDecisionLedgerMixin:
             )
             connection.commit()
             row = connection.execute(
-                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups WHERE follow_up_id = %s",
-                (follow_up.follow_up_id,),
+                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups"
+                " WHERE follow_up_id = %s OR (decision_id = %s AND dedupe_key = %s)",
+                (follow_up.follow_up_id, follow_up.decision_id, follow_up.dedupe_key),
             ).fetchone()
-        return deserialize_follow_up(row)
+        return stored_follow_up(row, follow_up)
 
     def list_decision_follow_ups(self, decision_id: str) -> list[DecisionFollowUpRecord]:
         with self._connect(row_factory=dict_row) as connection:

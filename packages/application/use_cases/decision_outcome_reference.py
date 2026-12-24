@@ -26,7 +26,8 @@ previous ``event_id``.
 Unknown stays unknown: operator attention is the minutes entered on
 follow-ups. With none entered ``attention.measured_minutes`` is ``null`` with
 ``capture_coverage = not_captured``; when only some follow-ups carry minutes
-the sum of the known ones is ``partial``, never padded. A cost appears only
+the sum of the known ones is ``partial``, never padded. A corrected follow-up
+and its corrections are one review, counted once. A cost appears only
 when a follow-up recorded an observed or user-entered value.
 
 The feed also carries published assessments as ``hla-assessment-reference/v1``
@@ -50,6 +51,8 @@ from packages.application.use_cases.decision_ledger import (
     entry_moment,
     evaluate_follow_up_success,
     recording_order,
+    review_chains,
+    without_corrected,
 )
 from packages.storage.assessment_outcomes import AssessmentOutcomeStore
 from packages.storage.decision_ledger import (
@@ -234,9 +237,15 @@ def _envelope(
     lifecycle = derive_commitment_state(
         record, follow_ups, events, today=as_of, timeline=timeline
     )
-    latest = follow_ups[-1] if follow_ups else None
+    standing, _ = _split(without_corrected(timeline))
+    latest = standing[-1] if standing else None
     success = evaluate_follow_up_success(record, latest) if latest is not None else None
     result = _result(latest, success)
+    corrections = [
+        {"follow_up_id": item.follow_up_id, "corrects": item.corrects_follow_up_id}
+        for item in follow_ups
+        if item.corrects_follow_up_id is not None
+    ]
     commitment = record.commitment
     lineage = json.loads(record.lineage_reference)
     fingerprint = (
@@ -312,6 +321,7 @@ def _envelope(
             "follow_up_ids": [item.follow_up_id for item in follow_ups],
             "lifecycle_event_ids": [item.event_id for item in events],
             "superseded_by": lifecycle["superseded_by"],
+            **({"follow_up_corrections": corrections} if corrections else {}),
         },
         "excluded": list(EXCLUDED_CONTENT),
     }
@@ -324,11 +334,16 @@ def _envelope(
 
 
 def _attention(follow_ups: Sequence[DecisionFollowUpRecord]) -> dict[str, Any]:
-    """Operator minutes entered on follow-ups; unknown minutes are never zero."""
-    known = [item.attention_minutes for item in follow_ups if item.attention_minutes is not None]
+    """Operator minutes per review, corrected ones once; unknown is never zero."""
+    reviews = review_chains(follow_ups)
+    known = [
+        minutes[-1]
+        for chain in reviews
+        if (minutes := [i.attention_minutes for i in chain if i.attention_minutes is not None])
+    ]
     if not known:
         coverage = "not_captured"
-    elif len(known) == len(follow_ups):
+    elif len(known) == len(reviews):
         coverage = "captured"
     else:
         coverage = "partial"
