@@ -315,10 +315,11 @@ def test_card_purchases_are_spending_beside_the_account_export(tmp_path: Path) -
 @pytest.mark.parametrize(
     "old, new, code",
     [
-        (b";-9;1;OSTO", b";-9;11.02;OSTO", "unsupported_exchange_rate"),
-        (b";-9;1;OSTO", b";-9;;OSTO", "unsupported_exchange_rate"),
-        (b";-9.9;1;OSTO;Ex", b";-9,9;1;OSTO;Ex", "invalid_decimal"),
-        (b";-24.99;1;", b";-24.999;1;", "invalid_decimal"),
+        (b";-9;EUR;OSTO", b";-9;SEK;OSTO", "not_in_euros"),
+        (b";-9;EUR;OSTO", b";-9;1;OSTO", "not_in_euros"),
+        (b";-9;EUR;OSTO", b";-9;;OSTO", "not_in_euros"),
+        (b";-9.9;EUR;OSTO;Ex", b";-9,9;EUR;OSTO;Ex", "invalid_decimal"),
+        (b";-24.99;EUR;", b";-24.999;EUR;", "invalid_decimal"),
         (b";20260128000006", b";", "missing_reference"),
     ],
 )
@@ -334,14 +335,23 @@ def test_a_card_row_that_cannot_be_read_refuses_the_whole_file(
     assert _facts(install) == 0
 
 
-def test_local_dry_run_names_an_unexpected_rate(
+def test_euro_in_any_case_is_accepted_and_the_refusal_names_the_line(tmp_path: Path) -> None:
+    client = Install(tmp_path).client()
+    refused = _import(client, CARD.replace(b";-9;EUR;", b";-9;SEK;"), account_id="Card")
+    assert refused.status_code == 400
+    assert "line 2: not in euros" in refused.text
+    lower = CARD.replace(b";-9;EUR;", b";-9; eur ;")
+    assert _import(client, lower, account_id="Card").status_code == 201
+
+
+def test_local_dry_run_names_an_unexpected_currency(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "card.csv"
     path.write_bytes(CARD)
     assert op.main([str(path)], ACCOUNT_TRANSACTION_CONTRACT) == 0
     assert "Example" not in capsys.readouterr().out
-    path.write_bytes(CARD.replace(b";-9;1;OSTO", b";-9;11.02;OSTO"))
+    path.write_bytes(CARD.replace(b";-9;EUR;OSTO", b";-9;SEK;OSTO"))
     assert op.main([str(path)], ACCOUNT_TRANSACTION_CONTRACT) == 1
     out = capsys.readouterr().out
-    assert "distinct_rates=['1', '11.02']" in out and "Example" not in out
+    assert "distinct_currencies=['EUR', 'SEK']" in out and "Example" not in out

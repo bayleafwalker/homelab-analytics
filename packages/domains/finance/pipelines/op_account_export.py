@@ -5,8 +5,8 @@ bank's booking reference and is kept as the provider reference.
 
 The account export names the currency in the amount header and writes amounts
 with a decimal comma. The card export has no currency; its amounts use a decimal
-point and each row has an exchange rate, ``Kurssi``. Only rows at rate 1 are
-read, as euro: a row at another rate is refused rather than guessed at. Both
+point, and ``Kurssi`` holds the row's currency code. Only euro rows are read: a
+row in anything else is refused, not converted. Both
 write purchases and other money out as negative amounts.
 """
 
@@ -18,7 +18,6 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
 
@@ -32,14 +31,14 @@ TYPE = "selitys"
 MESSAGE = "viesti"
 _REQUIRED = {BOOKED, AMOUNT, PARTY, REFERENCE}
 CARD_AMOUNT = "määrä"
-CARD_RATE = "kurssi"
+CARD_CURRENCY = "kurssi"
 CARD_PAYER = "maksaja"
 CARD_PAYEE = "saaja"
 CARD_TEXT = "selite"
 _CARD_REQUIRED = {
     BOOKED,
     CARD_AMOUNT,
-    CARD_RATE,
+    CARD_CURRENCY,
     CARD_TEXT,
     CARD_PAYER,
     CARD_PAYEE,
@@ -118,13 +117,6 @@ def _amount(value: str, pattern: re.Pattern[str] = _AMOUNT_PATTERN) -> str | Non
     return text.replace(",", ".").lstrip("+")
 
 
-def _is_euro_rate(value: str) -> bool:
-    try:
-        return Decimal(value.replace(",", ".")) == 1
-    except InvalidOperation:
-        return False
-
-
 def convert_op_export(source_bytes: bytes, *, account_id: str) -> ConvertedExport:
     header, rows, broken_at = _rows(source_bytes)
     card = _CARD_REQUIRED <= set(header)
@@ -148,8 +140,8 @@ def convert_op_export(source_bytes: bytes, *, account_id: str) -> ConvertedExpor
         booked = _date(row.get(BOOKED, ""))
         if card:
             amount = _amount(row.get(CARD_AMOUNT, ""), _CARD_AMOUNT_PATTERN)
-            if not _is_euro_rate(row.get(CARD_RATE, "")):
-                issues.append(("unsupported_exchange_rate", number))
+            if row.get(CARD_CURRENCY, "").upper() != "EUR":
+                issues.append(("not_in_euros", number))
         else:
             amount = _amount(row.get(AMOUNT, ""))
         reference = row.get(REFERENCE, "")
@@ -220,12 +212,12 @@ def main(argv: list[str], contract: DatasetContract | None = None) -> int:
     print(f"distinct_references={len(set(filter(None, references)))}")
     codes = Counter(code for code, _ in converted.issues)
     print(f"conversion_issues={dict(codes)}")
-    if codes["unsupported_exchange_rate"]:
-        # A rate identifies nobody, and it says what the refusal is about.
+    if codes["not_in_euros"]:
+        # A currency code identifies nobody, and it says what was refused.
         header, data, _ = _rows(source_bytes)
-        column = header.index(CARD_RATE)
-        rates = sorted({row[column].strip() for row in data if len(row) > column})
-        print(f"distinct_rates={rates[:5]}")
+        column = header.index(CARD_CURRENCY)
+        found = sorted({row[column].strip() for row in data if len(row) > column})
+        print(f"distinct_currencies={found[:5]}")
     print(f"validation_issues={dict(Counter(issue.code for issue in result.issues))}")
     would_import = result.passed and not converted.issues
     print(f"would_import={'yes' if would_import else 'no'}")
