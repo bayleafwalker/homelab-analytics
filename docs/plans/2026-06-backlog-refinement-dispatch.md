@@ -81,4 +81,4 @@ Do not create new sprints from this packet unless live `sprintctl sprint list --
 
 ## 6. Environment note
 
-Local access is configured through ignored `.env.sprintctl.local`, populated from the `vscode/sprintctl-cnpg-main-app` Secret and rewritten to the LAN LoadBalancer host `192.168.20.220:5432`. The in-cluster Secret host `sprintctl-cnpg-main-rw.vscode` is valid inside `vscode-shell` but not resolvable from this Codex shell.
+Local access is configured through ignored `.env.sprintctl.local`, populated from the database credentials and rewritten to the LAN address. The in-cluster Secret host `sprintctl-cnpg-main-rw.vscode` is valid inside `vscode-shell` but not resolvable from this Codex shell.
