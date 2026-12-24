@@ -539,7 +539,13 @@ class ReportingApiAppTests(unittest.TestCase):
             [
                 ["transformation_audit"],
                 [
+                    "mart_affordability_ratios",
+                    "mart_budget_envelope_drift",
+                    "mart_budget_progress_current",
+                    "mart_budget_variance",
+                    "mart_cost_trend_12m",
                     "mart_current_operating_baseline",
+                    "mart_household_cost_model",
                     "mart_household_overview",
                     "mart_open_attention_items",
                     "mart_recent_significant_changes",
