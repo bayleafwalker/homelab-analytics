@@ -89,6 +89,26 @@ def test_a_second_account_name_cannot_double_the_bookings(tmp_path: Path) -> Non
     assert _facts(install) == 6
 
 
+def test_rows_from_another_format_in_the_same_period_are_not_doubled(tmp_path: Path) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    plain = (
+        "booked_at,account_id,counterparty_name,amount,currency\n"
+        f"2026-01-05,{ACCOUNT},Example Cafe,-12.50,EUR\n"
+    ).encode()
+    assert _import(client, plain).status_code == 201
+    response = _import(client, account_id=ACCOUNT)
+    assert response.status_code == 400
+    assert "1 bookings without a bank reference" in response.json()["detail"]
+    assert "starts after 2026-01-05" in response.json()["detail"]
+    assert _facts(install) == 1
+    # A period after the older rows, and another account, both import.
+    later = SOURCE.split(b"\n", 1)[0] + b"\n" + SOURCE.split(b"\n")[5] + b"\n"
+    assert _import(client, later, account_id=ACCOUNT).status_code == 201
+    assert _import(client, account_id="Savings").status_code == 400  # same reference
+    assert _facts(install) == 2
+
+
 def test_the_original_file_is_kept(tmp_path: Path) -> None:
     client = Install(tmp_path).client()
     run = _import(client, account_id=ACCOUNT).json()["run"]

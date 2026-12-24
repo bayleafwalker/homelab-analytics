@@ -122,12 +122,23 @@ class AccountTransactionService:
             incoming = load_canonical_transactions_bytes(canonical)
         except (ValueError, ArithmeticError):
             return  # Unreadable rows: landing validation rejects the file.
-        account = incoming[0].account_id if incoming else ""
+        if not incoming:
+            return
+        account = incoming[0].account_id
         booked: dict[str, set] = {}
         for row in incoming:
             booked.setdefault(row.provider_transaction_ref, set()).add(row.amount)
+        first = min(row.booked_at for row in incoming)
+        last = max(row.booked_at for row in incoming)
+        unreferenced: set = set()
         for run in self.list_runs():
             for row in self.get_canonical_transactions(run.run_id):
+                if (
+                    not row.provider_transaction_ref
+                    and row.account_id == account
+                    and first <= row.booked_at <= last
+                ):
+                    unreferenced.add((row.booked_at, row.counterparty_name, row.amount))
                 amounts = booked.get(row.provider_transaction_ref)
                 if not row.provider_transaction_ref or amounts is None:
                     continue
@@ -141,6 +152,15 @@ class AccountTransactionService:
                         "Nothing was imported: a booking reference in this file is "
                         "already imported with a different amount."
                     )
+        if unreferenced:
+            # Nothing can tell whether these are the same bookings.
+            raise UploadRefused(
+                f"Nothing was imported: account '{account}' already has "
+                f"{len(unreferenced)} bookings without a bank reference between "
+                f"{first} and {last}, and importing this file could count them twice. "
+                f"Export a period that starts after "
+                f"{max(row[0] for row in unreferenced)} and upload that."
+            )
 
     def list_runs(self) -> list[IngestionRunRecord]:
         return self.metadata_repository.list_runs(
