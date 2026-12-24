@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import hashlib
+import tempfile
+from contextlib import AbstractContextManager
+from pathlib import Path
 from urllib.parse import urlparse
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
+
+from packages.storage.blob import file_lock
 
 
 class S3BlobStore:
@@ -39,6 +45,11 @@ class S3BlobStore:
 
     def locate(self, relative_path: str) -> str:
         return f"s3://{self.bucket}/{self._build_key(relative_path)}"
+
+    def lock(self) -> AbstractContextManager[None]:
+        # Processes on one host only: the bucket offers no lock.
+        key = hashlib.sha256(f"{self.bucket}/{self.prefix}".encode()).hexdigest()[:16]
+        return file_lock(Path(tempfile.gettempdir()) / f"account-{key}.lock")
 
     def read_bytes(self, locator: str) -> bytes:
         bucket, key = self._resolve_locator(locator)

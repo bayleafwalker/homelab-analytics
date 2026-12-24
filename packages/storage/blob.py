@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import fcntl
 import os
+import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Protocol
 
@@ -9,6 +13,25 @@ from typing import Protocol
 # (backups) skip these: a payload is only visible under its final name once
 # fully written.
 PARTIAL_WRITE_SUFFIX = ".partial"
+
+_HELD = threading.local()
+
+
+@contextmanager
+def file_lock(path: Path) -> Iterator[None]:
+    """Exclusive across processes, re-entrant in a thread, freed if it dies."""
+    held = _HELD.__dict__.setdefault("paths", set())
+    if path in held:
+        yield
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as handle:  # Closing the file releases the lock.
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        held.add(path)
+        try:
+            yield
+        finally:
+            held.discard(path)
 
 
 class BlobStore(Protocol):
@@ -20,6 +43,10 @@ class BlobStore(Protocol):
 
     def locate(self, relative_path: str) -> str:
         """The locator write_bytes returns for this path."""
+        ...
+
+    def lock(self) -> AbstractContextManager[None]:
+        """Held while account bookings are checked and recorded."""
         ...
 
 
@@ -48,10 +75,15 @@ class FilesystemBlobStore:
     def locate(self, relative_path: str) -> str:
         return str(self.root / relative_path)
 
+    def lock(self) -> AbstractContextManager[None]:
+        # Inside the root: it is the one directory every process shares.
+        return file_lock(self.root.resolve() / ".account.lock")
+
 
 class InMemoryBlobStore:
     def __init__(self) -> None:
         self._objects: dict[str, bytes] = {}
+        self._lock = threading.RLock()
 
     def write_bytes(self, relative_path: str, content: bytes) -> str:
         locator = f"memory://{relative_path}"
@@ -63,3 +95,8 @@ class InMemoryBlobStore:
 
     def locate(self, relative_path: str) -> str:
         return f"memory://{relative_path}"
+
+    @contextmanager
+    def lock(self) -> Iterator[None]:
+        with self._lock:
+            yield

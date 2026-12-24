@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from pathlib import Path
 
 from packages.domains.finance.pipelines.account_transactions import (
@@ -100,19 +101,22 @@ class AccountTransactionService:
                     f"Nothing was imported, because the file could not be read in full ({listed})."
                 )
             canonical = converted.canonical_bytes
-            self._refuse_conflicting_bookings(canonical)
-        landing_result = self.landing_service.ingest_csv_bytes(
-            validation_source_bytes=canonical,
-            canonical_source_bytes=canonical,
-            source_bytes=source_bytes,
-            file_name=file_name,
-            source_name=source_name,
-            contract=ACCOUNT_TRANSACTION_CONTRACT,
-            run_context=run_context,
-        )
-        return self.metadata_repository.get_run(landing_result.run_id)
+        # Held across both, so another process cannot book in between.
+        with self.blob_store.lock() if canonical is not None else nullcontext():
+            if canonical is not None:
+                self._refuse_conflicting_bookings(source_bytes, canonical)
+            landing_result = self.landing_service.ingest_csv_bytes(
+                validation_source_bytes=canonical,
+                canonical_source_bytes=canonical,
+                source_bytes=source_bytes,
+                file_name=file_name,
+                source_name=source_name,
+                contract=ACCOUNT_TRANSACTION_CONTRACT,
+                run_context=run_context,
+            )
+            return self.metadata_repository.get_run(landing_result.run_id)
 
-    def _refuse_conflicting_bookings(self, canonical: bytes) -> None:
+    def _refuse_conflicting_bookings(self, source: bytes, canonical: bytes) -> None:
         """Refuse bookings that would be counted twice or silently ignored.
 
         The account is typed by hand, so a new spelling must not double them;
@@ -130,7 +134,7 @@ class AccountTransactionService:
         for row in incoming:
             booked.setdefault(row.provider_transaction_ref, set()).add(row.amount)
         # Every dataset: a configured import loads the same account facts.
-        for rows in booked_rows(self.metadata_repository, self.blob_store):
+        for _, rows in booked_rows(self.metadata_repository, self.blob_store):
             for row in rows:
                 amounts = booked.get(row.provider_transaction_ref)
                 if not row.provider_transaction_ref or amounts is None:
@@ -138,7 +142,7 @@ class AccountTransactionService:
                 if row.account_id != account and row.amount in amounts:
                     raise UploadRefused(
                         "These bookings are already imported under the account "
-                        f"'{row.account_id}'. Use that name."
+                        f"'{row.account_id}' (one on {row.booked_at}). Use that name."
                     )
                 if row.account_id == account and row.amount not in amounts:
                     raise UploadRefused(
@@ -147,6 +151,7 @@ class AccountTransactionService:
                     )
         # Refused before anything lands, unlike other routes' rejected runs.
         refusal = overlap_refusal(
+            source,
             canonical,
             [column.name for column in ACCOUNT_TRANSACTION_CONTRACT.columns],
             self.metadata_repository,

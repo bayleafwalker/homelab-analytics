@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from packages.pipelines.account_overlap import overlap_refusal
+from packages.pipelines.account_overlap import (
+    books_accounts,
+    overlap_refusal,
+    unbookable_reason,
+)
 from packages.pipelines.csv_validation import (
     DatasetContract,
     ValidationIssue,
@@ -101,6 +106,40 @@ class LandingService:
         source_text = validation_source_bytes.decode("utf-8")
         validation = validate_csv_text(source_text, contract)
 
+        books = books_accounts(validation.header)
+        booking_bytes = (
+            source_bytes if canonical_source_bytes is None else canonical_source_bytes
+        )
+        if books and validation.passed:
+            reason = unbookable_reason(booking_bytes)
+            if reason is not None:
+                validation = _with_issue(validation, "unbookable_file", reason)
+
+        # Checking and recording are one step for every process on this store.
+        with self.blob_store.lock() if books else nullcontext():
+            return self._record(
+                source_bytes=source_bytes,
+                file_name=file_name,
+                source_name=source_name,
+                contract=contract,
+                validation=validation,
+                canonical_source_bytes=canonical_source_bytes,
+                booking_bytes=booking_bytes,
+                run_context=run_context,
+            )
+
+    def _record(
+        self,
+        *,
+        source_bytes: bytes,
+        file_name: str,
+        source_name: str,
+        contract: DatasetContract,
+        validation: ValidationResult,
+        canonical_source_bytes: bytes | None,
+        booking_bytes: bytes,
+        run_context: RunControlContext | None,
+    ) -> LandingRunResult:
         run_id = uuid4().hex
         landed_at = datetime.now(UTC)
         run_prefix = "/".join(
@@ -135,38 +174,23 @@ class LandingService:
                 dataset_name=contract.dataset_name,
             )
             if existing_run is not None:
-                validation = ValidationResult(
-                    header=validation.header,
-                    row_count=validation.row_count,
-                    issues=[
-                        *validation.issues,
-                        ValidationIssue(
-                            code="duplicate_file",
-                            message=(
-                                f"File content already landed in run"
-                                f" {existing_run.run_id}."
-                            ),
-                        ),
-                    ],
+                validation = _with_issue(
+                    validation,
+                    "duplicate_file",
+                    f"File content already landed in run {existing_run.run_id}.",
                 )
 
         # Every route that books account transactions lands here.
         if self.metadata_repository is not None and validation.passed:
             refusal = overlap_refusal(
-                canonical_source_bytes or validation_source_bytes,
+                source_bytes,
+                booking_bytes,
                 validation.header,
                 self.metadata_repository,
                 self.blob_store,
             )
             if refusal is not None:
-                validation = ValidationResult(
-                    header=validation.header,
-                    row_count=validation.row_count,
-                    issues=[
-                        *validation.issues,
-                        ValidationIssue(code="overlapping_account_period", message=refusal),
-                    ],
-                )
+                validation = _with_issue(validation, "overlapping_account_period", refusal)
 
         manifest: dict[str, Any] = {
             "run_id": run_id,
@@ -219,3 +243,11 @@ class LandingService:
             sha256=sha256,
             validation=validation,
         )
+
+
+def _with_issue(validation: ValidationResult, code: str, message: str) -> ValidationResult:
+    return ValidationResult(
+        header=validation.header,
+        row_count=validation.row_count,
+        issues=[*validation.issues, ValidationIssue(code=code, message=message)],
+    )
