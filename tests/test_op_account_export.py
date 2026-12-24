@@ -270,3 +270,88 @@ def test_local_dry_run_prints_counts_and_codes_only(
     output = capsys.readouterr().out
     assert "rows=5" in output and "would_import=yes" in output
     assert "Example" not in output and "2026" not in output
+
+
+CARD = (Path(__file__).parent / "fixtures" / "op_card_export_synthetic.csv").read_bytes()
+
+
+def test_the_card_export_is_recognised_and_asks_for_the_account(tmp_path: Path) -> None:
+    client = Install(tmp_path).client()
+    detection = _post(client, "/ingest/detect-source", CARD).json()["detection"]
+    assert detection["candidate"]["upload_path"] == "/upload/account-transactions"
+    assert detection["candidate"]["needs_account"] is True
+    preview = _post(
+        client, "/ingest/dry-run", CARD, upload_path="/upload/account-transactions"
+    ).json()["preview"]
+    assert preview["ready"] is True, preview["issues"]
+    assert preview["row_count"] == 6
+    assert preview["date_range"] == {"start": "2026-01-03", "end": "2026-01-28"}
+
+
+def test_card_purchases_are_spending_beside_the_account_export(tmp_path: Path) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    assert _import(client, account_id=ACCOUNT).status_code == 201
+    response = _import(client, CARD, account_id="Card")
+    assert response.status_code == 201, response.text
+    assert _facts(install) == 11
+    rows = dict(
+        install.warehouse.fetchall(
+            "SELECT counterparty_name, SUM(amount) FROM fact_transaction "
+            "WHERE account_id = 'Card' GROUP BY counterparty_name"
+        )
+    )
+    # Money out names the payee, money in the payer; the bank's text fills a gap.
+    assert {name: float(total) for name, total in rows.items()} == {
+        "Example Cafe": -9.0,
+        "Example Books": -19.8,
+        "OSTO": -24.99,
+        "Example Shop": 24.99,
+        "Example Holder": 100.0,
+    }
+    assert _import(client, CARD, account_id="Card").status_code == 409
+
+
+@pytest.mark.parametrize(
+    "old, new, code",
+    [
+        (b";-9;EUR;OSTO", b";-9;SEK;OSTO", "not_in_euros"),
+        (b";-9;EUR;OSTO", b";-9;1;OSTO", "not_in_euros"),
+        (b";-9;EUR;OSTO", b";-9;;OSTO", "not_in_euros"),
+        (b";-9.9;EUR;OSTO;Ex", b";-9,9;EUR;OSTO;Ex", "invalid_decimal"),
+        (b";-24.99;EUR;", b";-24.999;EUR;", "invalid_decimal"),
+        (b";20260128000006", b";", "missing_reference"),
+    ],
+)
+def test_a_card_row_that_cannot_be_read_refuses_the_whole_file(
+    tmp_path: Path, old: bytes, new: bytes, code: str
+) -> None:
+    assert CARD.count(old) == 1
+    source = CARD.replace(old, new)
+    converted = op.convert_op_export(source, account_id="Card")
+    assert code in {issue for issue, _ in converted.issues}
+    install = Install(tmp_path)
+    assert _import(install.client(), source, account_id="Card").status_code == 400
+    assert _facts(install) == 0
+
+
+def test_euro_in_any_case_is_accepted_and_the_refusal_names_the_line(tmp_path: Path) -> None:
+    client = Install(tmp_path).client()
+    refused = _import(client, CARD.replace(b";-9;EUR;", b";-9;SEK;"), account_id="Card")
+    assert refused.status_code == 400
+    assert "line 2: not in euros" in refused.text
+    lower = CARD.replace(b";-9;EUR;", b";-9; eur ;")
+    assert _import(client, lower, account_id="Card").status_code == 201
+
+
+def test_local_dry_run_names_an_unexpected_currency(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "card.csv"
+    path.write_bytes(CARD)
+    assert op.main([str(path)], ACCOUNT_TRANSACTION_CONTRACT) == 0
+    assert "Example" not in capsys.readouterr().out
+    path.write_bytes(CARD.replace(b";-9;EUR;OSTO", b";-9;SEK;OSTO"))
+    assert op.main([str(path)], ACCOUNT_TRANSACTION_CONTRACT) == 1
+    out = capsys.readouterr().out
+    assert "distinct_currencies=['EUR', 'SEK']" in out and "Example" not in out
