@@ -638,6 +638,9 @@ class ReportingService:
         relation_name = CURRENT_DIMENSION_RELATIONS.get(dimension_name)
         if relation_name is None:
             raise KeyError(f"Unknown current dimension: {dimension_name}")
+        if dimension_name == "dim_category":
+            # Seeded and operator-managed, so no import ever publishes it first.
+            return self.get_current_categories()
         relation = PUBLICATION_RELATIONS[relation_name]
         return self._fetch_published_or_fallback(
             relation.relation_name,

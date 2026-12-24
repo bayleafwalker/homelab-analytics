@@ -1298,11 +1298,13 @@ def register_report_routes(
         category_management.add_rule(
             _cat_svc(), rule_id=rule_id, pattern=pattern, category=category, priority=priority,
         )
+        category_management.apply_to_reports(_cat_svc(), resolved_reporting_service)
         return {"rule_id": rule_id, "pattern": pattern, "category": category, "priority": priority}
 
     @app.delete("/categories/rules/{rule_id}", response_model=CATEGORY_DELETE_RESPONSE_MODEL)
     async def delete_category_rule(rule_id: str) -> dict[str, str]:
         category_management.remove_rule(_cat_svc(), rule_id=rule_id)
+        category_management.apply_to_reports(_cat_svc(), resolved_reporting_service)
         return {"status": "deleted", "rule_id": rule_id}
 
     @app.get("/categories/overrides", response_model=CATEGORY_OVERRIDES_RESPONSE_MODEL)
@@ -1320,6 +1322,7 @@ def register_report_routes(
         category_management.set_override(
             _cat_svc(), counterparty_name=counterparty_name, category=category,
         )
+        category_management.apply_to_reports(_cat_svc(), resolved_reporting_service)
         return {"counterparty_name": counterparty_name, "category": category}
 
     @app.delete(
@@ -1328,6 +1331,7 @@ def register_report_routes(
     )
     async def delete_category_override(counterparty_name: str) -> dict[str, str]:
         category_management.remove_override(_cat_svc(), counterparty_name=counterparty_name)
+        category_management.apply_to_reports(_cat_svc(), resolved_reporting_service)
         return {"status": "deleted", "counterparty_name": counterparty_name}
 
     # ------------------------------------------------------------------
