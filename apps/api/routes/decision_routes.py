@@ -87,6 +87,13 @@ class DecisionCreateRequest(BaseModel):
         default=None,
         description="What shows the decision was made then (contract date, bill, note).",
     )
+    work_ref: str | None = Field(
+        default=None,
+        description=(
+            "Your own reference to the work this decision belongs to, such as an issue. "
+            "It is exported as given; HLA never fills it in."
+        ),
+    )
 
 
 class DecisionFollowUpCreateRequest(BaseModel):
@@ -281,6 +288,7 @@ def register_decision_routes(
                     follow_up_due_on=body.follow_up_due_on,
                     decided_at=body.decided_at,
                     retrospective_basis=body.retrospective_basis,
+                    work_ref=body.work_ref,
                 ),
                 actor=_actor(request),
             )

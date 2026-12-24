@@ -4140,6 +4140,18 @@
               }
             ],
             "title": "Uncertainty"
+          },
+          "work_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your own reference to the work this decision belongs to, such as an issue. It is exported as given; HLA never fills it in.",
+            "title": "Work Ref"
           }
         },
         "required": [

@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -79,6 +80,8 @@ from packages.storage.decision_ledger import (
     commitment_is_stopped,
 )
 
+# Has no room for ``user:secret@host`` or a query string.
+WORK_REF_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,199}")
 LIFECYCLE_STATES = ("active", "review_due", "review_required", "stopped")
 REVIEW_QUEUE_STATES = frozenset({"review_due", "review_required"})
 # Records made before commitment terms existed (definition 1.0.0) have only a
@@ -114,6 +117,7 @@ class DecisionRequest:
     follow_up_due_on: date | None = None
     decided_at: datetime | None = None
     retrospective_basis: str | None = None
+    work_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -296,8 +300,20 @@ def record_decision(
             created_at=created_at,
             decided_at=decided_at,
             retrospective_basis=retrospective_basis,
+            work_ref=_work_ref(request.work_ref),
         )
     )
+
+
+def _work_ref(value: str | None) -> str | None:
+    """The owner's reference as given; it leaves HLA, so nothing secret fits in it."""
+    text = _optional_text(value)
+    if text is not None and WORK_REF_PATTERN.fullmatch(text) is None:
+        raise DecisionValidationError(
+            "work_ref must be an issue or task reference of at most 200 letters, digits and "
+            "._:/#- characters, such as owner/repo#12; no query, user name or spaces."
+        )
+    return text
 
 
 def _decision_time(
@@ -918,6 +934,7 @@ def serialize_decision(
         "decided_at": record.effective_decided_at.isoformat(),
         "entry_mode": "retrospective" if record.is_retrospective else "contemporaneous",
         "retrospective_basis": record.retrospective_basis,
+        "work_ref": record.work_ref,
         "follow_up_due_on": record.follow_up_due_on.isoformat(),
         "created_at": record.created_at.isoformat(),
         "status": "followed_up" if follow_ups else "awaiting_follow_up",

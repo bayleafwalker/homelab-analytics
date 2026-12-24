@@ -1539,12 +1539,14 @@ def _assert_decision_commitment_lifecycle(store: Any, actor: Any) -> None:
             follow_up_due_on=date(2026, 4, 14),
             commitment=commitment,
             created_at=created_at,
+            work_ref="example/household#12",
         )
     )
     assert record.commitment == commitment
+    assert record.work_ref == "example/household#12"
     assert store.get_decision_record("dec-contract-2").commitment == commitment
     legacy = store.get_decision_record("dec-contract-1")
-    assert legacy.commitment is None
+    assert legacy.commitment is None and legacy.work_ref is None
 
     event = DecisionLifecycleEventCreate(
         event_id="dle-contract-1",

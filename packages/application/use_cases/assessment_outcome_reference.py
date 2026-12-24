@@ -19,6 +19,9 @@ outside the ``event_id`` because it does not change what the result says.
 Results replaced before the log existed were not kept, and
 ``history_coverage`` says that revisions are only known from then on.
 
+Attention and review cost are declared unknown when the feed is built
+(``decision_outcome_reference.py``), outside the stored envelope.
+
 A source check (``assessment_source_check.py``) says that the source could not be read
 lately, so a result was kept or is still awaited. It changes from check to
 check, so it accompanies an event and never enters its content or ``event_id``.

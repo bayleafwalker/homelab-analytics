@@ -5224,6 +5224,11 @@ export interface components {
             subject_row_ref?: string | null;
             /** Uncertainty */
             uncertainty?: string | null;
+            /**
+             * Work Ref
+             * @description Your own reference to the work this decision belongs to, such as an issue. It is exported as given; HLA never fills it in.
+             */
+            work_ref?: string | null;
         };
         /** DecisionFollowUpCreateRequest */
         DecisionFollowUpCreateRequest: {

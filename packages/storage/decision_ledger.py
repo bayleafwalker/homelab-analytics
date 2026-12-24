@@ -128,6 +128,8 @@ class DecisionRecordCreate:
     # the recording time, and what record shows it. ``None`` means decided when recorded.
     decided_at: datetime | None = None
     retrospective_basis: str | None = None
+    # The owner's reference to the work this belongs to; ``None``: none was given.
+    work_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,8 @@ class DecisionRecord:
     # the recording time, and what record shows it. ``None`` means decided when recorded.
     decided_at: datetime | None = None
     retrospective_basis: str | None = None
+    # The owner's reference to the work this belongs to; ``None``: none was given.
+    work_ref: str | None = None
 
     @property
     def effective_decided_at(self) -> datetime:

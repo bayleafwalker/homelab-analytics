@@ -27,8 +27,15 @@ Unknown stays unknown: operator attention is the minutes entered on
 follow-ups. With none entered ``attention.measured_minutes`` is ``null`` with
 ``capture_coverage = not_captured``; when only some follow-ups carry minutes
 the sum of the known ones is ``partial``, never padded. A corrected follow-up
-and its corrections are one review, counted once. A cost appears only
-when a follow-up recorded an observed or user-entered value.
+and its corrections are one review, counted once. A realized value
+appears only when a follow-up recorded an observed or user-entered one.
+
+``cost`` in the v1 envelope holds the *realized value* of the decision, which
+is a benefit or a loss, not what the review cost. Its name, content and place in
+the ``event_id`` stay as they are, so events already pulled keep their ids. The
+same figures are repeated under the right name as ``realized_value``, and
+``review_cost`` says that no such cost is captured. These two and
+``deprecated_members`` are not part of the ``event_id``. A v2 would drop ``cost``.
 
 The feed also carries published assessments as ``hla-assessment-reference/v1``
 events (``assessment_outcome_reference.py``). They are not decisions and never
@@ -68,6 +75,12 @@ CHANGES_FEED_SCHEMA = "resource-changes/v1"
 REPO_ID = "homelab-analytics"
 EXPORT_OPERATION = "hla.outcome.export"
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
+# HLA has no way to enter what a review cost in money, and says so.
+NOT_CAPTURED_COST = {
+    "value_eur": None,
+    "capture_coverage": "not_captured",
+    "unknown_is_zero": False,
+}
 EXCLUDED_CONTENT = ("raw_transactions", "source_rows", "evidence_snapshot", "credentials")
 
 
@@ -213,7 +226,13 @@ def _assessment_events(
             "event_id": revision.event_id,
             # A closed month can still be corrected, so no revision is final.
             "terminal": False,
-            "data": json.loads(revision.envelope),
+            "data": {
+                **json.loads(revision.envelope),
+                # Nobody enters time or cost for an assessment. Said on export,
+                # so that stored events say it too and keep their ids.
+                "attention": _attention([]),
+                "review_cost": dict(NOT_CAPTURED_COST),
+            },
             # About the source now, not about the result: outside ``data``.
             "source_check": (
                 kept.get((revision.assessment_key, revision.period))
@@ -271,9 +290,12 @@ def _envelope(
             "is_non_decision": record.is_non_decision,
             "decided_at": record.effective_decided_at.isoformat(),
         },
-        # HLA does not own a vuoro work item for a household decision; the
-        # link stays explicit rather than invented.
-        "work_ref": None,
+        # Only what the owner supplied; HLA never invents a link.
+        "work_ref": (
+            {"ref": record.work_ref, "supplied_by": "owner"}
+            if record.work_ref is not None
+            else None
+        ),
         "publication_ref": {
             "publication_key": record.subject_publication_key,
             "schema_version": record.subject_schema_version,
@@ -330,6 +352,12 @@ def _envelope(
     ).hexdigest()
     body["event_id"] = f"hla_outref_{digest[:26]}"
     body["idempotency_key"] = f"hla:outcome:{record.decision_id}:r{revision}"
+    body["realized_value"] = {
+        "value_eur": body["cost"]["realized_value_eur"],
+        **{k: v for k, v in body["cost"].items() if k != "realized_value_eur"},
+    }
+    body["review_cost"] = dict(NOT_CAPTURED_COST)
+    body["deprecated_members"] = {"cost": "realized_value"}
     return body
 
 

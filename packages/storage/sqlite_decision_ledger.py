@@ -32,7 +32,7 @@ _RECORD_COLUMNS = """
     lineage_reference, evidence_snapshot, outcome, is_non_decision, rationale,
     evidence_gaps_acknowledged, uncertainty, actor, actor_role,
     actor_auth_provider, actor_authenticated, follow_up_due_on, created_at,
-    decided_at, retrospective_basis
+    decided_at, retrospective_basis, work_ref
 """
 _FOLLOW_UP_COLUMNS = """
     follow_up_id, decision_id, observed_at, observation_period, realized_result,
@@ -228,6 +228,7 @@ def deserialize_decision_record(row: Any) -> DecisionRecord:
             coerce_datetime(row["decided_at"]) if row["decided_at"] is not None else None
         ),
         retrospective_basis=row["retrospective_basis"],
+        work_ref=row["work_ref"],
     )
 
 
@@ -294,7 +295,7 @@ class SQLiteDecisionLedgerMixin:
             connection.execute(
                 f"""
                 INSERT INTO decision_records ({_RECORD_COLUMNS})
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record.decision_id,
@@ -324,6 +325,7 @@ class SQLiteDecisionLedgerMixin:
                         else None
                     ),
                     record.retrospective_basis,
+                    record.work_ref,
                 ),
             )
             if record.commitment is not None:

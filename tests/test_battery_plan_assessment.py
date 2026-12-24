@@ -257,6 +257,12 @@ def test_published_assessment_is_exported_as_an_assessment_not_a_decision(
     data = event["data"]
     assert result["assessment_events"] == [event["event_id"]] == [data["event_id"]]
     assert event["terminal"] is False
+    assert data["attention"] == {
+        "measured_minutes": None, "capture_coverage": "not_captured", "unknown_is_zero": False,
+    }
+    assert data["review_cost"] == {
+        "value_eur": None, "capture_coverage": "not_captured", "unknown_is_zero": False,
+    }
     assert data["schema_version"] == "hla-assessment-reference/v1"
     assert data["record_kind"] == "assessment"
     assert data["is_decision"] is False

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 from argparse import Namespace
@@ -12,6 +13,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.app import create_app
@@ -23,6 +25,7 @@ from packages.application.use_cases.decision_evidence_trace import (
 )
 from packages.application.use_cases.decision_ledger import (
     DecisionRequest,
+    DecisionValidationError,
     FollowUpRequest,
     record_decision,
     record_follow_up,
@@ -156,6 +159,68 @@ def test_retry_is_one_logical_event_and_corrections_supersede() -> None:
         assert latest["evidence_pointer"]["superseded_by"]["superseding_row_ref"] == "bpo_fixed"
         # Re-export after the correction reproduces the same revisions.
         assert latest_outcome_reference(store, record.decision_id)[1] == revisions
+
+
+def test_realized_value_is_not_called_a_cost_and_v1_ids_hold() -> None:
+    with TemporaryDirectory() as temp_dir:
+        store = ledger(temp_dir)
+        record = _decide(store, SubjectTable(battery_row()))
+        _follow_up(
+            store, record.decision_id, 60,
+            realized_value_eur=Decimal("12.50"), realized_value_status="observed",
+        )
+        latest = latest_outcome_reference(store, record.decision_id)[0]
+        assert latest["realized_value"] == {
+            "value_eur": "12.50",
+            "value_status": "observed",
+            "capture_coverage": "captured",
+            "unknown_is_zero": False,
+        }
+        assert latest["review_cost"] == {
+            "value_eur": None, "capture_coverage": "not_captured", "unknown_is_zero": False,
+        }
+        # Consumers of v1 keep the member and the id it is part of.
+        assert latest["cost"]["realized_value_eur"] == "12.50"
+        added = {
+            "event_id", "idempotency_key", "realized_value", "review_cost", "deprecated_members",
+        }
+        body = {key: value for key, value in latest.items() if key not in added}
+        digest = hashlib.sha256(
+            json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        assert latest["event_id"] == f"hla_outref_{digest[:26]}"
+
+
+def test_work_reference_is_the_owners_or_absent() -> None:
+    with TemporaryDirectory() as temp_dir:
+        store = ledger(temp_dir)
+        reader = SubjectTable(battery_row()).read
+
+        def decide(work_ref: str | None) -> Any:
+            return record_decision(
+                store,
+                definition_lookup=definition_lookup,
+                subject_reader=reader,
+                request=DecisionRequest(
+                    decision_key=KEY, subject_period="2026-01", outcome="keep_current_plan",
+                    rationale="Keep.", work_ref=work_ref,
+                ),
+                actor=OPERATOR,
+                now=DECIDED_AT,
+            )
+
+        given = decide(" example/household#12 ")
+        assert store.get_decision_record(given.decision_id).work_ref == "example/household#12"
+        assert latest_outcome_reference(store, given.decision_id)[0]["work_ref"] == {
+            "ref": "example/household#12", "supplied_by": "owner",
+        }
+        assert latest_outcome_reference(store, decide("  ").decision_id)[0]["work_ref"] is None
+        for refused in (
+            "https://user:secret@example.org/1", "https://example.org/1?token=x", "two words",
+            "x" * 201,
+        ):
+            with pytest.raises(DecisionValidationError):
+                decide(refused)
 
 
 def test_result_mapping_and_terminal_feed_events() -> None:

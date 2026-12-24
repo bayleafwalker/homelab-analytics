@@ -184,6 +184,17 @@ export function DecisionForm({ action, decision, period, rowRef, reasonCodes, id
           </label>
           <input id={`decision-basis-${suffix}`} name="retrospective_basis" type="text" />
         </div>
+        <div className="field spanTwo">
+          <label htmlFor={`decision-work-${suffix}`}>
+            Related work <span className="muted">(optional, e.g. owner/repo#12)</span>
+          </label>
+          <input
+            id={`decision-work-${suffix}`}
+            name="work_ref"
+            type="text"
+            maxLength={200}
+          />
+        </div>
       </div>
       {reasonCodes.length > 0 ? (
         <fieldset className="stack">
@@ -465,6 +476,7 @@ export function DecisionHistory({ records, canDecide, basePath }) {
               By {record.actor.actor}
               {record.actor.authenticated ? "" : " (identity disabled — unauthenticated)"} on{" "}
               {record.created_at}.
+              {record.work_ref ? ` Related work: ${record.work_ref}.` : ""}
               {record.evidence_gaps_acknowledged.length > 0
                 ? ` Gaps acknowledged: ${record.evidence_gaps_acknowledged.join(", ")}.`
                 : ""}
