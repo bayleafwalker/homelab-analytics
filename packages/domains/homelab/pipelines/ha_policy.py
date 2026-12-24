@@ -749,6 +749,23 @@ def _evaluate_declarative_rule(
     return "unavailable", None, "The rule kind is not supported."
 
 
+# Context key: publications whose current row is about a stopped commitment.
+STOPPED_PUBLICATIONS_KEY = "stopped_publications"
+
+
+def _rests_on_stopped_commitment(rule_doc: dict[str, Any], context: dict[str, Any]) -> bool:
+    return rule_doc.get("rule_kind") == "publication_value_comparison" and rule_doc.get(
+        "publication_key"
+    ) in context.get(STOPPED_PUBLICATIONS_KEY, ())
+
+
+def _stopped_reason(publication_key: object) -> str:
+    return (
+        f"The household stopped the commitment that {publication_key!r} reports on, so no "
+        "verdict is proposed. Reopen it or record a new decision to resume."
+    )
+
+
 class HaPolicyEvaluator:
     """Evaluates built-in seed policies and operator-authored registry policies.
 
@@ -762,6 +779,9 @@ class HaPolicyEvaluator:
             ``ha_entities``                  (list[dict])
             ``publication_<key>``            (list[dict]) — optional, for
                                              publication_value_comparison rules
+            ``stopped_publications``         (set[str]) — optional, publications
+                                             about a stopped commitment; rules on
+                                             their values give no verdict
     policy_registry_store:
         Optional store implementing ``list_policy_definitions``. When provided,
         enabled operator-authored policies are loaded and evaluated alongside
@@ -981,6 +1001,11 @@ class HaPolicyEvaluator:
                     f"{input_freshness.freshness_state}"
                 )
 
+        metadata: dict[str, Any] = {"preview": True, "authority_mode": self._authority_mode}
+        if _rests_on_stopped_commitment(rule_doc, context):
+            verdict, reason = "unavailable", _stopped_reason(publication_key)
+            metadata["commitment_stopped"] = True
+
         return PolicyResult(
             id="preview",
             name="Preview",
@@ -989,7 +1014,7 @@ class HaPolicyEvaluator:
             value=value,
             reason=reason,
             evaluated_at=now.isoformat(),
-            metadata={"preview": True, "authority_mode": self._authority_mode},
+            metadata=metadata,
             input_freshness=input_freshness,
         )
 
@@ -1131,6 +1156,9 @@ class HaPolicyEvaluator:
                             f"stale input: publication {publication_key!r} is "
                             f"{policy_freshness.freshness_state}"
                         )
+                if _rests_on_stopped_commitment(rule_doc, context):
+                    verdict, reason = "unavailable", _stopped_reason(publication_key)
+                    metadata["commitment_stopped"] = True
 
                 results.append(PolicyResult(
                     id=reg_policy["policy_id"],

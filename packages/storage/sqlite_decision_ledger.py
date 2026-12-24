@@ -19,6 +19,7 @@ from packages.storage.decision_ledger import (
     DecisionLifecycleEventCreate,
     DecisionRecord,
     DecisionRecordCreate,
+    FollowUpAlreadyCorrectedError,
     aware_utc,
     coerce_date,
     coerce_datetime,
@@ -31,14 +32,30 @@ _RECORD_COLUMNS = """
     lineage_reference, evidence_snapshot, outcome, is_non_decision, rationale,
     evidence_gaps_acknowledged, uncertainty, actor, actor_role,
     actor_auth_provider, actor_authenticated, follow_up_due_on, created_at,
-    decided_at, retrospective_basis
+    decided_at, retrospective_basis, work_ref
 """
 _FOLLOW_UP_COLUMNS = """
     follow_up_id, decision_id, observed_at, observation_period, realized_result,
     realized_value_eur, realized_value_status, evidence_effect, notes, actor,
     actor_role, actor_auth_provider, actor_authenticated, created_at,
     estimated_baseline_eur, estimated_baseline_basis, attribution_hypothesis,
-    confounders, attribution_uncertainty, missing_evidence, attention_minutes
+    confounders, attribution_uncertainty, missing_evidence, attention_minutes,
+    dedupe_key, corrects_follow_up_id
+"""
+
+# Rows written before ``recorded_seq`` existed come first, in the order they
+# were always exported in.
+FOLLOW_UP_ORDER = "ORDER BY recorded_seq IS NOT NULL, recorded_seq, observed_at, follow_up_id"
+LIFECYCLE_EVENT_ORDER = (
+    "ORDER BY recorded_seq IS NOT NULL, recorded_seq, occurred_at, created_at, event_id"
+)
+# One statement holds SQLite's write lock, so the next number cannot be taken twice.
+_NEXT_RECORDED_SEQ = """
+    (SELECT COALESCE(MAX(seq), 0) + 1 FROM (
+        SELECT recorded_seq AS seq FROM decision_follow_ups WHERE decision_id = ?
+        UNION ALL
+        SELECT recorded_seq FROM decision_lifecycle_events WHERE decision_id = ?
+    ))
 """
 
 _COMMITMENT_COLUMN_NAMES: tuple[str, ...] = (
@@ -182,6 +199,7 @@ def deserialize_lifecycle_event(row: Any) -> DecisionLifecycleEvent:
         actor=_actor(row),
         occurred_at=coerce_datetime(row["occurred_at"]),
         created_at=coerce_datetime(row["created_at"]),
+        recorded_seq=row["recorded_seq"],
     )
 
 
@@ -210,6 +228,7 @@ def deserialize_decision_record(row: Any) -> DecisionRecord:
             coerce_datetime(row["decided_at"]) if row["decided_at"] is not None else None
         ),
         retrospective_basis=row["retrospective_basis"],
+        work_ref=row["work_ref"],
     )
 
 
@@ -235,6 +254,9 @@ def deserialize_follow_up(row: Any) -> DecisionFollowUpRecord:
         attention_minutes=(
             int(row["attention_minutes"]) if row["attention_minutes"] is not None else None
         ),
+        dedupe_key=row["dedupe_key"],
+        corrects_follow_up_id=row["corrects_follow_up_id"],
+        recorded_seq=row["recorded_seq"],
     )
 
 
@@ -250,7 +272,18 @@ def follow_up_attribution_params(
         follow_up.attribution_uncertainty,
         follow_up.missing_evidence,
         follow_up.attention_minutes,
+        follow_up.dedupe_key,
+        follow_up.corrects_follow_up_id,
     )
+
+
+def stored_follow_up(row: Any, follow_up: DecisionFollowUpCreate) -> DecisionFollowUpRecord:
+    """The row that holds ``follow_up``: its own, or the one an earlier try wrote."""
+    if row is None:
+        raise FollowUpAlreadyCorrectedError(
+            f"Follow-up {follow_up.corrects_follow_up_id} already has a correction."
+        )
+    return deserialize_follow_up(row)
 
 
 class SQLiteDecisionLedgerMixin:
@@ -262,7 +295,7 @@ class SQLiteDecisionLedgerMixin:
             connection.execute(
                 f"""
                 INSERT INTO decision_records ({_RECORD_COLUMNS})
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record.decision_id,
@@ -292,6 +325,7 @@ class SQLiteDecisionLedgerMixin:
                         else None
                     ),
                     record.retrospective_basis,
+                    record.work_ref,
                 ),
             )
             if record.commitment is not None:
@@ -344,8 +378,10 @@ class SQLiteDecisionLedgerMixin:
         with self._connect() as connection:
             connection.execute(
                 f"""
-                INSERT INTO decision_follow_ups ({_FOLLOW_UP_COLUMNS})
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO decision_follow_ups ({_FOLLOW_UP_COLUMNS}, recorded_seq)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, {_NEXT_RECORDED_SEQ})
+                ON CONFLICT DO NOTHING
                 """,
                 (
                     follow_up.follow_up_id,
@@ -367,22 +403,25 @@ class SQLiteDecisionLedgerMixin:
                     int(follow_up.actor.actor_authenticated),
                     aware_utc(follow_up.created_at).isoformat(),
                     *follow_up_attribution_params(follow_up, decimal_as_text=True),
+                    follow_up.decision_id,
+                    follow_up.decision_id,
                 ),
             )
             connection.commit()
             connection.row_factory = sqlite3.Row
             row = connection.execute(
-                f"SELECT {_FOLLOW_UP_COLUMNS} FROM decision_follow_ups WHERE follow_up_id = ?",
-                (follow_up.follow_up_id,),
+                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups"
+                " WHERE follow_up_id = ? OR (decision_id = ? AND dedupe_key = ?)",
+                (follow_up.follow_up_id, follow_up.decision_id, follow_up.dedupe_key),
             ).fetchone()
-        return deserialize_follow_up(row)
+        return stored_follow_up(row, follow_up)
 
     def list_decision_follow_ups(self, decision_id: str) -> list[DecisionFollowUpRecord]:
         with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
-                f"SELECT {_FOLLOW_UP_COLUMNS} FROM decision_follow_ups"
-                " WHERE decision_id = ? ORDER BY observed_at, follow_up_id",
+                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups"
+                f" WHERE decision_id = ? {FOLLOW_UP_ORDER}",
                 (decision_id,),
             ).fetchall()
         return [deserialize_follow_up(row) for row in rows]
@@ -394,15 +433,19 @@ class SQLiteDecisionLedgerMixin:
         with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             cursor = connection.execute(
-                f"INSERT INTO decision_lifecycle_events ({_LIFECYCLE_EVENT_COLUMNS})"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                f"INSERT INTO decision_lifecycle_events ({_LIFECYCLE_EVENT_COLUMNS}, recorded_seq)"
+                f" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {_NEXT_RECORDED_SEQ})"
                 " ON CONFLICT (dedupe_key) DO NOTHING",
-                lifecycle_event_params(event, native_types=False),
+                (
+                    *lifecycle_event_params(event, native_types=False),
+                    event.decision_id,
+                    event.decision_id,
+                ),
             )
             created = cursor.rowcount == 1
             connection.commit()
             row = connection.execute(
-                f"SELECT {_LIFECYCLE_EVENT_COLUMNS} FROM decision_lifecycle_events"
+                f"SELECT {_LIFECYCLE_EVENT_COLUMNS}, recorded_seq FROM decision_lifecycle_events"
                 " WHERE dedupe_key = ?",
                 (event.dedupe_key,),
             ).fetchone()
@@ -412,8 +455,8 @@ class SQLiteDecisionLedgerMixin:
         with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
-                f"SELECT {_LIFECYCLE_EVENT_COLUMNS} FROM decision_lifecycle_events"
-                " WHERE decision_id = ? ORDER BY occurred_at, created_at, event_id",
+                f"SELECT {_LIFECYCLE_EVENT_COLUMNS}, recorded_seq FROM decision_lifecycle_events"
+                f" WHERE decision_id = ? {LIFECYCLE_EVENT_ORDER}",
                 (decision_id,),
             ).fetchall()
         return [deserialize_lifecycle_event(row) for row in rows]

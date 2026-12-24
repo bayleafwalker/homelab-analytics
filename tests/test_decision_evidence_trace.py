@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,9 +19,12 @@ from packages.application.use_cases.decision_evidence_trace import (
 )
 from packages.application.use_cases.decision_ledger import (
     DecisionRequest,
+    FollowUpRequest,
     load_serialized_decision,
     record_decision,
+    record_follow_up,
 )
+from packages.application.use_cases.decision_outcome_reference import latest_outcome_reference
 from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
 )
@@ -38,6 +43,7 @@ from tests.decision_lifecycle_support import (
     SubjectTable,
     battery_row,
     definition_lookup,
+    forget_announced_evidence,
     ledger,
 )
 from tests.test_battery_plan_outcome import _profile, _service, _store_with_history
@@ -79,11 +85,6 @@ def _trace(store: Any, table: SubjectTable, days: int = 3) -> dict[str, Any]:
             {"source_entity_ids_json": json.dumps({"battery_savings": "sensor.renamed"})},
             "entity_mapping",
             "entity_mapping",
-        ),
-        (
-            {"source_run_ids_json": json.dumps(["run-economics", "run-measurement-relanded"])},
-            "source_windows",
-            "source_window",
         ),
         ({"complete_window_count": 8900, "missing_window_count": 28}, "source_windows", "source_window"),
         ({"effective_monthly_cost_eur": "39.0000"}, "cost_basis", "cost_basis"),
@@ -251,10 +252,18 @@ def test_relanded_ha_history_supersedes_decision_through_the_api() -> None:
         unchanged = client.post("/control/decisions/evidence-trace", json={}).json()["trace"]
         assert unchanged["counts"] == {"unchanged": 1}
 
-        # Re-land the measurement history under a corrected run, then recompute.
+        # Re-landing the same history under another run corrects nothing.
         store.execute(
             f"UPDATE {FACT_HA_STATE_CHANGE_TABLE} SET run_id = 'corrected-measurement-run'"
             " WHERE run_id = 'synthetic-measurement-run'"
+        )
+        refresh_battery_plan_publication(transformation)
+        relanded = client.post("/control/decisions/evidence-trace", json={}).json()["trace"]
+        assert relanded["counts"] == {"unchanged": 1}
+
+        # Re-landed with another saving, it does.
+        store.execute(
+            f"UPDATE {FACT_HA_STATE_CHANGE_TABLE} SET attributes = replace(attributes, '30.0', '25.0')"
         )
         refresh_battery_plan_publication(transformation)
         traced = client.post("/control/decisions/evidence-trace", json={"decision_key": KEY})
@@ -276,3 +285,149 @@ def test_relanded_ha_history_supersedes_decision_through_the_api() -> None:
 
         again = client.post("/control/decisions/evidence-trace", json={}).json()["trace"]
         assert again["counts"] == {"already_recorded": 1}
+
+
+# What a newer read of the source changes without any evidence being corrected.
+NEWER_READ = {
+    "source_run_ids_json": json.dumps(["run-economics-2"]),
+    "source_report_ingested_at": "2026-03-01T00:05:00+00:00",
+    "source_last_period_end": "2026-03-01T00:00:00+02:00",
+}
+
+
+def _events(store: Any, decision: Any) -> list[tuple[str, list[str]]]:
+    return [
+        (event.event_kind, json.loads(event.details)["changed_components"])
+        for event in store.list_decision_lifecycle_events(decision.decision_id)
+    ]
+
+
+def test_newer_read_of_the_source_is_no_correction_for_old_and_new_records(
+    tmp_path: Path,
+) -> None:
+    store = ledger(str(tmp_path))
+    table = SubjectTable(battery_row())
+    _decide(store, table)
+    # A record of release 0.2.0 pinned which snapshot was read.
+    pinned_by_0_2_0 = _decide(store, table)
+    components = json.loads(pinned_by_0_2_0.commitment.evidence_components)
+    components["source_windows"].update(
+        source_run_ids=["run-economics", "run-measurement"],
+        source_report_ingested_at="2026-02-01T00:05:00+00:00",
+        source_last_period_end="2026-02-01T00:00:00+02:00",
+    )
+    with closing(sqlite3.connect(tmp_path / "config.db")) as connection:
+        connection.execute(
+            "UPDATE decision_commitments SET evidence_components = ?,"
+            " evidence_fingerprint = 'evf_0_2_0' WHERE decision_id = ?",
+            (json.dumps(components), pinned_by_0_2_0.decision_id),
+        )
+        connection.commit()
+    assert _trace(store, table)["counts"] == {"unchanged": 2}
+    table.rows["2026-01"] = battery_row(assessment_id="bpo_later", **NEWER_READ)
+    assert _trace(store, table)["counts"] == {"unchanged": 2}
+
+
+def test_events_of_release_0_2_0_do_not_fire_again_after_the_upgrade(tmp_path: Path) -> None:
+    store = ledger(str(tmp_path))
+    table = SubjectTable(battery_row())
+    decision = _decide(store, table)
+    table.rows["2026-01"] = battery_row(assessment_id="bpo_b", tariff_snapshot_id="tariff-b")
+    _trace(store, table)
+    forget_announced_evidence(tmp_path)
+    exported = latest_outcome_reference(store, decision.decision_id)
+    state = load_serialized_decision(store, decision, today=DECIDED_AT.date())["lifecycle"]
+
+    newer = {**NEWER_READ, "tariff_snapshot_id": "tariff-b"}
+    table.rows["2026-01"] = battery_row(assessment_id="bpo_b2", **newer)
+    for days in (4, 5):
+        assert _trace(store, table, days=days)["counts"] == {"already_recorded": 1}
+    # Taking over the comparison asks for nothing and is not exported.
+    assert latest_outcome_reference(store, decision.decision_id) == exported
+    assert (
+        load_serialized_decision(store, decision, today=DECIDED_AT.date())["lifecycle"] == state
+    )
+    # From here a further correction of the same component is seen.
+    table.rows["2026-01"] = battery_row(assessment_id="bpo_c", tariff_snapshot_id="tariff-c")
+    assert _trace(store, table, days=6)["counts"] == {"superseded": 1}
+
+
+def test_spurious_event_of_release_0_2_0_leaves_an_unchanged_decision_alone(
+    tmp_path: Path,
+) -> None:
+    store = ledger(str(tmp_path))
+    table = SubjectTable(battery_row())
+    decision = _decide(store, table)
+    table.rows["2026-01"] = battery_row(assessment_id="bpo_b", tariff_snapshot_id="tariff-b")
+    _trace(store, table)
+    forget_announced_evidence(tmp_path)
+    table.rows["2026-01"] = battery_row(assessment_id="bpo_a", **NEWER_READ)
+    assert _trace(store, table, days=4)["counts"] == {"unchanged": 1}
+    assert [kind for kind, _ in _events(store, decision)] == [
+        "evidence_superseded",
+        "evidence_baseline_adopted",
+    ]
+    assert _trace(store, table, days=5)["counts"] == {"unchanged": 1}
+    assert len(_events(store, decision)) == 2
+    *_, baseline = store.list_decision_lifecycle_events(decision.decision_id)
+    assert "matches what the decision was recorded on" in baseline.reason
+    assert "announced" not in baseline.reason
+
+    # A correction that lands later is a new one, even in a component the
+    # spurious event named.
+    table.rows["2026-01"] = battery_row(assessment_id="bpo_c", tariff_snapshot_id="tariff-c")
+    assert _trace(store, table, days=6)["counts"] == {"superseded": 1}
+
+
+def test_evidence_that_flips_back_and_forth_reopens_a_finished_review(tmp_path: Path) -> None:
+    store = ledger(str(tmp_path))
+    original, other = battery_row(), battery_row(assessment_id="bpo_b", tariff_snapshot_id="b")
+    table = SubjectTable(original)
+    decision = _decide(store, table)
+
+    def lifecycle(days: int) -> dict[str, Any]:
+        return load_serialized_decision(
+            store, decision, today=(DECIDED_AT + timedelta(days=days)).date()
+        )["lifecycle"]
+
+    table.rows["2026-01"] = other
+    assert _trace(store, table, days=1)["counts"] == {"superseded": 1}
+    record_follow_up(
+        store,
+        decision_id=decision.decision_id,
+        request=FollowUpRequest(
+            observed_at=DECIDED_AT + timedelta(days=2),
+            realized_result="Checked the new tariff.",
+            evidence_effect="confirmed_decision",
+        ),
+        actor=OPERATOR,
+        now=DECIDED_AT + timedelta(days=2),
+    )
+    assert lifecycle(2)["state"] == "active"
+
+    table.rows["2026-01"] = original
+    assert _trace(store, table, days=3)["counts"] == {"restored": 1}
+    assert _trace(store, table, days=3)["counts"] == {"unchanged": 1}
+    assert lifecycle(3)["state"] == "review_required"
+    assert lifecycle(3)["evidence_status"] == "as_recorded"
+
+    table.rows["2026-01"] = other
+    assert _trace(store, table, days=4)["counts"] == {"superseded": 1}
+    assert _trace(store, table, days=5)["counts"] == {"already_recorded": 1}
+    assert lifecycle(4)["evidence_status"] == "superseded"
+    assert len(store.list_decision_lifecycle_events(decision.decision_id)) == 3
+
+
+def test_announced_evidence_stays_inside_the_ledger(tmp_path: Path) -> None:
+    store = ledger(str(tmp_path))
+    table = SubjectTable(battery_row())
+    decision = _decide(store, table)
+    table.rows["2026-01"] = battery_row(
+        assessment_id="bpo_b", source_entity_ids_json=json.dumps({"battery_savings": "sensor.x"})
+    )
+    _trace(store, table)
+    [event] = store.list_decision_lifecycle_events(decision.decision_id)
+    assert json.loads(event.details)["superseding_evidence"]["entity_mapping"]
+    exported = json.dumps(latest_outcome_reference(store, decision.decision_id)[1])
+    assert "superseding_row_ref" in exported
+    assert "sensor." not in exported and "superseding_evidence" not in exported

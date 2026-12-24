@@ -15,7 +15,9 @@ operation names, idempotency keys matching ``^[A-Za-z0-9._:-]{8,128}$`` and a
 ``next_cursor``).
 
 Identity and corrections: a decision's history (record, follow-ups,
-lifecycle events) is replayed into revisions. Revision ``n`` has a stable
+lifecycle events) is replayed into revisions in the order it was recorded, so
+an entry added later always adds a revision, whatever time it was observed at,
+and never changes one already exported. Revision ``n`` has a stable
 ``event_id`` derived from its content, so re-exporting (a retry) yields the
 same logical event; any correction — a follow-up, an evidence supersession, a
 stop or reopen — produces a new revision whose ``supersedes`` names the
@@ -24,8 +26,16 @@ previous ``event_id``.
 Unknown stays unknown: operator attention is the minutes entered on
 follow-ups. With none entered ``attention.measured_minutes`` is ``null`` with
 ``capture_coverage = not_captured``; when only some follow-ups carry minutes
-the sum of the known ones is ``partial``, never padded. A cost appears only
-when a follow-up recorded an observed or user-entered value.
+the sum of the known ones is ``partial``, never padded. A corrected follow-up
+and its corrections are one review, counted once. A realized value
+appears only when a follow-up recorded an observed or user-entered one.
+
+``cost`` in the v1 envelope holds the *realized value* of the decision, which
+is a benefit or a loss, not what the review cost. Its name, content and place in
+the ``event_id`` stay as they are, so events already pulled keep their ids. The
+same figures are repeated under the right name as ``realized_value``, and
+``review_cost`` says that no such cost is captured. These two and
+``deprecated_members`` are not part of the ``event_id``. A v2 would drop ``cost``.
 
 The feed also carries published assessments as ``hla-assessment-reference/v1``
 events (``assessment_outcome_reference.py``). They are not decisions and never
@@ -43,8 +53,13 @@ from typing import Any
 
 from packages.application.use_cases.assessment_source_check import source_check_payload
 from packages.application.use_cases.decision_ledger import (
+    LedgerEntry,
     derive_commitment_state,
+    entry_moment,
     evaluate_follow_up_success,
+    recording_order,
+    review_chains,
+    without_corrected,
 )
 from packages.storage.assessment_outcomes import AssessmentOutcomeStore
 from packages.storage.decision_ledger import (
@@ -60,6 +75,14 @@ CHANGES_FEED_SCHEMA = "resource-changes/v1"
 REPO_ID = "homelab-analytics"
 EXPORT_OPERATION = "hla.outcome.export"
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
+# HLA has no way to enter what a review cost in money, and says so.
+NOT_CAPTURED_COST = {
+    "value_eur": None,
+    "capture_coverage": "not_captured",
+    "unknown_is_zero": False,
+}
+# Kept with a stored assessment to notice a corrected mapping; never exported.
+SOURCE_MAPPING_MEMBER = "source_mapping_ref"
 EXCLUDED_CONTENT = ("raw_transactions", "source_rows", "evidence_snapshot", "credentials")
 
 
@@ -69,29 +92,25 @@ def build_outcome_references(
     events: Sequence[DecisionLifecycleEvent],
 ) -> list[dict[str, Any]]:
     """Every revision of the decision's outcome reference, oldest first."""
-    timeline: list[tuple[Any, int, Any]] = [
-        *((item.observed_at, 0, item) for item in follow_ups),
-        *((item.occurred_at, 1, item) for item in events),
-    ]
-    timeline.sort(key=lambda entry: (entry[0], entry[1]))
+    # Bookkeeping of the evidence trace says nothing about the outcome.
+    events = [event for event in events if event.event_kind != "evidence_baseline_adopted"]
+    exported = recording_order(follow_ups, events, legacy_key=entry_moment)
+    legacy_count = sum(1 for entry in exported if entry.recorded_seq is None)
+    states: list[tuple[list[LedgerEntry], date]] = [([], record.created_at.date())]
+    for count, entry in enumerate(exported, start=1):
+        # Earlier releases dated a revision by the observation, and those stay as sent.
+        moment = entry_moment(entry) if entry.recorded_seq is None else entry.created_at
+        states.append((exported[:count], moment.date()))
+        if count == legacy_count:
+            settled = _settled_legacy_state(record, states[-1])
+            if settled is not None:
+                states.append(settled)
     revisions: list[dict[str, Any]] = []
-    seen_follow_ups: list[DecisionFollowUpRecord] = []
-    seen_events: list[DecisionLifecycleEvent] = []
-    states: list[tuple[list[DecisionFollowUpRecord], list[DecisionLifecycleEvent], date]] = [
-        ([], [], record.created_at.date())
-    ]
-    for moment, _, item in timeline:
-        if isinstance(item, DecisionFollowUpRecord):
-            seen_follow_ups = [*seen_follow_ups, item]
-        else:
-            seen_events = [*seen_events, item]
-        states.append((seen_follow_ups, seen_events, moment.date()))
     previous_event_id: str | None = None
-    for index, (state_follow_ups, state_events, as_of) in enumerate(states, start=1):
+    for index, (timeline, as_of) in enumerate(states, start=1):
         envelope = _envelope(
             record,
-            state_follow_ups,
-            state_events,
+            timeline,
             revision=index,
             supersedes=previous_event_id,
             as_of=as_of,
@@ -99,6 +118,41 @@ def build_outcome_references(
         previous_event_id = envelope["event_id"]
         revisions.append(envelope)
     return revisions
+
+
+def _settled_legacy_state(
+    record: DecisionRecord, state: tuple[list[LedgerEntry], date]
+) -> tuple[list[LedgerEntry], date] | None:
+    """One more revision where the old replay order left a superseded value newest.
+
+    Entries recorded before ``recorded_seq`` were exported by observation time.
+    Those revisions stay as sent; when recording order gives another result, it
+    follows them as a correction.
+    """
+    exported, as_of = state
+    follow_ups, events = _split(exported)
+    recorded = recording_order(follow_ups, events)
+
+    def result(timeline: Sequence[LedgerEntry]) -> list[Any]:
+        envelope = _envelope(record, timeline, revision=0, supersedes=None, as_of=as_of)
+        return [
+            envelope["evidence_pointer"]["superseded_by"],
+            *(
+                envelope[key]
+                for key in ("result", "cost", "lifecycle_state", "evidence_status", "evidence_effect")
+            ),
+        ]
+
+    return (recorded, as_of) if result(recorded) != result(exported) else None
+
+
+def _split(
+    timeline: Sequence[LedgerEntry],
+) -> tuple[list[DecisionFollowUpRecord], list[DecisionLifecycleEvent]]:
+    return (
+        [entry for entry in timeline if isinstance(entry, DecisionFollowUpRecord)],
+        [entry for entry in timeline if isinstance(entry, DecisionLifecycleEvent)],
+    )
 
 
 def latest_outcome_reference(
@@ -138,7 +192,9 @@ def outcome_reference_feed(
             events.append(
                 {
                     "event_id": envelope["event_id"],
-                    "terminal": envelope["lifecycle_state"] == "stopped",
+                    # A stopped commitment can be reopened or its follow-up
+                    # corrected, so no revision is final.
+                    "terminal": False,
                     "data": envelope,
                 }
             )
@@ -174,7 +230,17 @@ def _assessment_events(
             "event_id": revision.event_id,
             # A closed month can still be corrected, so no revision is final.
             "terminal": False,
-            "data": json.loads(revision.envelope),
+            "data": {
+                **{
+                    key: value
+                    for key, value in json.loads(revision.envelope).items()
+                    if key != SOURCE_MAPPING_MEMBER
+                },
+                # Nobody enters time or cost for an assessment. Said on export,
+                # so that stored events say it too and keep their ids.
+                "attention": _attention([]),
+                "review_cost": dict(NOT_CAPTURED_COST),
+            },
             # About the source now, not about the result: outside ``data``.
             "source_check": (
                 kept.get((revision.assessment_key, revision.period))
@@ -188,17 +254,25 @@ def _assessment_events(
 
 def _envelope(
     record: DecisionRecord,
-    follow_ups: Sequence[DecisionFollowUpRecord],
-    events: Sequence[DecisionLifecycleEvent],
+    timeline: Sequence[LedgerEntry],
     *,
     revision: int,
     supersedes: str | None,
     as_of: date,
 ) -> dict[str, Any]:
-    lifecycle = derive_commitment_state(record, follow_ups, events, today=as_of)
-    latest = follow_ups[-1] if follow_ups else None
+    follow_ups, events = _split(timeline)
+    lifecycle = derive_commitment_state(
+        record, follow_ups, events, today=as_of, timeline=timeline
+    )
+    standing, _ = _split(without_corrected(timeline))
+    latest = standing[-1] if standing else None
     success = evaluate_follow_up_success(record, latest) if latest is not None else None
     result = _result(latest, success)
+    corrections = [
+        {"follow_up_id": item.follow_up_id, "corrects": item.corrects_follow_up_id}
+        for item in follow_ups
+        if item.corrects_follow_up_id is not None
+    ]
     commitment = record.commitment
     lineage = json.loads(record.lineage_reference)
     fingerprint = (
@@ -224,9 +298,12 @@ def _envelope(
             "is_non_decision": record.is_non_decision,
             "decided_at": record.effective_decided_at.isoformat(),
         },
-        # HLA does not own a vuoro work item for a household decision; the
-        # link stays explicit rather than invented.
-        "work_ref": None,
+        # Only what the owner supplied; HLA never invents a link.
+        "work_ref": (
+            {"ref": record.work_ref, "supplied_by": "owner"}
+            if record.work_ref is not None
+            else None
+        ),
         "publication_ref": {
             "publication_key": record.subject_publication_key,
             "schema_version": record.subject_schema_version,
@@ -274,6 +351,7 @@ def _envelope(
             "follow_up_ids": [item.follow_up_id for item in follow_ups],
             "lifecycle_event_ids": [item.event_id for item in events],
             "superseded_by": lifecycle["superseded_by"],
+            **({"follow_up_corrections": corrections} if corrections else {}),
         },
         "excluded": list(EXCLUDED_CONTENT),
     }
@@ -282,15 +360,26 @@ def _envelope(
     ).hexdigest()
     body["event_id"] = f"hla_outref_{digest[:26]}"
     body["idempotency_key"] = f"hla:outcome:{record.decision_id}:r{revision}"
+    body["realized_value"] = {
+        "value_eur": body["cost"]["realized_value_eur"],
+        **{k: v for k, v in body["cost"].items() if k != "realized_value_eur"},
+    }
+    body["review_cost"] = dict(NOT_CAPTURED_COST)
+    body["deprecated_members"] = {"cost": "realized_value"}
     return body
 
 
 def _attention(follow_ups: Sequence[DecisionFollowUpRecord]) -> dict[str, Any]:
-    """Operator minutes entered on follow-ups; unknown minutes are never zero."""
-    known = [item.attention_minutes for item in follow_ups if item.attention_minutes is not None]
+    """Operator minutes per review, corrected ones once; unknown is never zero."""
+    reviews = review_chains(follow_ups)
+    known = [
+        minutes[-1]
+        for chain in reviews
+        if (minutes := [i.attention_minutes for i in chain if i.attention_minutes is not None])
+    ]
     if not known:
         coverage = "not_captured"
-    elif len(known) == len(follow_ups):
+    elif len(known) == len(reviews):
         coverage = "captured"
     else:
         coverage = "partial"

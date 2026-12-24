@@ -21,6 +21,7 @@ domains reuse it.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -37,7 +38,9 @@ FOLLOW_UP_EVIDENCE_EFFECTS = frozenset(
     }
 )
 REALIZED_VALUE_STATUSES = frozenset({"observed", "user_entered"})
-LIFECYCLE_EVENT_KINDS = frozenset({"evidence_superseded", "stopped", "reopened"})
+LIFECYCLE_EVENT_KINDS = frozenset(
+    {"evidence_superseded", "evidence_baseline_adopted", "stopped", "reopened"}
+)
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,7 @@ class DecisionLifecycleEvent:
     actor: DecisionActor
     occurred_at: datetime
     created_at: datetime
+    recorded_seq: int | None = None  # see DecisionFollowUpRecord
 
 
 @dataclass(frozen=True)
@@ -124,6 +128,8 @@ class DecisionRecordCreate:
     # the recording time, and what record shows it. ``None`` means decided when recorded.
     decided_at: datetime | None = None
     retrospective_basis: str | None = None
+    # The owner's reference to the work this belongs to; ``None``: none was given.
+    work_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +158,8 @@ class DecisionRecord:
     # the recording time, and what record shows it. ``None`` means decided when recorded.
     decided_at: datetime | None = None
     retrospective_basis: str | None = None
+    # The owner's reference to the work this belongs to; ``None``: none was given.
+    work_ref: str | None = None
 
     @property
     def effective_decided_at(self) -> datetime:
@@ -184,6 +192,9 @@ class DecisionFollowUpCreate:
     attribution_uncertainty: str | None = None
     missing_evidence: str = "[]"  # JSON list
     attention_minutes: int | None = None
+    # Digest of the submitted content: the same key is stored once per decision.
+    dedupe_key: str | None = None
+    corrects_follow_up_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -208,6 +219,15 @@ class DecisionFollowUpRecord:
     attribution_uncertainty: str | None = None
     missing_evidence: str = "[]"  # JSON list
     attention_minutes: int | None = None
+    dedupe_key: str | None = None
+    corrects_follow_up_id: str | None = None
+    # Position in the decision's recording order, counted together with its
+    # lifecycle events. ``None`` for rows written before it was stored.
+    recorded_seq: int | None = None
+
+
+class FollowUpAlreadyCorrectedError(ValueError):
+    """Another follow-up already replaces the one this correction names."""
 
 
 @runtime_checkable
@@ -227,7 +247,9 @@ class DecisionLedgerStore(Protocol):
         self, follow_up: DecisionFollowUpCreate
     ) -> DecisionFollowUpRecord: ...
 
-    def list_decision_follow_ups(self, decision_id: str) -> list[DecisionFollowUpRecord]: ...
+    def list_decision_follow_ups(self, decision_id: str) -> list[DecisionFollowUpRecord]:
+        """In recording order; rows without ``recorded_seq`` first, by observation."""
+        ...
 
     def append_decision_lifecycle_event(
         self, event: DecisionLifecycleEventCreate
@@ -239,7 +261,20 @@ class DecisionLedgerStore(Protocol):
         """
         ...
 
-    def list_decision_lifecycle_events(self, decision_id: str) -> list[DecisionLifecycleEvent]: ...
+    def list_decision_lifecycle_events(self, decision_id: str) -> list[DecisionLifecycleEvent]:
+        """In recording order; rows without ``recorded_seq`` first, by occurrence."""
+        ...
+
+
+def commitment_is_stopped(events: Sequence[DecisionLifecycleEvent]) -> bool:
+    """Whether the owner's last word was a stop; ``events`` in recording order."""
+    stopped = False
+    for event in events:
+        if event.event_kind == "stopped":
+            stopped = True
+        elif event.event_kind == "reopened":
+            stopped = False
+    return stopped
 
 
 def aware_utc(value: datetime) -> datetime:

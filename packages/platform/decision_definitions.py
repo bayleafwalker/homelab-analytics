@@ -182,6 +182,35 @@ class DecisionWithheldEvidence:
 
 
 @dataclass(frozen=True)
+class DecisionRollingEvidence:
+    """A component listing the newest periods of a moving window.
+
+    The next ordinary period adds an entry and drops the oldest one. That is not
+    a correction, so only periods both windows cover are compared.
+    """
+
+    component: str
+    period_field: str
+
+    def align(self, before: Any, after: Any) -> tuple[Any, Any]:
+        """Both lists without periods that only rolled in or out."""
+        if not isinstance(before, list) or not isinstance(after, list) or not after:
+            return before, after
+        earliest = min(str(item[self.period_field]) for item in after)
+        latest = max((str(item[self.period_field]) for item in before), default="")
+        # A shorter list lost periods; nothing rolled out of it.
+        rolled = len(after) >= len(before)
+        return (
+            [
+                item
+                for item in before
+                if not rolled or str(item[self.period_field]) >= earliest
+            ],
+            [item for item in after if str(item[self.period_field]) <= latest],
+        )
+
+
+@dataclass(frozen=True)
 class DecisionReviewTrigger:
     key: str
     description: str
@@ -237,6 +266,13 @@ class DecisionDefinition:
     review_triggers: tuple[DecisionReviewTrigger, ...] = field(kw_only=True)
     stop_conditions: tuple[DecisionStopCondition, ...] = field(kw_only=True)
     withheld_evidence: tuple[DecisionWithheldEvidence, ...] = field(default=(), kw_only=True)
+    # ``(component, field)`` pairs that earlier releases pinned although they
+    # describe the read of the source, not the evidence. Never compared.
+    incidental_evidence: tuple[tuple[str, str], ...] = field(default=(), kw_only=True)
+    rolling_evidence: tuple[DecisionRollingEvidence, ...] = field(default=(), kw_only=True)
+    # Each subject period is another look at the same subject, so a stopped
+    # commitment also ends the question for later periods.
+    recurring_subject: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         keys = [option.key for option in self.outcome_options]
@@ -255,9 +291,13 @@ class DecisionDefinition:
                 raise ValueError(
                     f"Trigger {trigger.key} names undeclared evidence components {sorted(unknown)}"
                 )
-        undeclared = {item.component for item in self.withheld_evidence} - component_keys
+        undeclared = {
+            *(item.component for item in self.withheld_evidence),
+            *(component for component, _ in self.incidental_evidence),
+            *(item.component for item in self.rolling_evidence),
+        } - component_keys
         if undeclared:
-            raise ValueError(f"Withheld evidence names undeclared components {sorted(undeclared)}")
+            raise ValueError(f"Evidence rules name undeclared components {sorted(undeclared)}")
         if not any(trigger.kind == "timed" for trigger in self.review_triggers):
             raise ValueError(f"Decision {self.decision_key} needs a timed review trigger")
         if not self.stop_conditions:
@@ -285,16 +325,41 @@ class DecisionDefinition:
                 return component
         return None
 
-    def withholds_evidence(self, verdict: str) -> bool:
-        return any(item.verdict == verdict for item in self.withheld_evidence)
-
     def comparable_evidence(self, components: dict[str, Any], *verdicts: str) -> dict[str, Any]:
-        """``components`` without what is withheld under any of ``verdicts``."""
+        """``components`` without incidental fields and what ``verdicts`` withhold."""
         result = dict(components)
+        for component, name in self.incidental_evidence:
+            if isinstance(result.get(component), dict):
+                result[component] = {
+                    key: value for key, value in result[component].items() if key != name
+                }
         for item in self.withheld_evidence:
             if item.verdict in verdicts and isinstance(result.get(item.component), dict):
                 result[item.component] = {**result[item.component], item.field: None}
         return result
+
+    def changed_evidence(
+        self,
+        before: dict[str, Any],
+        after: dict[str, Any],
+        *,
+        verdict_before: str,
+        verdict_after: str,
+    ) -> tuple[tuple[str, ...], bool]:
+        """Corrected components, and whether newer periods alone moved the verdict."""
+        old = self.comparable_evidence(before, verdict_before, verdict_after)
+        new = self.comparable_evidence(after, verdict_after)
+        rolled = False
+        for item in self.rolling_evidence:
+            unaligned = old.get(item.component) != new.get(item.component)
+            old[item.component], new[item.component] = item.align(
+                old.get(item.component), new.get(item.component)
+            )
+            rolled = rolled or (unaligned and old[item.component] == new[item.component])
+        changed = tuple(
+            sorted(key for key in set(old) | set(new) if old.get(key) != new.get(key))
+        )
+        return changed, rolled and not changed and verdict_before != verdict_after
 
     def stop_condition(self, key: str) -> DecisionStopCondition | None:
         for condition in self.stop_conditions:

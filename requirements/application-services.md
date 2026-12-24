@@ -359,6 +359,7 @@ The platform exposes its capabilities through three application workloads: a JSO
 | APP-15 | `apps/api/app.py`, `apps/api/response_models.py`, `apps/api/routes/assistant_routes.py`, `packages/platform/auth/scope_authorization.py` | `tests/test_api_app.py`, `tests/test_api_auth.py`, `tests/test_auth_permission_registry.py` |
 | APP-16 | `apps/web/frontend/ui-contracts/default-shell/intent.md`, `apps/web/frontend/ui-contracts/default-shell/baseline.tokens.json`, `apps/web/frontend/ui-contracts/default-shell/ui-contract.yaml`, `apps/web/frontend/ui-contracts/retro-shell/intent.md`, `apps/web/frontend/ui-contracts/retro-shell/baseline.tokens.json`, `apps/web/frontend/ui-contracts/retro-shell/ui-contract.yaml`, `apps/web/frontend/scripts/build-ui-tokens.mjs`, `apps/web/frontend/app/generated/ui-tokens.css`, `apps/web/frontend/.storybook/main.ts`, `apps/web/frontend/.storybook/preview.js`, `apps/web/frontend/stories/app-shell.stories.jsx`, `apps/web/frontend/stories/retro-shell.stories.jsx`, `apps/web/frontend/stories/sparkline-chart.stories.jsx`, `apps/web/frontend/stories/mock-status-card.stories.jsx`, `apps/web/frontend/playwright.config.js`, `apps/web/frontend/playwright/storybook-ui.spec.js` | `tests/test_web_ui_contract_tooling.py` |
 | APP-17 | `packages/domains/homelab/pipelines/ha_policy.py`, future policy registry store, future policy definition routes | future policy registry/API/e2e tests |
+| APP-18 | `packages/application/use_cases/decision_ledger.py`, `packages/application/use_cases/decision_outcome_reference.py`, `packages/pipelines/stopped_commitments.py`, `apps/api/routes/decision_routes.py` | `tests/test_decision_commitment_lifecycle.py`, `tests/test_decision_outcome_reference.py`, `tests/test_follow_up_corrections.py`, `tests/test_stopped_commitments.py` |
 
 
 ### APP-18: Household commitment lifecycle and outcome feedback
@@ -370,7 +371,7 @@ outcome, attention, and cost feedback while HLA retains household domain state.
 learn from their results without creating another household authority.
 
 **Phase:** 10
-**Status:** not-started (planned HLA-K01 and HLA-K04 in the [household outcome plan](../docs/plans/household-outcome-evidence-decision-plan.md))
+**Status:** in-progress (HLA-K01 lifecycle surfaces and the HLA-K04 outcome feed, with retries, corrections and capture coverage, are implemented with synthetic tests in the [household outcome plan](../docs/plans/household-outcome-evidence-decision-plan.md); the VU-K09 contract and the receipt and correction demonstration in Vuoro remain open)
 
 **Acceptance criteria:**
 - Existing authenticated/authorized surfaces show commitment purpose, owner, success conditions, next review, stop state, and decision history.

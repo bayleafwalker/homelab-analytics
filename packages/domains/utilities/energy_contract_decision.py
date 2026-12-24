@@ -32,6 +32,7 @@ from packages.platform.decision_definitions import (
     DecisionOutcomeOption,
     DecisionOwner,
     DecisionReviewTrigger,
+    DecisionRollingEvidence,
     DecisionStopCondition,
     DecisionSuccessMeasure,
     evidence_fingerprint,
@@ -184,6 +185,7 @@ ENERGY_CONTRACT_DECISION = DecisionDefinition(
             "usage_basis", "Trailing electricity usage and cost months", "usage_basis"
         ),
     ),
+    rolling_evidence=(DecisionRollingEvidence("usage_basis", "billing_month"),),
     review_triggers=(
         DecisionReviewTrigger(
             "observation_window_closed",
@@ -204,7 +206,7 @@ ENERGY_CONTRACT_DECISION = DecisionDefinition(
         ),
         DecisionReviewTrigger(
             "usage_basis_changed",
-            "Electricity usage months were re-landed or corrected.",
+            "Electricity usage months already compared were corrected, added or removed.",
             "evidence_change",
             ("usage_basis",),
         ),

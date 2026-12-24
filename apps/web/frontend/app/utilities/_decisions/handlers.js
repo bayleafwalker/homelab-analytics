@@ -55,7 +55,8 @@ export function createDecisionPost(pagePath) {
         uncertainty: String(formData.get("uncertainty") || "") || null,
         follow_up_due_on: followUpDueOn || null,
         decided_at: decidedOn ? `${decidedOn}T00:00:00Z` : null,
-        retrospective_basis: String(formData.get("retrospective_basis") || "") || null
+        retrospective_basis: String(formData.get("retrospective_basis") || "") || null,
+        work_ref: String(formData.get("work_ref") || "") || null
       }
     });
     return response.ok
@@ -99,7 +100,8 @@ export function createFollowUpPost(pagePath) {
           confounders: lines(formData.get("confounders")),
           attribution_uncertainty: String(formData.get("attribution_uncertainty") || "") || null,
           missing_evidence: lines(formData.get("missing_evidence")),
-          attention_minutes: attentionMinutes === "" ? null : Number(attentionMinutes)
+          attention_minutes: attentionMinutes === "" ? null : Number(attentionMinutes),
+          corrects_follow_up_id: String(formData.get("corrects_follow_up_id") || "") || null
         }
       }
     );

@@ -198,7 +198,7 @@ observed consequences from estimated benefit and attribution hypotheses.
 observation to establish household value.
 
 **Phase:** 10
-**Status:** in-progress (HLA-K01 lifecycle, HLA-K02 source correction tracing and HLA-K03 attribution-review code are implemented with synthetic tests in the [household outcome plan](../docs/plans/household-outcome-evidence-decision-plan.md); HLA-K03's actual follow-up and second-review gate remains open)
+**Status:** in-progress (HLA-K01 lifecycle, HLA-K02 source correction tracing and HLA-K03 attribution-review code are implemented with synthetic tests in the [household outcome plan](../docs/plans/household-outcome-evidence-decision-plan.md), including its December 2026 acceptance corrections; HLA-K03's actual follow-up and second-review gate remains open)
 
 **Acceptance criteria:**
 - Authorized owner, purpose, baseline, success window, review triggers, stop conditions, and historical decisions are persisted; stopped commitments emit no new proactive proposals.

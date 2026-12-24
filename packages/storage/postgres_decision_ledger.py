@@ -7,6 +7,8 @@ Mirrors ``SQLiteDecisionLedgerMixin``; the schema lands via
 
 from __future__ import annotations
 
+from typing import Any
+
 from psycopg.rows import dict_row
 
 from packages.storage.decision_ledger import (
@@ -24,6 +26,8 @@ from packages.storage.sqlite_decision_ledger import (
     _FOLLOW_UP_COLUMNS,
     _LIFECYCLE_EVENT_COLUMNS,
     _RECORD_COLUMNS,
+    FOLLOW_UP_ORDER,
+    LIFECYCLE_EVENT_ORDER,
     commitment_params,
     deserialize_decision_record,
     deserialize_follow_up,
@@ -31,7 +35,15 @@ from packages.storage.sqlite_decision_ledger import (
     follow_up_attribution_params,
     lifecycle_event_params,
     record_select_sql,
+    stored_follow_up,
 )
+
+
+def _lock_decision(connection: Any, decision_id: str) -> None:
+    """Serialize writers per decision, so ``recorded_seq`` follows commit order."""
+    connection.execute(
+        "SELECT 1 FROM decision_records WHERE decision_id = %s FOR UPDATE", (decision_id,)
+    )
 
 
 class PostgresDecisionLedgerMixin:
@@ -44,7 +56,7 @@ class PostgresDecisionLedgerMixin:
                 f"""
                 INSERT INTO decision_records ({_RECORD_COLUMNS})
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     record.decision_id,
@@ -70,6 +82,7 @@ class PostgresDecisionLedgerMixin:
                     aware_utc(record.created_at),
                     aware_utc(record.decided_at) if record.decided_at is not None else None,
                     record.retrospective_basis,
+                    record.work_ref,
                 ),
             )
             if record.commitment is not None:
@@ -118,11 +131,13 @@ class PostgresDecisionLedgerMixin:
     ) -> DecisionFollowUpRecord:
         self.get_decision_record(follow_up.decision_id)
         with self._connect(row_factory=dict_row) as connection:
+            _lock_decision(connection, follow_up.decision_id)
             connection.execute(
                 f"""
                 INSERT INTO decision_follow_ups ({_FOLLOW_UP_COLUMNS})
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s)
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT DO NOTHING
                 """,
                 (
                     follow_up.follow_up_id,
@@ -144,16 +159,17 @@ class PostgresDecisionLedgerMixin:
             )
             connection.commit()
             row = connection.execute(
-                f"SELECT {_FOLLOW_UP_COLUMNS} FROM decision_follow_ups WHERE follow_up_id = %s",
-                (follow_up.follow_up_id,),
+                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups"
+                " WHERE follow_up_id = %s OR (decision_id = %s AND dedupe_key = %s)",
+                (follow_up.follow_up_id, follow_up.decision_id, follow_up.dedupe_key),
             ).fetchone()
-        return deserialize_follow_up(row)
+        return stored_follow_up(row, follow_up)
 
     def list_decision_follow_ups(self, decision_id: str) -> list[DecisionFollowUpRecord]:
         with self._connect(row_factory=dict_row) as connection:
             rows = connection.execute(
-                f"SELECT {_FOLLOW_UP_COLUMNS} FROM decision_follow_ups"
-                " WHERE decision_id = %s ORDER BY observed_at, follow_up_id",
+                f"SELECT {_FOLLOW_UP_COLUMNS}, recorded_seq FROM decision_follow_ups"
+                f" WHERE decision_id = %s {FOLLOW_UP_ORDER}",
                 (decision_id,),
             ).fetchall()
         return [deserialize_follow_up(row) for row in rows]
@@ -163,6 +179,7 @@ class PostgresDecisionLedgerMixin:
     ) -> tuple[DecisionLifecycleEvent, bool]:
         self.get_decision_record(event.decision_id)
         with self._connect(row_factory=dict_row) as connection:
+            _lock_decision(connection, event.decision_id)
             cursor = connection.execute(
                 f"INSERT INTO decision_lifecycle_events ({_LIFECYCLE_EVENT_COLUMNS})"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
@@ -172,7 +189,7 @@ class PostgresDecisionLedgerMixin:
             created = cursor.rowcount == 1
             connection.commit()
             row = connection.execute(
-                f"SELECT {_LIFECYCLE_EVENT_COLUMNS} FROM decision_lifecycle_events"
+                f"SELECT {_LIFECYCLE_EVENT_COLUMNS}, recorded_seq FROM decision_lifecycle_events"
                 " WHERE dedupe_key = %s",
                 (event.dedupe_key,),
             ).fetchone()
@@ -181,8 +198,8 @@ class PostgresDecisionLedgerMixin:
     def list_decision_lifecycle_events(self, decision_id: str) -> list[DecisionLifecycleEvent]:
         with self._connect(row_factory=dict_row) as connection:
             rows = connection.execute(
-                f"SELECT {_LIFECYCLE_EVENT_COLUMNS} FROM decision_lifecycle_events"
-                " WHERE decision_id = %s ORDER BY occurred_at, created_at, event_id",
+                f"SELECT {_LIFECYCLE_EVENT_COLUMNS}, recorded_seq FROM decision_lifecycle_events"
+                f" WHERE decision_id = %s {LIFECYCLE_EVENT_ORDER}",
                 (decision_id,),
             ).fetchall()
         return [deserialize_lifecycle_event(row) for row in rows]

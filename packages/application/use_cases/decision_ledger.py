@@ -37,14 +37,22 @@ causation: the measured-minus-estimate difference is reported only when both
 sides exist, and every unrecorded part is listed rather than assumed. The
 operator's attention time on the review is captured when entered and stays
 unknown (``None``) otherwise, never zero.
+
+Retries and corrections (HLA-K04): a follow-up with the same content from the
+same actor is the same follow-up and is stored once. A correction names the
+follow-up it replaces and takes its place in the derived state; both stay in
+the ledger. One review and its corrections count the minutes once: the newest
+figure stands, and a correction that states none keeps the earlier one.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -68,8 +76,12 @@ from packages.storage.decision_ledger import (
     DecisionLifecycleEventCreate,
     DecisionRecord,
     DecisionRecordCreate,
+    FollowUpAlreadyCorrectedError,
+    commitment_is_stopped,
 )
 
+# Has no room for ``user:secret@host`` or a query string.
+WORK_REF_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,199}")
 LIFECYCLE_STATES = ("active", "review_due", "review_required", "stopped")
 REVIEW_QUEUE_STATES = frozenset({"review_due", "review_required"})
 # Records made before commitment terms existed (definition 1.0.0) have only a
@@ -105,6 +117,7 @@ class DecisionRequest:
     follow_up_due_on: date | None = None
     decided_at: datetime | None = None
     retrospective_basis: str | None = None
+    work_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +137,8 @@ class FollowUpRequest:
     attribution_uncertainty: str | None = None
     missing_evidence: tuple[str, ...] = ()
     attention_minutes: int | None = None
+    # The follow-up this one replaces; ``None`` for a review of its own.
+    corrects_follow_up_id: str | None = None
 
 
 def actor_from_principal(principal: object | None) -> DecisionActor:
@@ -285,8 +300,20 @@ def record_decision(
             created_at=created_at,
             decided_at=decided_at,
             retrospective_basis=retrospective_basis,
+            work_ref=_work_ref(request.work_ref),
         )
     )
+
+
+def _work_ref(value: str | None) -> str | None:
+    """The owner's reference as given; it leaves HLA, so nothing secret fits in it."""
+    text = _optional_text(value)
+    if text is not None and WORK_REF_PATTERN.fullmatch(text) is None:
+        raise DecisionValidationError(
+            "work_ref must be an issue or task reference of at most 200 letters, digits and "
+            "._:/#- characters, such as owner/repo#12; no query, user name or spaces."
+        )
+    return text
 
 
 def _decision_time(
@@ -317,6 +344,21 @@ def record_follow_up(
     actor: DecisionActor,
     now: datetime | None = None,
 ) -> DecisionFollowUpRecord:
+    follow_up, _ = submit_follow_up(
+        store, decision_id=decision_id, request=request, actor=actor, now=now
+    )
+    return follow_up
+
+
+def submit_follow_up(
+    store: DecisionLedgerStore,
+    *,
+    decision_id: str,
+    request: FollowUpRequest,
+    actor: DecisionActor,
+    now: datetime | None = None,
+) -> tuple[DecisionFollowUpRecord, bool]:
+    """The stored follow-up, and whether this call stored it (``False``: a retry)."""
     created_at = now or datetime.now(UTC)
     decision = store.get_decision_record(decision_id)
     if request.evidence_effect not in FOLLOW_UP_EVIDENCE_EFFECTS:
@@ -344,28 +386,53 @@ def record_follow_up(
     estimate, basis = _estimated_baseline(decision, request)
     if request.attention_minutes is not None and request.attention_minutes < 0:
         raise DecisionValidationError("attention_minutes cannot be negative.")
-    return store.add_decision_follow_up(
-        DecisionFollowUpCreate(
-            follow_up_id=f"fup_{uuid.uuid4().hex}",
-            decision_id=decision.decision_id,
-            observed_at=request.observed_at,
-            observation_period=request.observation_period,
-            realized_result=request.realized_result.strip(),
-            realized_value_eur=request.realized_value_eur,
-            realized_value_status=request.realized_value_status,
-            evidence_effect=request.evidence_effect,
-            notes=(request.notes or "").strip() or None,
-            actor=actor,
-            created_at=created_at,
-            estimated_baseline_eur=estimate,
-            estimated_baseline_basis=basis,
-            attribution_hypothesis=_optional_text(request.attribution_hypothesis),
-            confounders=_json(_text_list(request.confounders)),
-            attribution_uncertainty=_optional_text(request.attribution_uncertainty),
-            missing_evidence=_json(_text_list(request.missing_evidence)),
-            attention_minutes=request.attention_minutes,
-        )
+    follow_up = DecisionFollowUpCreate(
+        follow_up_id=f"fup_{uuid.uuid4().hex}",
+        decision_id=decision.decision_id,
+        observed_at=request.observed_at,
+        observation_period=request.observation_period,
+        realized_result=request.realized_result.strip(),
+        realized_value_eur=request.realized_value_eur,
+        realized_value_status=request.realized_value_status,
+        evidence_effect=request.evidence_effect,
+        notes=(request.notes or "").strip() or None,
+        actor=actor,
+        created_at=created_at,
+        estimated_baseline_eur=estimate,
+        estimated_baseline_basis=basis,
+        attribution_hypothesis=_optional_text(request.attribution_hypothesis),
+        confounders=_json(_text_list(request.confounders)),
+        attribution_uncertainty=_optional_text(request.attribution_uncertainty),
+        missing_evidence=_json(_text_list(request.missing_evidence)),
+        attention_minutes=request.attention_minutes,
+        corrects_follow_up_id=_optional_text(request.corrects_follow_up_id),
     )
+    follow_up = replace(follow_up, dedupe_key=_follow_up_digest(follow_up))
+    if follow_up.corrects_follow_up_id is not None and not any(
+        item.follow_up_id == follow_up.corrects_follow_up_id
+        for item in store.list_decision_follow_ups(decision_id)
+    ):
+        raise DecisionValidationError(
+            "corrects_follow_up_id must name a follow-up of this decision."
+        )
+    try:
+        stored = store.add_decision_follow_up(follow_up)
+    except FollowUpAlreadyCorrectedError as exc:
+        raise DecisionStateConflictError(f"{exc} Correct that one instead.") from exc
+    return stored, stored.follow_up_id == follow_up.follow_up_id
+
+
+def _follow_up_digest(follow_up: DecisionFollowUpCreate) -> str:
+    """Identity of what was submitted, so that a repeated request finds its row."""
+    content = asdict(follow_up)
+    for name in ("follow_up_id", "decision_id", "created_at", "dedupe_key"):
+        del content[name]
+    content["observed_at"] = follow_up.observed_at.astimezone(UTC).isoformat()
+    for name in ("realized_value_eur", "estimated_baseline_eur"):
+        if content[name] is not None:
+            # 25 and 25.00 are one amount.
+            content[name] = format(content[name].normalize(), "f")
+    return f"fud_{hashlib.sha256(_json(content).encode('utf-8')).hexdigest()}"
 
 
 def _estimated_baseline(
@@ -468,7 +535,7 @@ def stop_commitment(
     if not reason.strip():
         raise DecisionValidationError("A stop reason is required.")
     events = store.list_decision_lifecycle_events(decision_id)
-    if _is_stopped(events):
+    if commitment_is_stopped(events):
         raise DecisionStateConflictError("The commitment is already stopped.")
     sequence = sum(1 for event in events if event.event_kind == "stopped") + 1
     event, _ = store.append_decision_lifecycle_event(
@@ -504,7 +571,7 @@ def reopen_commitment(
     if not reason.strip():
         raise DecisionValidationError("A reopen reason is required.")
     events = store.list_decision_lifecycle_events(decision_id)
-    if not _is_stopped(events):
+    if not commitment_is_stopped(events):
         raise DecisionStateConflictError("Only a stopped commitment can be reopened.")
     sequence = sum(1 for event in events if event.event_kind == "reopened") + 1
     event, _ = store.append_decision_lifecycle_event(
@@ -522,16 +589,6 @@ def reopen_commitment(
         )
     )
     return event
-
-
-def _is_stopped(events: Sequence[DecisionLifecycleEvent]) -> bool:
-    stopped = False
-    for event in events:
-        if event.event_kind == "stopped":
-            stopped = True
-        elif event.event_kind == "reopened":
-            stopped = False
-    return stopped
 
 
 def _success_measure(record: DecisionRecord) -> DecisionSuccessMeasure | None:
@@ -558,14 +615,85 @@ def evaluate_follow_up_success(
     return measure.evaluate(follow_up.realized_value_eur, follow_up.realized_value_status)
 
 
+LedgerEntry = DecisionFollowUpRecord | DecisionLifecycleEvent
+
+
+def entry_moment(entry: LedgerEntry) -> datetime:
+    """When it was observed or happened, which can be earlier than when it was recorded."""
+    return (
+        entry.observed_at if isinstance(entry, DecisionFollowUpRecord) else entry.occurred_at
+    )
+
+
+def recording_order(
+    follow_ups: Sequence[DecisionFollowUpRecord],
+    events: Sequence[DecisionLifecycleEvent],
+    *,
+    legacy_key: Callable[[LedgerEntry], datetime] = lambda entry: entry.created_at,
+) -> list[LedgerEntry]:
+    """Both histories as one, in the order they were recorded.
+
+    Entries written before ``recorded_seq`` was stored come first, ordered by
+    ``legacy_key``.
+    """
+    entries: list[LedgerEntry] = [*follow_ups, *events]
+    legacy = [entry for entry in entries if entry.recorded_seq is None]
+    numbered = [(entry.recorded_seq, entry) for entry in entries if entry.recorded_seq is not None]
+    return [
+        *sorted(legacy, key=legacy_key),
+        *(entry for _, entry in sorted(numbered, key=lambda item: item[0])),
+    ]
+
+
+def review_chains(
+    follow_ups: Sequence[DecisionFollowUpRecord],
+) -> list[list[DecisionFollowUpRecord]]:
+    """Each review with its corrections, oldest first, by when the review was recorded."""
+    chains: dict[str, list[DecisionFollowUpRecord]] = {}
+    ordered: list[list[DecisionFollowUpRecord]] = []
+    for item in follow_ups:
+        chain = chains.get(item.corrects_follow_up_id or "")
+        if chain is None:
+            chain = []
+            ordered.append(chain)
+        chain.append(item)
+        chains[item.follow_up_id] = chain
+    return ordered
+
+
+def without_corrected(timeline: Sequence[LedgerEntry]) -> list[LedgerEntry]:
+    """The history with every correction in the place of what it corrects.
+
+    A correction changes what a review said, not when the review took place, so
+    it neither answers later evidence nor replaces a newer review.
+    """
+    follow_ups = [item for item in timeline if isinstance(item, DecisionFollowUpRecord)]
+    standing = {chain[0].follow_up_id: chain[-1] for chain in review_chains(follow_ups)}
+    result: list[LedgerEntry] = []
+    for item in timeline:
+        if not isinstance(item, DecisionFollowUpRecord):
+            result.append(item)
+        elif item.follow_up_id in standing:
+            result.append(standing[item.follow_up_id])
+    return result
+
+
 def derive_commitment_state(
     record: DecisionRecord,
     follow_ups: Sequence[DecisionFollowUpRecord],
     events: Sequence[DecisionLifecycleEvent],
     *,
     today: date,
+    timeline: Sequence[LedgerEntry] | None = None,
 ) -> dict[str, Any]:
-    """Derived lifecycle view: state, next review, open supersessions, reasons."""
+    """Derived lifecycle view: state, next review, open supersessions, reasons.
+
+    History applies in recording order: a review entered after a correction was
+    traced answers it, even when the observation itself is older.
+    """
+    if timeline is None:
+        timeline = recording_order(follow_ups, events)
+    timeline = without_corrected(timeline)
     commitment = record.commitment
     if commitment is not None:
         cadence = commitment.review_cadence_days
@@ -576,25 +704,25 @@ def derive_commitment_state(
     stopped = False
     stop_event: DecisionLifecycleEvent | None = None
     open_supersessions: list[DecisionLifecycleEvent] = []
-    timeline: list[tuple[datetime, str, Any]] = [
-        *((follow_up.observed_at, "follow_up", follow_up) for follow_up in follow_ups),
-        *((event.occurred_at, event.event_kind, event) for event in events),
-    ]
-    timeline.sort(key=lambda item: item[0])
-    for occurred_at, kind, item in timeline:
-        if kind == "follow_up":
+    for item in timeline:
+        if isinstance(item, DecisionFollowUpRecord):
             open_supersessions = []
-            next_review = max(next_review, occurred_at.date() + timedelta(days=cadence))
-        elif kind == "evidence_superseded":
+            next_review = max(next_review, item.observed_at.date() + timedelta(days=cadence))
+        elif item.event_kind == "evidence_superseded":
             open_supersessions.append(item)
-        elif kind == "stopped":
+        elif item.event_kind == "stopped":
             stopped = True
             stop_event = item
-        elif kind == "reopened":
+        elif item.event_kind == "reopened":
             stopped = False
             stop_event = None
-            next_review = max(next_review, occurred_at.date() + timedelta(days=cadence))
-    superseded_by = [json.loads(event.details) for event in events if event.event_kind == "evidence_superseded"]
+            next_review = max(next_review, item.occurred_at.date() + timedelta(days=cadence))
+    superseded_by = [
+        _supersession(event) for event in events if event.event_kind == "evidence_superseded"
+    ]
+    if superseded_by and superseded_by[-1].get("restored"):
+        # The evidence is again what the decision was recorded on.
+        superseded_by = []
     stop_conditions_met = (
         json.loads(commitment.stop_conditions_met) if commitment is not None else []
     )
@@ -644,9 +772,18 @@ def derive_commitment_state(
         "stop_recommended": bool(stop_conditions_met) and not stopped,
         "stop_conditions_met": stop_conditions_met,
         "reasons": reasons,
-        "open_supersessions": [json.loads(event.details) for event in open_supersessions],
+        "open_supersessions": [_supersession(event) for event in open_supersessions],
         "superseded_by": latest_supersession,
         "proactive_review": state in REVIEW_QUEUE_STATES,
+    }
+
+
+def _supersession(event: DecisionLifecycleEvent) -> dict[str, Any]:
+    """Event details without the evidence itself, which never leaves HLA."""
+    return {
+        key: value
+        for key, value in json.loads(event.details).items()
+        if key != "superseding_evidence"
     }
 
 
@@ -656,6 +793,7 @@ def serialize_follow_up(
     payload: dict[str, Any] = {
         "follow_up_id": follow_up.follow_up_id,
         "decision_id": follow_up.decision_id,
+        "corrects_follow_up_id": follow_up.corrects_follow_up_id,
         "observed_at": follow_up.observed_at.isoformat(),
         "observation_period": follow_up.observation_period,
         "realized_result": follow_up.realized_result,
@@ -770,6 +908,11 @@ def serialize_decision(
     include_snapshot: bool = False,
 ) -> dict[str, Any]:
     events = lifecycle_events or []
+    corrected_by = {
+        item.corrects_follow_up_id: item.follow_up_id
+        for item in follow_ups
+        if item.corrects_follow_up_id is not None
+    }
     payload: dict[str, Any] = {
         "decision_id": record.decision_id,
         "decision_key": record.decision_key,
@@ -791,6 +934,7 @@ def serialize_decision(
         "decided_at": record.effective_decided_at.isoformat(),
         "entry_mode": "retrospective" if record.is_retrospective else "contemporaneous",
         "retrospective_basis": record.retrospective_basis,
+        "work_ref": record.work_ref,
         "follow_up_due_on": record.follow_up_due_on.isoformat(),
         "created_at": record.created_at.isoformat(),
         "status": "followed_up" if follow_ups else "awaiting_follow_up",
@@ -801,7 +945,10 @@ def serialize_decision(
         ),
         "history": [serialize_lifecycle_event(event) for event in events],
         "follow_ups": [
-            serialize_follow_up(item, success=evaluate_follow_up_success(record, item))
+            {
+                **serialize_follow_up(item, success=evaluate_follow_up_success(record, item)),
+                "corrected_by": corrected_by.get(item.follow_up_id),
+            }
             for item in follow_ups
         ],
     }

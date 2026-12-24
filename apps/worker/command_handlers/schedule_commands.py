@@ -12,6 +12,7 @@ from apps.worker.control_plane import (
     _set_worker_queue_depth,
     _watch_schedule_dispatches,
 )
+from apps.worker.decision_evidence_trace import DecisionEvidenceTraceRunner
 from apps.worker.ops import ScheduledBackupRunner, start_worker_metrics_server
 from apps.worker.runtime import WorkerRuntime
 from apps.worker.serialization import _write_json
@@ -141,6 +142,11 @@ def _run_watch_loop(
         assessment_runner=BatteryPlanAssessmentRunner(
             runtime.settings,
             build_services=lambda: _build_reporting_runtime(runtime),
+            control_plane=runtime.config_repository,
+            logger=runtime.logger,
+        ),
+        evidence_trace_runner=DecisionEvidenceTraceRunner(
+            runtime.settings,
             control_plane=runtime.config_repository,
             logger=runtime.logger,
         ),

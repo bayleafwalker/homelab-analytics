@@ -22,7 +22,7 @@ A failure is logged and retried later; it never leaves the loop.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -87,7 +87,8 @@ def publish_and_record_battery_plan(
     # Imported here: the command handlers import this module.
     from apps.worker.command_handlers.decision_commands import trace_decision_evidence
 
-    profile_status = transformation_service.battery_plan_profile_loader().status
+    resolution = transformation_service.battery_plan_profile_loader()
+    profile_status = resolution.status
     if assessed is None:
         record_profile_status(
             control_plane,
@@ -95,6 +96,7 @@ def publish_and_record_battery_plan(
             status=profile_status,
             now=transformation_service.clock(),
         )
+    replaced = read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_TABLE)
     earlier_events = _record_published(transformation_service, control_plane)
     result = publish_battery_plan_outcome(
         transformation_service,
@@ -105,7 +107,15 @@ def publish_and_record_battery_plan(
     trace = trace_decision_evidence(
         control_plane, reporting_service, decision_key=BATTERY_PLAN_DECISION_KEY
     )
-    events = [*earlier_events, *_record_published(transformation_service, control_plane)]
+    events = [
+        *earlier_events,
+        *_record_published(
+            transformation_service,
+            control_plane,
+            replaced=replaced,
+            excludes=resolution.excludes,
+        ),
+    ]
     if assessed is None:
         _drop_answered_checks(control_plane, result.outcomes)
     return {
@@ -120,12 +130,18 @@ def publish_and_record_battery_plan(
 
 
 def _record_published(
-    transformation_service: TransformationService, control_plane: ControlPlaneStore
+    transformation_service: TransformationService,
+    control_plane: ControlPlaneStore,
+    *,
+    replaced: Sequence[Mapping[str, Any]] = (),
+    excludes: Callable[[str], bool] | None = None,
 ) -> list[str]:
     return record_assessment_outcomes(
         control_plane,
         read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_TABLE),
         read_warehouse_mart(transformation_service, MART_BATTERY_PLAN_OUTCOME_VALUES_TABLE),
+        replaced=replaced,
+        excludes=excludes,
     )
 
 
@@ -262,7 +278,7 @@ class BatteryPlanAssessmentRunner:
             "waiting_months": [held.month for held in plan.waiting_months],
             "source_current": not plan.source_not_current,
         }
-        if plan.needs_write or self._unrecorded(plan.rows, now):
+        if plan.needs_write or self._unrecorded(plan.rows, resolution, now):
             transformation_service, reporting_service = self._build_services()
             try:
                 published = publish_and_record_battery_plan(
@@ -300,10 +316,16 @@ class BatteryPlanAssessmentRunner:
             )
         }
 
-    def _unrecorded(self, rows: BatteryPlanOutcomeRows, now: datetime) -> bool:
+    def _unrecorded(
+        self, rows: BatteryPlanOutcomeRows, resolution: BatteryPlanProfileResolution, now: datetime
+    ) -> bool:
         return isinstance(self._control_plane, AssessmentOutcomeStore) and bool(
             pending_assessment_revisions(
-                self._control_plane, rows.summaries, rows.values, recorded_at=now
+                self._control_plane,
+                rows.summaries,
+                rows.values,
+                recorded_at=now,
+                excludes=resolution.excludes,
             )
         )
 

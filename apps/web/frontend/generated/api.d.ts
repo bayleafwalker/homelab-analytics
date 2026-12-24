@@ -2437,7 +2437,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Decision Follow Up */
+        /**
+         * Create Decision Follow Up
+         * @description Record what was observed. Repeating a request returns the stored follow-up.
+         */
         post: operations["create_decision_follow_up_control_decisions__decision_id__follow_ups_post"];
         delete?: never;
         options?: never;
@@ -5221,12 +5224,17 @@ export interface components {
             subject_row_ref?: string | null;
             /** Uncertainty */
             uncertainty?: string | null;
+            /**
+             * Work Ref
+             * @description Your own reference to the work this decision belongs to, such as an issue. It is exported as given; HLA never fills it in.
+             */
+            work_ref?: string | null;
         };
         /** DecisionFollowUpCreateRequest */
         DecisionFollowUpCreateRequest: {
             /**
              * Attention Minutes
-             * @description Operator minutes spent on this review; omit when unknown (never zero).
+             * @description Operator minutes spent on this review; omit when unknown (never zero). On a correction: the corrected total, or omit to keep the earlier figure.
              */
             attention_minutes?: number | null;
             /** Attribution Hypothesis */
@@ -5240,6 +5248,11 @@ export interface components {
             baseline_value_key?: string | null;
             /** Confounders */
             confounders?: string[];
+            /**
+             * Corrects Follow Up Id
+             * @description The follow-up of this decision that this one corrects; both stay readable.
+             */
+            corrects_follow_up_id?: string | null;
             /** Estimated Baseline Basis */
             estimated_baseline_basis?: string | null;
             /**
@@ -13079,6 +13092,13 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same follow-up was already recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Successful Response */
             201: {
                 headers: {

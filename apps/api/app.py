@@ -496,6 +496,7 @@ def create_app(
         reporting_service = ReportingService(
             transformation_service,
             extension_registry=container.extension_registry,
+            control_plane_store=container.control_plane_store,
         )
 
     resolved_config_repository = container.control_plane_store

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -100,6 +102,17 @@ class SubjectTable:
 
 def ledger(temp_dir: str) -> IngestionConfigRepository:
     return IngestionConfigRepository(Path(temp_dir) / "config.db")
+
+
+def forget_announced_evidence(root: Path) -> None:
+    """Make every trace event look like one written by release 0.2.0 or earlier."""
+    with closing(sqlite3.connect(root / "config.db")) as connection:
+        connection.execute(
+            "UPDATE decision_lifecycle_events"
+            " SET details = json_remove(details, '$.superseding_evidence', '$.restored')"
+            " WHERE event_kind = 'evidence_superseded'"
+        )
+        connection.commit()
 
 
 definition_lookup = get_decision_definition

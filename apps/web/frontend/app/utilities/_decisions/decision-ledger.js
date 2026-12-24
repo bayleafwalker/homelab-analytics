@@ -184,6 +184,17 @@ export function DecisionForm({ action, decision, period, rowRef, reasonCodes, id
           </label>
           <input id={`decision-basis-${suffix}`} name="retrospective_basis" type="text" />
         </div>
+        <div className="field spanTwo">
+          <label htmlFor={`decision-work-${suffix}`}>
+            Related work <span className="muted">(optional, e.g. owner/repo#12)</span>
+          </label>
+          <input
+            id={`decision-work-${suffix}`}
+            name="work_ref"
+            type="text"
+            maxLength={200}
+          />
+        </div>
       </div>
       {reasonCodes.length > 0 ? (
         <fieldset className="stack">
@@ -212,9 +223,23 @@ function FollowUpForm({ basePath, record }) {
   const baselineKeys = Object.keys(baselineValues).filter(
     (key) => baselineValues[key]?.value !== null && baselineValues[key]?.value !== undefined
   );
+  const correctable = record.follow_ups.filter((followUp) => !followUp.corrected_by);
   return (
     <form className="stack" action={`${basePath}/decisions/${id}/follow-ups`} method="post">
       <div className="formGrid">
+        {correctable.length > 0 ? (
+          <div className="field spanTwo">
+            <label htmlFor={`fu-corrects-${id}`}>Corrects an earlier follow-up</label>
+            <select id={`fu-corrects-${id}`} name="corrects_follow_up_id">
+              <option value="">— no, this is a new review</option>
+              {correctable.map((followUp) => (
+                <option key={followUp.follow_up_id} value={followUp.follow_up_id}>
+                  {followUp.observed_at}: {followUp.realized_result}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
         <div className="field">
           <label htmlFor={`fu-observed-${id}`}>Observed at</label>
           <input id={`fu-observed-${id}`} name="observed_at" type="datetime-local" required />
@@ -451,12 +476,15 @@ export function DecisionHistory({ records, canDecide, basePath }) {
               By {record.actor.actor}
               {record.actor.authenticated ? "" : " (identity disabled — unauthenticated)"} on{" "}
               {record.created_at}.
+              {record.work_ref ? ` Related work: ${record.work_ref}.` : ""}
               {record.evidence_gaps_acknowledged.length > 0
                 ? ` Gaps acknowledged: ${record.evidence_gaps_acknowledged.join(", ")}.`
                 : ""}
             </p>
             {record.follow_ups.map((followUp) => (
               <div className="muted" key={followUp.follow_up_id}>
+                {followUp.corrected_by ? "[Corrected later] " : ""}
+                {followUp.corrects_follow_up_id ? "[Correction] " : ""}
                 Observed {followUp.observed_at}: {followUp.realized_result} (
                 {followUp.evidence_effect}
                 {followUp.realized_value_eur
