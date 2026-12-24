@@ -18,6 +18,10 @@ class BlobStore(Protocol):
     def read_bytes(self, locator: str) -> bytes:
         ...
 
+    def locate(self, relative_path: str) -> str:
+        """The locator write_bytes returns for this path."""
+        ...
+
 
 class FilesystemBlobStore:
     def __init__(self, root: Path) -> None:
@@ -41,6 +45,9 @@ class FilesystemBlobStore:
     def read_bytes(self, locator: str) -> bytes:
         return Path(locator).read_bytes()
 
+    def locate(self, relative_path: str) -> str:
+        return str(self.root / relative_path)
+
 
 class InMemoryBlobStore:
     def __init__(self) -> None:
@@ -53,3 +60,6 @@ class InMemoryBlobStore:
 
     def read_bytes(self, locator: str) -> bytes:
         return self._objects[locator]
+
+    def locate(self, relative_path: str) -> str:
+        return f"memory://{relative_path}"

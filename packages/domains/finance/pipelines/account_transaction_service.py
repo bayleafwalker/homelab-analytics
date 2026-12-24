@@ -16,6 +16,7 @@ from packages.domains.finance.pipelines.op_account_export import (
     convert_op_export,
     is_op_export,
 )
+from packages.pipelines.account_overlap import booked_rows, overlap_refusal
 from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
 from packages.pipelines.run_context import RunControlContext
 from packages.storage.blob import BlobStore, FilesystemBlobStore
@@ -128,18 +129,9 @@ class AccountTransactionService:
         booked: dict[str, set] = {}
         for row in incoming:
             booked.setdefault(row.provider_transaction_ref, set()).add(row.amount)
-        first = min(row.booked_at for row in incoming)
-        last = max(row.booked_at for row in incoming)
-        unreferenced: set = set()
         # Every dataset: a configured import loads the same account facts.
-        for run in self.metadata_repository.list_runs():
-            for row in self._transactions_of(run):
-                if (
-                    not row.provider_transaction_ref
-                    and row.account_id == account
-                    and first <= row.booked_at <= last
-                ):
-                    unreferenced.add((row.booked_at, row.counterparty_name, row.amount))
+        for rows in booked_rows(self.metadata_repository, self.blob_store):
+            for row in rows:
                 amounts = booked.get(row.provider_transaction_ref)
                 if not row.provider_transaction_ref or amounts is None:
                     continue
@@ -153,25 +145,15 @@ class AccountTransactionService:
                         "Nothing was imported: a booking reference in this file is "
                         "already imported with a different amount."
                     )
-        if unreferenced:
-            # Nothing can tell whether these are the same bookings.
-            raise UploadRefused(
-                f"Nothing was imported: account '{account}' already has "
-                f"{len(unreferenced)} bookings without a bank reference between "
-                f"{first} and {last}, and importing this file could count them twice. "
-                f"Export a period that starts after "
-                f"{max(row[0] for row in unreferenced)} and upload that."
-            )
-
-    def _transactions_of(self, run: IngestionRunRecord) -> list[CanonicalTransaction]:
-        """The run's account transactions; none if it holds something else."""
-        try:
-            rows = self.get_canonical_transactions(run.run_id)
-        except (KeyError, ValueError, ArithmeticError, OSError):
-            if run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
-                raise
-            return []
-        return rows
+        # Refused before anything lands, unlike other routes' rejected runs.
+        refusal = overlap_refusal(
+            canonical,
+            [column.name for column in ACCOUNT_TRANSACTION_CONTRACT.columns],
+            self.metadata_repository,
+            self.blob_store,
+        )
+        if refusal is not None:
+            raise UploadRefused(refusal)
 
     def list_runs(self) -> list[IngestionRunRecord]:
         return self.metadata_repository.list_runs(

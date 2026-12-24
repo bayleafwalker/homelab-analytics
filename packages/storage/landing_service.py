@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from packages.pipelines.account_overlap import overlap_refusal
 from packages.pipelines.csv_validation import (
     DatasetContract,
     ValidationIssue,
@@ -146,6 +147,24 @@ class LandingService:
                                 f" {existing_run.run_id}."
                             ),
                         ),
+                    ],
+                )
+
+        # Every route that books account transactions lands here.
+        if self.metadata_repository is not None and validation.passed:
+            refusal = overlap_refusal(
+                canonical_source_bytes or validation_source_bytes,
+                validation.header,
+                self.metadata_repository,
+                self.blob_store,
+            )
+            if refusal is not None:
+                validation = ValidationResult(
+                    header=validation.header,
+                    row_count=validation.row_count,
+                    issues=[
+                        *validation.issues,
+                        ValidationIssue(code="overlapping_account_period", message=refusal),
                     ],
                 )
 

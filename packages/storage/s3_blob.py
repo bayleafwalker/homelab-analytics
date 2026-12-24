@@ -37,6 +37,9 @@ class S3BlobStore:
         self._client.put_object(Bucket=self.bucket, Key=key, Body=content)
         return f"s3://{self.bucket}/{key}"
 
+    def locate(self, relative_path: str) -> str:
+        return f"s3://{self.bucket}/{self._build_key(relative_path)}"
+
     def read_bytes(self, locator: str) -> bytes:
         bucket, key = self._resolve_locator(locator)
         response = self._client.get_object(Bucket=bucket, Key=key)
