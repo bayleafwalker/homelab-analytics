@@ -72,7 +72,7 @@ function Question({ question, canAnswer }) {
         </p>
       ))}
       <p className="muted" style={{ margin: 0 }}>
-        Until you answer, {question.accounts.every((a) => a.count === 1) ? "it counts" : "they count"} twice.
+        If it is yours, {question.accounts.every((a) => a.count === 1) ? "it counts" : "they count"} twice until you say so.
       </p>
       {canAnswer ? (
         <div className="buttonRow">

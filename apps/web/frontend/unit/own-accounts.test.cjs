@@ -70,7 +70,7 @@ test("a question says what matches, and a reader gets no buttons", () => {
   const html = render(view.OwnAccountSection, { questions: [question], answers: [], canAnswer: true });
   assert.match(html, /Is the account ending 7741 yours\?/);
   assert.match(html, /3 payments to Example Card Company \(1234\.50 EUR\) match money in on Card\./);
-  assert.match(html, /Until you answer, they count twice\./);
+  assert.match(html, /If it is yours, they count twice until you say so\./);
   assert.match(html, /href="\/review\/own-account\?run=r1&amp;row=2&amp;account=Card"[^>]*>Yes, it is Card</);
   assert.match(html, /action="\/review\/own-account\/answer" method="post"/);
   assert.match(html, /name="account_id" value=""/);
