@@ -49,6 +49,7 @@ from packages.domains.finance.pipelines.subscriptions import (
 from packages.domains.finance.pipelines.transaction_models import (
     TRANSFORMATION_AUDIT_TABLE,
 )
+from packages.domains.finance.pipelines.transaction_recompute import read_taken_back
 from packages.domains.finance.pipelines.transformation_budgets import budget_target_facts
 from packages.domains.finance.pipelines.transformation_contract_prices import (
     contract_price_facts,
@@ -57,6 +58,7 @@ from packages.domains.finance.pipelines.transformation_loans import loan_repayme
 from packages.domains.finance.pipelines.transformation_subscriptions import (
     subscription_facts,
 )
+from packages.pipelines.runs_in_force import ImportTakenBack, taken_back_run_ids
 from packages.storage.duckdb_store import DimensionDefinition, DuckDBStore
 
 _logger = logging.getLogger("homelab_analytics.imported_files")
@@ -542,6 +544,58 @@ def kept_file_bytes(blob_store: Any, run: Any) -> bytes:
     return blob_store.read_bytes(manifest.get("canonical_path") or run.raw_path)
 
 
+def keep_imported_file(
+    transformation_service: Any,
+    rows: list[dict[str, Any]],
+    *,
+    run: Any,
+    kind: FileKind,
+) -> None:
+    """Keep the rows of a file that was loaded before they were kept."""
+    store = transformation_service.store
+    with store.atomic():
+        add_imported_file(
+            store,
+            kind,
+            rows,
+            run_id=run.run_id,
+            landed_at=run.created_at,
+            source_system=run.source_name,
+        )
+
+
+def load_imported_file(
+    transformation_service: Any,
+    rows: list[dict[str, Any]],
+    *,
+    run: Any,
+    kind: FileKind,
+) -> int:
+    """Keep the file's rows and rebuild its kind, as one transaction."""
+    store = transformation_service.store
+    with store.atomic():
+        metadata = transformation_service._run_metadata_store
+        taken_back = (
+            read_taken_back(store) if metadata is None else taken_back_run_ids(metadata)
+        )
+        # Asked while holding the write lock: it may have been taken back since
+        # it was uploaded.
+        if run.run_id in taken_back:
+            raise ImportTakenBack(run.run_id)
+        keep_imported_file(transformation_service, rows, run=run, kind=kind)
+        rebuild_imported_files(store, {kind.name}, taken_back)
+    distinct = len({fact[kind.fact_key] for fact in kind.facts(rows, None)})
+    transformation_service._record_lineage(
+        run_id=run.run_id,
+        source_system=run.source_name,
+        records=[
+            (kind.dimension.table_name, "dimension", len(kind.dimensions(rows))),
+            (kind.fact_table, "fact", distinct),
+        ],
+    )
+    return distinct
+
+
 def read_imported_files(
     metadata_repository: Any, blob_store: Any, transformation_service: Any
 ) -> tuple[list[str], list[str]]:
@@ -565,7 +619,7 @@ def read_imported_files(
             )
             unreadable.append(run.run_id)
             continue
-        transformation_service.keep_imported_file(rows, run=run, kind=kind)
+        keep_imported_file(transformation_service, rows, run=run, kind=kind)
         read.append(run.run_id)
     return read, unreadable
 

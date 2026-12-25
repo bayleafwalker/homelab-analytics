@@ -16,6 +16,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
 )
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
+from packages.pipelines import promotion_registry
 from packages.pipelines.reporting_service import ReportingAccessMode, ReportingService
 from packages.pipelines.transformation_service import TransformationService
 from packages.storage.duckdb_store import DuckDBStore, WarehouseBusyError
@@ -105,12 +106,12 @@ def test_busy_warehouse_keeps_the_run_and_a_repeat_finishes_it(
 ) -> None:
     install = Install(tmp_path)
     client = install.client()
-    loader = {
-        "account": "load_transactions",
-        "subscriptions": "load_subscriptions",
-        "contract_prices": "load_contract_prices",
-    }[kind]
-    _fail_once(monkeypatch, TransformationService, loader, WarehouseBusyError("warehouse.duckdb", 4, RuntimeError("locked")))
+    target, loader = (
+        (TransformationService, "load_transactions")
+        if kind == "account"
+        else (promotion_registry, "load_imported_file")
+    )
+    _fail_once(monkeypatch, target, loader, WarehouseBusyError("warehouse.duckdb", 4, RuntimeError("locked")))
 
     saved = _upload(client, kind)
     assert saved.status_code == 201, saved.text

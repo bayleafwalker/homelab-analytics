@@ -10,6 +10,7 @@ from packages.pipelines.imported_files import (
     file_outcome,
     is_imported,
     kept_file_bytes,
+    load_imported_file,
     read_imported_files,
     repeated_rows,
 )
@@ -185,7 +186,8 @@ def run_canonical_promotion(
             )
     try:
         facts_loaded = (
-            transformation_service.load_imported_file(row_dicts, run=run, kind=kind)
+            load_imported_file(
+                transformation_service, row_dicts, run=run, kind=kind)
             if kind is not None
             else processor.load_rows(
                 transformation_service, row_dicts, run_id, run.source_name

@@ -13,8 +13,8 @@ from packages.domains.finance.pipelines.loan_models import (
     loan_repayment_id,
 )
 from packages.pipelines import import_changes as settling
+from packages.pipelines import promotion_registry
 from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
-from packages.pipelines.transformation_service import TransformationService
 from packages.pipelines.warehouse_upgrade import run_warehouse_upgrade
 from packages.shared.settings import AppSettings
 from packages.storage.blob import FilesystemBlobStore
@@ -190,7 +190,7 @@ def test_a_run_stuck_on_a_repeated_row_is_finished_by_one_retry(
     home: Household, other: Household, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     imported(home, kind, source(kind, 1, 2))
-    _fail_once(monkeypatch, TransformationService, "load_imported_file", RuntimeError("old 500"))
+    _fail_once(monkeypatch, promotion_registry, "load_imported_file", RuntimeError("old 500"))
     assert upload(home, kind, source(kind, 2, 3)).status_code == 500
     run = home.client.get("/runs").json()["runs"][0]["run_id"]
     assert home.run(run)["awaiting_reports"] is True
@@ -245,16 +245,16 @@ def test_taken_back_while_it_is_still_importing(
 ) -> None:
     for household in (home, other):
         imported(household, kind, source(kind, 1, 2))
-    original = TransformationService.load_imported_file
+    original = promotion_registry.load_imported_file
     second_client = Household.__new__(Household)
     second_client.client = home.install.client()
 
-    def taken_back_first(self, rows, **kwargs):
-        monkeypatch.setattr(TransformationService, "load_imported_file", original)
+    def taken_back_first(service, rows, **kwargs):
+        monkeypatch.setattr(promotion_registry, "load_imported_file", original)
         assert second_client.take_back(kwargs["run"].run_id).status_code == 200
-        return original(self, rows, **kwargs)
+        return original(service, rows, **kwargs)
 
-    monkeypatch.setattr(TransformationService, "load_imported_file", taken_back_first)
+    monkeypatch.setattr(promotion_registry, "load_imported_file", taken_back_first)
     response = upload(home, kind, source(kind, (2, 1), 3))
     assert response.json()["promotion"]["skip_reason"] == "this import was taken back"
     run = response.json()["run"]["run_id"]
