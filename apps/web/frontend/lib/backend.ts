@@ -586,13 +586,23 @@ export async function getRun(runId: PathValue<"/runs/{run_id}", "run_id">) {
 }
 
 // The questions and answers about account numbers. A page is worth showing
-// without them, so a failure is an empty list.
+// without them, so a failure is empty lists; Review says that it failed.
 export async function getOwnAccounts() {
-  const { response, data } = await backendJsonRequest("get", "/own-accounts", {
-    cookieHeader: cookies().toString()
-  });
-  const found = response.ok ? data : null;
-  return { questions: found?.questions ?? [], answers: found?.answers ?? [] };
+  try {
+    const { response, data } = await backendJsonRequest("get", "/own-accounts", {
+      cookieHeader: cookies().toString()
+    });
+    if (response.ok && data) {
+      return {
+        questions: data.questions ?? [],
+        answers: data.answers ?? [],
+        failed: false
+      };
+    }
+  } catch {
+    // Unreachable: the same as a refusal.
+  }
+  return { questions: [], answers: [], failed: true };
 }
 
 // The months "yes" would change, or null.

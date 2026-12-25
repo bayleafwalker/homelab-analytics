@@ -1,6 +1,11 @@
 import { AppShell } from "@/components/app-shell";
 import { AttentionPill, AttentionTitle } from "@/components/attention-items";
-import { OwnAccountResult, OwnAccountSection, ownAccountError } from "@/components/own-accounts";
+import {
+  OwnAccountChanged,
+  OwnAccountResult,
+  OwnAccountSection,
+  ownAccountError,
+} from "@/components/own-accounts";
 import {
   getAttentionItems,
   getCategoryDimension,
@@ -47,20 +52,18 @@ export default async function ReviewPage({ searchParams }) {
       {error && <div className="errorBanner">{error}</div>}
 
       {ownError && <div className="errorBanner">{ownError}</div>}
-      {searchParams?.own === "taken-back" && (
-        <div className="successBanner">Taken back. The figures are as before your answer.</div>
-      )}
-      {searchParams?.own === "brought-back" && (
-        <div className="successBanner">Brought back. Your answer counts again.</div>
-      )}
-      {searchParams?.later && (
-        <div className="successBanner">The figures will follow in a moment.</div>
+      <OwnAccountChanged change={searchParams?.own} later={Boolean(searchParams?.later)} />
+      {own.failed && (
+        <div className="errorBanner" id="own-accounts">
+          The questions about your own accounts couldn&apos;t be loaded. Reload the page to try again.
+        </div>
       )}
 
       <div className="stack">
         <OwnAccountResult
           answer={own.answers.find((item) => item.answer_id === searchParams?.answered)}
           canAnswer={canAnswer}
+          later={Boolean(searchParams?.later)}
         />
         <OwnAccountSection questions={own.questions} answers={own.answers} canAnswer={canAnswer} />
         <article className="panel section">

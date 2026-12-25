@@ -365,6 +365,8 @@ class OwnAccountAnswerModel(BaseModel):
     own: bool
     account_id: str | None = None
     taken_back: bool
+    # No booking of the answered account counts now.
+    no_file: bool
     changes: list[OwnAccountChangeModel]
     left_out_count: int
     left_out_totals: list[OwnAccountTotalModel]

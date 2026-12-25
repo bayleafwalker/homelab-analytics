@@ -404,6 +404,16 @@ def describe_answers(
         moved[str(row["target_id"])].append(row)
     described = []
     for answer in sorted(answers, key=lambda a: a.records[-1].seq, reverse=True):
+        account_id = answer.said.get("account_id")
+        no_file = bool(
+            answer.value
+            and answer.value.get("own")
+            and not warehouse.store.fetchall(
+                f"SELECT 1 FROM {FACT_TRANSACTION_CURRENT_TABLE} WHERE "
+                f"{account_identity('account_id')} = {account_identity('?')} LIMIT 1",
+                [account_id],
+            )
+        )
         rows = moved.get(answer.target_id, [])
         left_out = [(r["currency"], -r["amount"]) for r in rows if r["found"]]
         described.append(
@@ -412,7 +422,8 @@ def describe_answers(
                 "ends": ends(answer.number),
                 "payee": payees.get(answer.number, ""),
                 "own": bool(answer.said.get("own")),
-                "account_id": answer.said.get("account_id"),
+                "account_id": account_id,
+                "no_file": no_file,
                 "taken_back": answer.value is None,
                 "changes": _history(answer.records),
                 "left_out_count": len(left_out),
