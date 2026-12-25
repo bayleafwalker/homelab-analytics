@@ -22,6 +22,7 @@ export const BUCKET_COLOR = {
   spending: "var(--accent-cool)",
   occasional: "var(--accent-warm)",
   kept: "var(--accent)",
+  transfers: "var(--line-strong)",
 };
 
 const COLUMN_HEADINGS = ["Came from", "Money in", "Went to", "Paid to"];

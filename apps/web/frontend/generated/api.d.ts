@@ -4871,15 +4871,23 @@ export interface components {
             net: string;
             /** Transfers */
             transfers: string;
+            /** Transfers In */
+            transfers_in: string;
+            /** Transfers Out */
+            transfers_out: string;
         };
         /** CashflowMapTransfer */
         CashflowMapTransfer: {
             /** Amount */
             amount: string;
-            /** Expense Counterparty */
-            expense_counterparty: string;
-            /** Income Counterparty */
-            income_counterparty: string;
+            /** Expense Account */
+            expense_account: string | null;
+            /** Expense Booked At */
+            expense_booked_at: string | null;
+            /** Income Account */
+            income_account: string | null;
+            /** Income Booked At */
+            income_booked_at: string | null;
         };
         /** CashflowMapTrendPoint */
         CashflowMapTrendPoint: {

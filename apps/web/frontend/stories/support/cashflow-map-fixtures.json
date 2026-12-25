@@ -21,14 +21,16 @@
   "include_transfers": false,
   "grouping": "counterparty",
   "totals": {
-   "income": "4343.35",
-   "expense": "1868.37",
+   "income": "3200.00",
+   "expense": "725.02",
    "net": "2474.98",
    "mapped_income": "3200.00",
    "mapped_expense": "725.02",
    "kept": "2474.98",
    "drawn_from_savings": "0.00",
-   "transfers": "1143.35"
+   "transfers": "1143.35",
+   "transfers_in": "1143.35",
+   "transfers_out": "1143.35"
   },
   "nodes": [
    {
@@ -102,7 +104,7 @@
    },
    {
     "id": "out:op-korttiyhti-oyj",
-    "label": "OP-Korttiyhti\u00f6 Oyj",
+    "label": "OP-Korttiyhtiö Oyj",
     "column": 3,
     "kind": "counterparty",
     "amount": "229.37",
@@ -382,13 +384,17 @@
   ],
   "transfers": [
    {
-    "income_counterparty": "Demo Personal Household",
-    "expense_counterparty": "Demo Shared Household",
+    "expense_account": "Demo Shared Household",
+    "income_account": "Demo Personal Household",
+    "expense_booked_at": "2025-12-05",
+    "income_booked_at": "2025-12-05",
     "amount": "978.27"
    },
    {
-    "income_counterparty": "Google Pay deposit by *8221",
-    "expense_counterparty": "Revolut Top Up",
+    "expense_account": "Revolut Top Up",
+    "income_account": "Google Pay deposit by *8221",
+    "expense_booked_at": "2025-12-05",
+    "income_booked_at": "2025-12-05",
     "amount": "165.08"
    }
   ],
@@ -401,7 +407,7 @@
    {
     "code": "transfers_excluded",
     "severity": "info",
-    "message": "2 matching in/out pair(s) totalling 1143.35 look like moves between your own accounts and are left out of the map."
+    "message": "2 transfer(s) between your own accounts totalling 1143.35 are not counted as income or spending."
    },
    {
     "code": "uncategorised",
@@ -413,7 +419,8 @@
    "publications": [
     "mart_monthly_cashflow",
     "mart_monthly_cashflow_by_counterparty",
-    "mart_spend_by_category_monthly"
+    "mart_spend_by_category_monthly",
+    "mart_own_account_transfers"
    ],
    "data_through": "2025-12",
    "transaction_count": 12
@@ -441,7 +448,9 @@
    "mapped_expense": "3679.02",
    "kept": "1499.10",
    "drawn_from_savings": "0.00",
-   "transfers": "0.00"
+   "transfers": "0.00",
+   "transfers_in": "0.00",
+   "transfers_out": "0.00"
   },
   "nodes": [
    {
@@ -896,7 +905,8 @@
    "publications": [
     "mart_monthly_cashflow",
     "mart_monthly_cashflow_by_counterparty",
-    "mart_spend_by_category_monthly"
+    "mart_spend_by_category_monthly",
+    "mart_own_account_transfers"
    ],
    "data_through": "2026-05",
    "transaction_count": 41
@@ -920,7 +930,9 @@
    "mapped_expense": "2950.00",
    "kept": "0.00",
    "drawn_from_savings": "850.00",
-   "transfers": "0.00"
+   "transfers": "0.00",
+   "transfers_in": "0.00",
+   "transfers_out": "0.00"
   },
   "nodes": [
    {
@@ -1044,7 +1056,8 @@
    "publications": [
     "mart_monthly_cashflow",
     "mart_monthly_cashflow_by_counterparty",
-    "mart_spend_by_category_monthly"
+    "mart_spend_by_category_monthly",
+    "mart_own_account_transfers"
    ],
    "data_through": "2026-03",
    "transaction_count": 9
@@ -1066,7 +1079,9 @@
    "mapped_expense": "0.00",
    "kept": "0.00",
    "drawn_from_savings": "0.00",
-   "transfers": "0.00"
+   "transfers": "0.00",
+   "transfers_in": "0.00",
+   "transfers_out": "0.00"
   },
   "nodes": [],
   "links": [],
@@ -1082,7 +1097,8 @@
    "publications": [
     "mart_monthly_cashflow",
     "mart_monthly_cashflow_by_counterparty",
-    "mart_spend_by_category_monthly"
+    "mart_spend_by_category_monthly",
+    "mart_own_account_transfers"
    ],
    "data_through": null,
    "transaction_count": 0
@@ -1106,7 +1122,9 @@
    "mapped_expense": "430.00",
    "kept": "770.00",
    "drawn_from_savings": "0.00",
-   "transfers": "0.00"
+   "transfers": "0.00",
+   "transfers_in": "0.00",
+   "transfers_out": "0.00"
   },
   "nodes": [
    {
@@ -1209,7 +1227,8 @@
    "publications": [
     "mart_monthly_cashflow",
     "mart_monthly_cashflow_by_counterparty",
-    "mart_spend_by_category_monthly"
+    "mart_spend_by_category_monthly",
+    "mart_own_account_transfers"
    ],
    "data_through": "2026-09",
    "transaction_count": 2

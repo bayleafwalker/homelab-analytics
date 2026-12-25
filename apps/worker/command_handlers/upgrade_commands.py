@@ -36,6 +36,12 @@ def handle_upgrade_warehouse(
     _write_json(output, receipt)
     if code == 0 and receipt.get("differences"):
         error_output.write("upgrade-warehouse warning: " + "; ".join(receipt["differences"]) + "\n")
+    if receipt.get("transfer_links_error") or receipt.get("imports_unreadable"):
+        error_output.write(
+            "upgrade-warehouse warning: transfers between own accounts in earlier imports "
+            "may still be counted as income and spending; the next start tries again. "
+            f"{receipt.get('transfer_links_error') or receipt['imports_unreadable']}\n"
+        )
     if code != 0:
         error_output.write(f"upgrade-warehouse {receipt['status']}: {receipt['error']}\n")
         if receipt.get("copy"):
