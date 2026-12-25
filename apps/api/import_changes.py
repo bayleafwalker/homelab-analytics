@@ -38,6 +38,7 @@ from packages.pipelines.imported_files import (
     uncounted_outcome,
     uncounted_reason,
 )
+from packages.pipelines.own_number_figures import reopen_stale_figures
 from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.reporting_snapshots import run_on_warehouse
 from packages.pipelines.run_context import read_run_manifest
@@ -218,6 +219,7 @@ class ImportChanges:
             read_own_number_payments(self._service, self._transformation)
             # Likewise the rows of files that an earlier release loaded.
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
+            reopen_stale_figures(self._transformation, self._reporting, self._runs)
             return settle_import_changes(self._transformation, self._reporting, self._runs)
         finally:
             self._lock.release()

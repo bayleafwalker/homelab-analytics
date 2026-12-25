@@ -14,11 +14,21 @@ import pytest
 
 import apps.api.import_changes as api_changes
 import packages.pipelines.import_changes as settling
-from packages.domains.finance.pipelines import own_numbers
+from packages.domains.finance.pipelines import own_number_links, own_numbers
 from packages.pipelines.runs_in_force import OWN_ACCOUNT
 from packages.storage.change_record import ChangeRequest
 from packages.storage.run_metadata import RunMetadataRepository
-from tests.own_number_support import CARD, CURRENT, NORMAL, Cards
+from tests.own_number_support import (
+    CARD,
+    CARD_COMPANY,
+    CURRENT,
+    NORMAL,
+    NUMBER,
+    OTHER_NUMBER,
+    Cards,
+    account_export,
+    card_export,
+)
 from tests.take_back_support import assert_same_figures
 from tests.test_attention_record_api import DuckPublicationStore
 from tests.test_saved_uploads import _fail_once
@@ -112,6 +122,157 @@ def _record(root: Path, own: bool) -> None:
             request_id="said",
         )
     )
+
+
+def _as_an_earlier_release(household: Cards, monkeypatch: pytest.MonkeyPatch, act: Any) -> None:
+    """``act`` as the release before the answers: no pairs, the marks move on."""
+    with monkeypatch.context() as earlier:
+        earlier.setattr(own_number_links, "number_pairs", lambda store: set())
+        earlier.setattr(own_numbers, "_write_payments", lambda *args: None)
+        earlier.setattr(api_changes, "reopen_stale_figures", lambda *args: None)
+        act(household)
+
+
+def _take_back_and_load_again(household: Cards) -> None:
+    [run] = [
+        run["run_id"]
+        for run in household.client.get("/runs").json()["runs"]
+        if run["file_name"] == "current.csv"
+    ]
+    assert household.take_back(run).status_code == 200
+    household.imported(CURRENT, "current.csv", "Current")
+
+
+@pytest.mark.parametrize("stop", [None, "after the rows are written", "while publishing"])
+def test_figures_an_earlier_release_computed_are_computed_again_at_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop: str | None
+) -> None:
+    home, other = Cards(tmp_path / "home"), Cards(tmp_path / "other")
+    for household in (home, other):
+        _load(household)
+        household.answered()
+    _as_an_earlier_release(home, monkeypatch, _take_back_and_load_again)
+    _take_back_and_load_again(other)
+    assert home.months() != other.months()
+
+    if stop:
+        monkeypatch.setattr(
+            "apps.api.import_changes.ImportChanges._continue_later", lambda self: None
+        )
+        target, name = _STOPS[stop]
+        _fail_once(monkeypatch, target, name, RuntimeError("killed"))
+        home.restart()
+    home.restart()
+
+    assert_same_figures(home, other)
+
+
+def test_old_published_tables_are_written_again_though_the_warehouse_is_right(
+    tmp_path: Path,
+) -> None:
+    home, other = Cards(tmp_path / "home"), Cards(tmp_path / "other")
+    for household in (home, other):
+        _load(household)
+        household.answered()
+    home.install.published.store.execute(
+        "DELETE FROM mart_own_account_transfers WHERE link_kind = 'own_number'"
+    )
+    home.install.published.store.execute("DELETE FROM mart_monthly_cashflow")
+
+    home.restart()
+
+    assert_same_figures(home, other)
+
+
+def test_a_payment_file_that_is_readable_again_is_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, other = Cards(tmp_path / "home"), Cards(tmp_path / "other")
+    runs = {}
+    for household in (home, other):
+        for name in ("current-1", "current-2", "card-1", "card-2"):
+            account, content = _FILES[name]
+            runs[household, name] = household.imported(content, f"{name}.csv", account)
+    other.answered()
+    read = own_numbers.recipient_payments
+
+    def missing(service: Any, run: Any) -> Any:
+        if run.run_id == runs[home, "current-2"]:
+            raise OSError("not there")
+        return read(service, run)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(own_numbers, "recipient_payments", missing)
+        home.answered()
+        assert home.months() != other.months()
+
+    home.restart()
+
+    assert_same_figures(home, other)
+    assert home.overview()["answers"][0]["not_found"] == []
+
+
+def test_nothing_is_settled_again_when_the_figures_are_right(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = Cards(tmp_path)
+    _load(home)
+    home.answered()
+    monkeypatch.setattr(settling, "recompute_transactions", lambda *args: pytest.fail("again"))
+    monkeypatch.setattr(settling, "publish_account_figures", lambda *a, **k: pytest.fail("again"))
+
+    home.restart()
+
+
+_TWO_CARDS = {
+    "Current": account_export(
+        ("2026-10-01", "3000,00", "Example Employer", "T1"),
+        ("2026-10-15", "-150,00", CARD_COMPANY, "T2", NUMBER),
+        ("2026-10-15", "-150,00", CARD_COMPANY, "T3", OTHER_NUMBER),
+    ),
+    "Card": card_export(
+        ("2026-10-10", "-100,00", "Example Shop", "T4"),
+        ("2026-10-16", "150,00", "Example Holder", "T5"),
+    ),
+    "Visa": card_export(
+        ("2026-10-11", "-40,00", "Example Grocer", "T6"),
+        ("2026-10-16", "150,00", "Example Holder", "T7"),
+    ),
+}
+
+
+def test_two_numbers_and_two_cards_with_equal_amounts_in_a_seeded_order(
+    tmp_path: Path,
+) -> None:
+    chosen = random.Random(7)
+    home = Cards(tmp_path / "home")
+    own = {NUMBER[-4:]: "Card", OTHER_NUMBER[-4:]: "Visa"}
+    waiting = list(_TWO_CARDS)
+    runs: list[str] = []
+    answers: list[str] = []
+    while waiting or len(answers) < 2:
+        questions = home.overview()["questions"]
+        offered = [
+            question
+            for question in questions
+            if own[question["ends"]] in {a["account_id"] for a in question["accounts"]}
+        ]
+        if offered and (not waiting or chosen.random() < 0.5):
+            question = chosen.choice(offered)
+            response = home.answer_question(question, account=own[question["ends"]])
+            assert response.status_code == 200, response.text
+            answers.append(response.json()["answer_id"])
+        else:
+            name = waiting.pop(chosen.randrange(len(waiting)))
+            runs.append(home.imported(_TWO_CARDS[name], f"{name}.csv", name))
+    for step, back in ((home.undo, home.redo), (home.take_back, home.bring_back)):
+        picked = chosen.choice(answers if step == home.undo else runs)
+        assert step(picked).status_code == 200
+        assert back(picked).status_code == 200
+    home.restart()
+
+    assert home.months() == {"2026-10": (3000.0, 140.0)}
+    assert [answer["left_out_count"] for answer in home.overview()["answers"]] == [1, 1]
 
 
 _LINES = {"Current": CURRENT.split(b"\n"), "Card": CARD.split(b"\n")}

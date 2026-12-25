@@ -106,8 +106,8 @@ def _payments_sql() -> str:
     """
 
 
-def pair_number_payments(store: DuckDBStore) -> None:
-    """Write the pairs again, if they changed. Bank reference pairs go first."""
+def number_pairs(store: DuckDBStore) -> set[tuple[str, str]]:
+    """(money in, payment) as the rows stand now. Bank reference pairs go first."""
     payments: dict[tuple[str, str, Any], list[Movement]] = defaultdict(list)
     for row in store.fetchall_dicts(_payments_sql()):
         key = (row["to_account"], row["currency"], -row["amount"])
@@ -132,6 +132,12 @@ def pair_number_payments(store: DuckDBStore) -> None:
             for key, group in payments.items()
             for payment, receipt in pair_by_date(group, receipts.get(key, []))
         }
+    return pairs
+
+
+def pair_number_payments(store: DuckDBStore) -> None:
+    """Write the pairs again, if they changed."""
+    pairs = number_pairs(store)
     stored = {
         (str(income), str(expense))
         for income, expense in store.fetchall(
@@ -146,6 +152,32 @@ def pair_number_payments(store: DuckDBStore) -> None:
             NUMBER_LINK_TABLE,
             [{"income_entity_key": i, "expense_entity_key": e} for i, e in sorted(pairs)],
         )
+
+
+def number_transfers(store: DuckDBStore) -> list[dict[str, Any]]:
+    """The pairs as they stand now, in the columns of the own-transfers mart."""
+    facts = {}
+    pairs = number_pairs(store)
+    if pairs:
+        facts = {
+            str(row["entity_key"]): row
+            for row in store.fetchall_dicts(
+                "SELECT entity_key, booked_at, account_id, amount, "
+                f"normalized_currency AS currency FROM {FACT_TRANSACTION_CURRENT_TABLE}"
+            )
+        }
+    return [
+        {
+            "link_kind": "own_number",
+            "currency": facts[expense]["currency"],
+            "amount": -facts[expense]["amount"],
+            "income_booked_at": facts[income]["booked_at"],
+            "expense_booked_at": facts[expense]["booked_at"],
+            "income_account_id": facts[income]["account_id"],
+            "expense_account_id": facts[expense]["account_id"],
+        }
+        for income, expense in pairs
+    ]
 
 
 def answered_payments(store: DuckDBStore) -> list[dict[str, Any]]:
