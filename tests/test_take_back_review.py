@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
 
-from packages.pipelines import imported_files, promotion_registry
+from packages.pipelines import imported_files, promotion_registry, runs_in_force
+from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.reporting_snapshots import SNAPSHOT_TABLE, PublicationSnapshotStore
 from packages.pipelines.snapshot_history import SNAPSHOT_CAPTURE_TABLE
-from tests.take_back_files_support import imported, row, source, upload
+from tests.take_back_files_support import KINDS, imported, row, source, upload
 from tests.take_back_support import Household, _rows, csv
 from tests.test_attention_record_api import DuckPublicationStore
+from tests.test_saved_uploads import _fail_once
 
 MART = "mart_household_overview"
 
@@ -249,3 +252,90 @@ def test_no_loans_imported_is_not_shown_as_no_debt(home: Household) -> None:
 
     assert home.take_back(loan).status_code == 200
     assert _ratios(home) == {"housing_to_income", "total_cost_to_income"}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_same_file_uploaded_twice_at_once_lands_once(
+    home: Household, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    other = Household.__new__(Household)
+    other.install, other.client = home.install, home.install.client()
+    content = source(kind, 1)
+    original = runs_in_force.find_run_in_force
+    answers: list[int] = []
+    done = threading.Event()
+
+    def second() -> None:
+        answers.append(upload(other, kind, content, "second.csv").status_code)
+        done.set()
+
+    def after_the_check(*args):
+        found = original(*args)
+        monkeypatch.setattr(runs_in_force, "find_run_in_force", original)
+        thread.start()
+        # The other upload has to wait until this one is recorded.
+        done.wait(timeout=3)
+        return found
+
+    thread = threading.Thread(target=second)
+    monkeypatch.setattr(runs_in_force, "find_run_in_force", after_the_check)
+    first = upload(home, kind, content, "first.csv").status_code
+    thread.join(timeout=60)
+
+    assert sorted([first, *answers]) == [201, 409]
+
+
+def test_a_stop_between_keeping_and_rebuilding_leaves_nothing_loaded(
+    home: Household, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = source("budgets", 1)
+    _fail_once(monkeypatch, imported_files, "rebuild_imported_files", RuntimeError("stopped"))
+    assert upload(home, "budgets", content).status_code == 500
+    run = home.client.get("/runs").json()["runs"][0]["run_id"]
+
+    assert home.client.post(f"/runs/{run}/retry").status_code == 201
+
+    [(count,)] = home.install.warehouse.fetchall("SELECT count(*) FROM fact_budget_target")
+    assert count == 1
+
+
+def test_bringing_a_file_back_restores_the_capture_made_with_it(home: Household) -> None:
+    def january() -> str:
+        [(captured,)] = home.install.published.store.fetchall(
+            f"SELECT captured_at FROM {SNAPSHOT_TABLE} "
+            f"WHERE publication_key = '{MART}' AND reference_month = '2026-01'"
+        )
+        return str(captured)
+
+    _monthly(home, 1)
+    first = january()
+    later = _monthly(home, 2)
+    assert home.take_back(later).status_code == 200  # January is captured again.
+    assert home.bring_back(later).status_code == 200
+
+    assert january() == first
+
+
+def test_an_overdraft_alone_is_not_a_debt_overview(home: Household) -> None:
+    home.imported(csv(("2026-01-05", "Card", "Shop", "-99.00")))
+    loan = imported(home, "loans", source("loans", 0))
+    debts = "SELECT debt_type FROM mart_debt_overview ORDER BY 1"
+    assert ("account_credit",) in home.install.published.store.fetchall(debts)
+
+    assert home.take_back(loan).status_code == 200
+
+    assert home.install.published.store.fetchall(debts) == []
+    assert home.install.warehouse.fetchall(debts) == []
+
+
+def test_taking_back_keeps_no_more_months_than_retention_allows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(ReportingService.__init__.__kwdefaults__, "snapshot_retention_months", 2)
+    home = Household(tmp_path / "home")
+    runs = [_monthly(home, month) for month in (1, 2, 3, 4)]
+
+    assert home.take_back(runs[3]).status_code == 200
+
+    for store in (home.install.warehouse, home.install.published.store):
+        assert _months(store) == ["2026-02", "2026-03"]
