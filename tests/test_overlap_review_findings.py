@@ -137,7 +137,10 @@ def test_bringing_back_beside_an_unreadable_import_is_refused(tmp_path: Path) ->
 
     assert response.status_code in (400, 409), response.text
     assert "second.csv" in response.text and "can't be read" in response.text
-    assert "upload" not in response.json().get("detail", response.text).lower()
+    said = response.json().get("detail", response.text)
+    assert "the original upload of second.csv" in said
+    # Nothing is being uploaded here, so it must not be told to do that again.
+    assert "upload" not in said.replace("the original upload of", "").lower()
 
 
 def _with_refs(account: str, *rows: tuple[str, str]) -> bytes:

@@ -242,9 +242,9 @@ Nothing is deleted. What each write is, and how it is undone:
 A schedule, a watched folder or a service token does not import a taken-back file again
 (`taken_back_file`). A person can upload it again, also under another account name.
 
-**After restoring an older warehouse.** An account import made after that backup is missing from
-the figures, and "Bring back" does not load it. Take it back and upload the file again. Later
-months are set aside and shown again once their files are loaded.
+**After restoring an older warehouse.** An import made after that backup is missing from the
+figures, and "Bring back" does not load it. Take it back and upload the file again. Later months
+are set aside at the next take-back and shown again once their files are loaded.
 
 **Release note, going back.** An earlier release starts on the upgraded data and shows the same
 figures. No restore is needed. v0.2.6 and v0.2.7 can take back and bring back account imports
