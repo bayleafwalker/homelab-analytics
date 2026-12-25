@@ -192,7 +192,9 @@ export default async function RunDetailPage({ params, searchParams }) {
             <div className="metaItem spanTwo">
               <div className="metricLabel">Recovery</div>
               <div className="muted">
-                {retrySupported
+                {run.file_unreadable
+                  ? "Not possible: its stored file can't be read."
+                  : retrySupported
                   ? `Retry supported via ${run.recovery.retry_kind}.`
                   : run.recovery?.reason || "Retry metadata is not available for this run."}
               </div>

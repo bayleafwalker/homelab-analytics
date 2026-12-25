@@ -183,7 +183,7 @@ def register_run_routes(
         except (KeyError, OSError, ValueError) as exc:
             raise HTTPException(
                 status_code=409,
-                detail=own_file_refusal(original_run, "it can't be imported again"),
+                detail=own_file_refusal(original_run, "it can't be imported again", exc),
             ) from exc
 
         retry_context = merge_run_context(context, retry_of_run_id=original_run.run_id)

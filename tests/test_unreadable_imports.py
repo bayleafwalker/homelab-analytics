@@ -68,7 +68,8 @@ def test_bringing_back_without_the_file_says_so_without_a_path(tmp_path: Path, l
         body = response.json()
         assert body["blocked_reason"] == "unreadable"
         assert "blocked_by_run_id" not in body
-        assert "m08.csv" in body["detail"] and "can't be read" in body["detail"]
+        what = "original upload" if lost == "raw_path" else "stored file"
+        assert f"the {what} of m08.csv" in body["detail"] and "can't be read" in body["detail"]
         assert str(tmp_path) not in response.text and "landing" not in response.text
     described = _run(api, run["run_id"])
     assert described["taken_back"] and described["file_unreadable"]
@@ -273,6 +274,7 @@ def test_a_mapped_file_without_its_original_is_not_guessed_to_be_an_export(
     response = api.op(op_export(*DAYS))
     assert response.status_code == 400, response.text
     assert response.json()["blocked_reason"] == "unreadable"
+    assert "the original upload of" in response.json()["detail"]  # The copy is still there.
 
 
 def test_an_import_without_a_recorded_checksum_does_not_block(tmp_path: Path) -> None:

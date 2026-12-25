@@ -202,7 +202,7 @@ class AccountTransactionService:
             return read_stored_files(run, self.blob_store).rows
         except Exception as exc:  # Every store raises its own type.
             raise UploadRefused(
-                own_file_refusal(run, "its rows can't be imported"), reason=UNREADABLE
+                own_file_refusal(run, "its rows can't be imported", exc), reason=UNREADABLE
             ) from exc
 
     def get_monthly_cashflow(self, run_id: str) -> list[MonthlyCashflowSummary]:

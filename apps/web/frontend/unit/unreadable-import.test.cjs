@@ -255,7 +255,7 @@ test("an unreadable import is not offered to be run again", async () => {
   assert.match(await app({}, [whole]).run("lost"), /action="\/runs\/lost\/retry"/);
   for (const awaiting_reports of [true, false]) {
     const site = app({}, [{ ...LOST, recovery, awaiting_reports }]);
-    assert.doesNotMatch(await site.run("lost"), /\/lost\/retry"|Nothing is lost/);
+    assert.doesNotMatch(await site.run("lost"), /\/lost\/retry"|Nothing is lost|Retry supported/);
     assert.doesNotMatch(await site.summary("lost"), /\/lost\/retry"|Nothing is lost/);
   }
 });
@@ -329,6 +329,6 @@ test("the page before bringing back names the unreadable import, without a one-c
 test("a lost budget file that was never loaded is not said to be in the figures", async () => {
   const budget = { ...LOST, header: ["budget_name", "category_id"] };
   const shown = text(await app({}, [budget]).run("lost"));
-  assert.match(shown, /can't be read, so none of its rows are in your figures/);
+  assert.match(shown, /can't be read\. None of its rows are in your figures/);
   assert.doesNotMatch(shown, /still in your figures|account imports may be refused/);
 });

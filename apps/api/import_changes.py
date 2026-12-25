@@ -47,6 +47,7 @@ from packages.pipelines.runs_in_force import (
     is_in_force,
     taken_back_run_ids,
 )
+from packages.pipelines.stored_files import OriginalUnreadable
 from packages.storage.change_record import ChangeConflict, ChangeRecord, ChangeRequest
 from packages.storage.duckdb_store import WarehouseBusyError
 from packages.storage.run_metadata import IngestionRunRecord
@@ -174,19 +175,21 @@ class ImportChanges:
                 other.run_id,
             ) from exc
 
-    def _unreadable(self, run: IngestionRunRecord) -> UploadRefused:
+    def _unreadable(
+        self, run: IngestionRunRecord, cause: Exception | None = None
+    ) -> UploadRefused:
         return UploadRefused(
-            own_file_refusal(run, "it can't be brought back"), reason=UNREADABLE
+            own_file_refusal(run, "it can't be brought back", cause), reason=UNREADABLE
         )
 
     def _refuse_overlap(self, run: IngestionRunRecord) -> None:
         try:
             stored = read_stored_files(run, self._service.blob_store)
             if stored.source is None:
-                raise FileNotFoundError(run.run_id)
+                raise OriginalUnreadable(run.run_id)
         except Exception as exc:  # Every store raises its own type.
             logger.warning("import cannot be brought back", exc_info=True)
-            raise self._unreadable(run) from exc
+            raise self._unreadable(run, exc) from exc
         source, canonical = stored.source, stored.canonical
         if stored.converted and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
             self._service.refuse_conflicting_bookings(source, canonical)

@@ -23,7 +23,7 @@ from packages.domains.finance.pipelines.account_transactions import (
     load_canonical_transactions_bytes,
 )
 from packages.domains.finance.pipelines.op_account_export import is_op_export
-from packages.pipelines.stored_files import read_whole_files
+from packages.pipelines.stored_files import OriginalUnreadable, read_whole_files
 
 if TYPE_CHECKING:  # The landing service imports this module.
     from packages.storage.blob import BlobStore
@@ -76,16 +76,17 @@ class Refusal:
 class UnreadableImports(Exception):
     """Stored runs in force whose files are missing or damaged."""
 
-    def __init__(self, runs: list[IngestionRunRecord]) -> None:
+    def __init__(self, runs: list[IngestionRunRecord], first_cause: Exception) -> None:
         super().__init__(", ".join(run.run_id for run in runs))
         self.runs = runs
+        self.first_cause = first_cause
 
     def refusal(self) -> Refusal:
         """Also shown when an import is brought back, so not only about uploads."""
         first = describe_import(self.runs[0], [])
         more = f" (and {len(self.runs) - 1} more)" if len(self.runs) > 1 else ""
         return Refusal(
-            f"Nothing was changed: the stored file of {first}{more}, can't be read, so "
+            f"Nothing was changed: the {_which_file(self.first_cause)} of {first}{more}, can't be read, so "
             f"nobody can tell whether bookings would be counted twice. {PUT_FILES_BACK} "
             "If the file is gone for good, or was wrong from the start, the last resort is "
             "to take that import back; without a readable file that can't be undone.",
@@ -99,9 +100,15 @@ def blocked_reason(run: IngestionRunRecord) -> str | None:
     return UNREADABLE if any(i.code == UNREADABLE_ISSUE for i in run.issues) else None
 
 
-def own_file_refusal(run: IngestionRunRecord, consequence: str) -> str:
+def _which_file(cause: Exception | None) -> str:
+    return "original upload" if isinstance(cause, OriginalUnreadable) else "stored file"
+
+
+def own_file_refusal(
+    run: IngestionRunRecord, consequence: str, cause: Exception | None = None
+) -> str:
     return (
-        f"Nothing was changed: the stored file of {describe_import(run, [])}, "
+        f"Nothing was changed: the {_which_file(cause)} of {describe_import(run, [])}, "
         f"can't be read, so {consequence}. {PUT_FILES_BACK}"
     )
 
@@ -178,18 +185,20 @@ def booked_rows(
     changed = False
     result = []
     unreadable = []
+    causes: list[Exception] = []
     for run in runs:
         entry = _load_entry(index.get(run.run_id), run.row_count)
         if entry is None:
             try:
                 entry = _read_run(run, blob_store)
-            except Exception:  # As above, and whatever a damaged file raises.
+            except Exception as exc:  # As above, and whatever a damaged file raises.
                 logger.warning(
                     "stored run cannot be read; account imports are refused",
                     extra={"run_id": run.run_id},
                     exc_info=True,
                 )
                 unreadable.append(run)
+                causes.append(exc)
                 continue
             index[run.run_id] = {"op": entry[0], "rows": [_serialize(r) for r in entry[1]]}
             changed = True
@@ -197,7 +206,7 @@ def booked_rows(
     if changed:
         blob_store.write_bytes(INDEX_PATH, json.dumps(index).encode("utf-8"))
     if unreadable:
-        raise UnreadableImports(unreadable)
+        raise UnreadableImports(unreadable, causes[0])
     return result
 
 

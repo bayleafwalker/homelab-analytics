@@ -27,11 +27,18 @@ class WholeFiles:
     converted: bool
 
 
+class OriginalUnreadable(ValueError):
+    """The upload itself is missing or changed; a converted copy may still be there."""
+
+
 def read_whole_upload(run: IngestionRunRecord, blob_store: BlobStore) -> bytes:
-    source = blob_store.read_bytes(run.raw_path)
+    try:
+        source = blob_store.read_bytes(run.raw_path)
+    except Exception as exc:  # Every store raises its own type.
+        raise OriginalUnreadable(f"the upload of import {run.run_id} is missing") from exc
     # Without a recorded checksum there is nothing to compare; no release did that.
     if run.sha256 and hashlib.sha256(source).hexdigest() != run.sha256:
-        raise ValueError(f"the upload of import {run.run_id} is not as it was recorded")
+        raise OriginalUnreadable(f"the upload of import {run.run_id} is not as it was recorded")
     return source
 
 
@@ -44,14 +51,13 @@ def read_whole_files(run: IngestionRunRecord, blob_store: BlobStore) -> WholeFil
         return WholeFiles(source, source, False)
     upload: bytes | None = None
     try:
-        blob_store.read_bytes(run.raw_path)
-    except Exception:
+        upload = read_whole_upload(run, blob_store)
+    except OriginalUnreadable as exc:
         # A mapped file may carry references without being an export, so the
         # copy alone does not tell its kind; a converted export's does.
-        if (manifest.get("context") or {}).get("column_mapping_id"):
+        changed = exc.__cause__ is None
+        if changed or (manifest.get("context") or {}).get("column_mapping_id"):
             raise
-    else:
-        upload = read_whole_upload(run, blob_store)
     return WholeFiles(upload, read_whole_copy(run, blob_store, canonical_path), True)
 
 
