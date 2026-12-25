@@ -22,10 +22,10 @@ function clockHour(iso) {
   return String(iso || "").slice(11, 13);
 }
 
-function timeOfDay(iso) {
+function timeOfDay(iso, timeZone) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
 }
 
 function roomLabel(room) {
@@ -155,7 +155,7 @@ export function DevicePanel({ data }) {
 
 const KIND_LABEL = { ingestion: "data", proposal: "action", alert: "alert" };
 
-export function EventFeed({ data, limit = 8 }) {
+export function EventFeed({ data, limit = 8, timeZone }) {
   if (!data) {
     return (
       <Panel label="Events" area="events" tone="muted">
@@ -172,7 +172,7 @@ export function EventFeed({ data, limit = 8 }) {
     return (
       <Panel label="Events, last 12h" area="events" tone="muted" note={note}>
         <p className="wallBig wallQuiet">Quiet</p>
-        <p className="wallLine">No runs, proposals or alerts since {timeOfDay(data.since)}.</p>
+        <p className="wallLine">No runs, proposals or alerts since {timeOfDay(data.since, timeZone)}.</p>
       </Panel>
     );
   }
@@ -187,7 +187,7 @@ export function EventFeed({ data, limit = 8 }) {
         {events.slice(0, limit).map((event) => (
           <li key={event.event_id} className="wallEvent" data-tone={event.tone}>
             <time className="wallEventTime" dateTime={event.at}>
-              {timeOfDay(event.at)}
+              {timeOfDay(event.at, timeZone)}
             </time>
             <span className="wallEventKind">{KIND_LABEL[event.kind] || event.kind}</span>
             <span className="wallEventTitle">

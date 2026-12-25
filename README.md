@@ -154,7 +154,7 @@ The API uses FastAPI, the worker is a lightweight Python entrypoint, and the web
 The repository intentionally supports three blessed startup stories:
 
 - Local demo/dev: `.env.example`, `make demo-generate`, and `make demo-seed`; SQLite control plane, DuckDB warehouse, disabled identity, and filesystem blob storage.
-- Single-user homelab: `infra/examples/compose.yaml` with `infra/examples/secrets/auth-local.env.example`; Postgres control plane/reporting, MinIO-backed blob storage, and `local_single_user` break-glass auth.
+- Single-user homelab: `infra/examples/compose.yaml` with `infra/examples/secrets/auth-local.env.example`; Postgres control plane/reporting, uploads in a folder on the data volume, and `local_single_user` break-glass auth.
 - Shared OIDC deployment: `charts/homelab-analytics/values.oidc-ingress-example.yaml` with `infra/examples/secrets/oidc-secret.example.yaml`; Postgres control plane/reporting, S3-compatible blob storage, and `oidc` identity.
 
 Key environment variables (see `docs/runbooks/configuration.md` for the full reference):
@@ -270,10 +270,10 @@ docker build -f infra/docker/web.Dockerfile -t homelab-analytics-web .
 docker run --rm -p 8080:8080 -v "$(pwd)/.local/homelab-analytics:/data" homelab-analytics
 
 make compose-smoke
-docker compose -f infra/examples/compose.yaml up --build
+docker compose -f infra/examples/compose.yaml up -d --build --wait api web
 ```
 
-The example Compose stack includes Postgres and MinIO and configures workloads for control-plane state, published reporting, landed payload storage, and local break-glass auth. `make compose-smoke` is the operator-facing startup check.
+The example Compose stack is the app plus Postgres. Uploads are kept in a folder on the data volume, so there is no storage server to run. It answers on this machine only. [`infra/examples/README.md`](infra/examples/README.md) covers the first start, backup and restore, and moving from the earlier MinIO-based example. `make compose-smoke` is the operator-facing startup check.
 
 ## Run with Helm
 

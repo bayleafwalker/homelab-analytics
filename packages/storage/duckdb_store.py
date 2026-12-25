@@ -11,6 +11,7 @@ database is used via ``connect(":memory:")``.
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 import uuid
@@ -18,6 +19,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
+from importlib.util import find_spec
 from typing import Any, Generator
 
 import duckdb
@@ -32,6 +34,13 @@ import duckdb
 DEFAULT_LOCK_RETRY_ATTEMPTS = 6
 DEFAULT_LOCK_RETRY_BACKOFF_SECONDS = 0.1
 
+_INSERT_ROWS = 200
+
+if find_spec("pandas") is None:
+    # DuckDB looks for pandas twice per parameter. Not finding it costs more than
+    # the insert itself; this entry makes Python answer "not installed" at once.
+    sys.modules["pandas"] = None  # type: ignore[assignment]
+
 
 class WarehouseBusyError(RuntimeError):
     """Another process holds a conflicting lock on the DuckDB warehouse file."""
@@ -43,6 +52,13 @@ class WarehouseBusyError(RuntimeError):
         )
         self.path = path
         self.attempts = attempts
+
+
+class WarehouseInUseError(WarehouseBusyError):
+    """Another thread of this process kept the warehouse handle too long."""
+
+    def __init__(self, seconds: float) -> None:
+        RuntimeError.__init__(self, f"DuckDB warehouse still in use after {seconds:g} seconds")
 
 
 def is_lock_conflict(exc: BaseException) -> bool:
@@ -378,12 +394,7 @@ class DuckDBStore:
         """Bulk-insert rows into a plain table.  Returns rows inserted."""
         if not rows:
             return 0
-        cols = list(rows[0].keys())
-        placeholders = ", ".join("?" for _ in cols)
-        stmt = f"INSERT INTO {table_name} ({', '.join(cols)}) VALUES ({placeholders})"
-        for row in rows:
-            self._con.execute(stmt, [row[c] for c in cols])
-        return len(rows)
+        return self._insert(table_name, rows)
 
     def insert_rows_or_ignore(self, table_name: str, rows: list[dict[str, Any]]) -> int:
         """Bulk-insert rows, silently skipping rows that violate a PK or unique constraint.
@@ -392,17 +403,26 @@ class DuckDBStore:
         overlapping source statements.  Returns the number of rows attempted
         (not the number actually written — callers should not rely on the
         count for correctness decisions).
+
+        The first of repeated rows is kept if the table has one key; with more
+        unique constraints that isn't certain. Stored order isn't file order.
         """
         if not rows:
             return 0
+        return self._insert(table_name, rows, " ON CONFLICT DO NOTHING")
+
+    def _insert(self, table_name: str, rows: list[dict[str, Any]], suffix: str = "") -> int:
+        # One statement per row costs milliseconds each, and memory until the
+        # transaction ends.
         cols = list(rows[0].keys())
-        placeholders = ", ".join("?" for _ in cols)
-        stmt = (
-            f"INSERT INTO {table_name} ({', '.join(cols)}) VALUES ({placeholders})"
-            f" ON CONFLICT DO NOTHING"
-        )
-        for row in rows:
-            self._con.execute(stmt, [row[c] for c in cols])
+        one = f"({', '.join('?' for _ in cols)})"
+        for start in range(0, len(rows), _INSERT_ROWS):
+            part = rows[start : start + _INSERT_ROWS]
+            self._con.execute(
+                f"INSERT INTO {table_name} ({', '.join(cols)}) "
+                f"VALUES {', '.join([one] * len(part))}{suffix}",
+                [row[c] for row in part for c in cols],
+            )
         return len(rows)
 
     def execute(self, sql: str, params: list[Any] | None = None) -> Any:

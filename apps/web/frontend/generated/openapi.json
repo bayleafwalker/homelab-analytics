@@ -5830,6 +5830,44 @@
         "title": "ExtensionReportResponse",
         "type": "object"
       },
+      "FileOutcomeModel": {
+        "additionalProperties": false,
+        "description": "What a loan, budget, subscription or price file did, row by row.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "counts_nothing": {
+            "default": false,
+            "title": "Counts Nothing",
+            "type": "boolean"
+          },
+          "messages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "same": {
+            "title": "Same",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "same",
+          "changed",
+          "messages"
+        ],
+        "title": "FileOutcomeModel",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -7502,6 +7540,35 @@
         "title": "HouseholdOverviewSnapshotRow",
         "type": "object"
       },
+      "ImportChangeHeadlineModel": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "currency",
+          "before",
+          "after"
+        ],
+        "title": "ImportChangeHeadlineModel",
+        "type": "object"
+      },
       "ImportChangeModel": {
         "additionalProperties": false,
         "properties": {
@@ -7605,6 +7672,13 @@
             "title": "File Name",
             "type": "string"
           },
+          "headline": {
+            "items": {
+              "$ref": "#/components/schemas/ImportChangeHeadlineModel"
+            },
+            "title": "Headline",
+            "type": "array"
+          },
           "months": {
             "items": {
               "$ref": "#/components/schemas/ImportChangeMonthModel"
@@ -7614,6 +7688,11 @@
           },
           "rows_changed": {
             "title": "Rows Changed",
+            "type": "integer"
+          },
+          "rows_replaced": {
+            "default": 0,
+            "title": "Rows Replaced",
             "type": "integer"
           },
           "rows_unchanged": {
@@ -7726,6 +7805,17 @@
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "reason": {
             "anyOf": [
@@ -9872,6 +9962,16 @@
             "title": "Facts Loaded",
             "type": "integer"
           },
+          "file_outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileOutcomeModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "marts_refreshed": {
             "items": {
               "type": "string"
@@ -10956,6 +11056,14 @@
               }
             ],
             "title": "Run Id"
+          },
+          "taken_back_files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Taken Back Files",
+            "type": "array"
           }
         },
         "required": [
@@ -11610,6 +11718,17 @@
             ],
             "title": "Blocked By Run Id"
           },
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
           "can_bring_back": {
             "default": false,
             "title": "Can Bring Back",
@@ -11651,6 +11770,21 @@
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "file_outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileOutcomeModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_unreadable": {
+            "default": false,
+            "title": "File Unreadable",
+            "type": "boolean"
           },
           "header": {
             "items": {

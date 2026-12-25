@@ -56,6 +56,29 @@ def ensure_budget_storage(store: DuckDBStore) -> None:
     _ensure_column(store, MART_BUDGET_ENVELOPE_DRIFT_TABLE, "state", "VARCHAR")
 
 
+def budget_target_facts(
+    rows: list[dict[str, Any]], run_id: str | None
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "target_id": budget_target_id(
+                row["budget_name"],
+                row["category_id"],
+                row["period_label"],
+            ),
+            "budget_id": row["budget_id"],
+            "budget_name": row["budget_name"],
+            "category_id": row["category_id"],
+            "period_type": row.get("period_type", "monthly"),
+            "period_label": row["period_label"],
+            "target_amount": row["target_amount"],
+            "currency": row.get("currency", ""),
+            "run_id": run_id,
+        }
+        for row in rows
+    ]
+
+
 def load_budget_targets(
     store: DuckDBStore,
     *,
@@ -81,27 +104,9 @@ def load_budget_targets(
             source_run_id=run_id,
         )
 
-        fact_rows = []
-        for row in rows:
-            fact_rows.append(
-                {
-                    "target_id": budget_target_id(
-                        row["budget_name"],
-                        row["category_id"],
-                        row["period_label"],
-                    ),
-                    "budget_id": row["budget_id"],
-                    "budget_name": row["budget_name"],
-                    "category_id": row["category_id"],
-                    "period_type": row.get("period_type", "monthly"),
-                    "period_label": row["period_label"],
-                    "target_amount": row["target_amount"],
-                    "currency": row.get("currency", ""),
-                    "run_id": run_id,
-                }
-            )
-
-        inserted = store.insert_rows(FACT_BUDGET_TARGET_TABLE, fact_rows)
+        inserted = store.insert_rows(
+            FACT_BUDGET_TARGET_TABLE, budget_target_facts(rows, run_id)
+        )
 
     record_lineage(
         run_id=run_id,

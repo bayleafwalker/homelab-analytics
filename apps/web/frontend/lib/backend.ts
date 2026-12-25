@@ -599,12 +599,16 @@ export async function getImportChangePreview(runId: string, action: "take-back" 
     params: { path: { run_id: runId } }
   });
   if (response.ok) {
-    return { preview: data, refusal: null };
+    return { preview: data, refusal: null, blockedByRunId: null, blockedReason: null };
   }
   const detail = (error as { detail?: unknown } | null)?.detail;
+  const blockedByRunId = (error as { blocked_by_run_id?: unknown } | null)?.blocked_by_run_id;
+  const blockedReason = (error as { blocked_reason?: unknown } | null)?.blocked_reason;
   return {
     preview: null,
-    refusal: typeof detail === "string" ? detail : "The figures could not be worked out now."
+    refusal: typeof detail === "string" ? detail : "The figures could not be worked out now.",
+    blockedByRunId: typeof blockedByRunId === "string" ? blockedByRunId : null,
+    blockedReason: typeof blockedReason === "string" ? blockedReason : null
   };
 }
 

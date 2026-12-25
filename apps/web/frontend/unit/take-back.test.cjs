@@ -85,13 +85,15 @@ test("each History link names its file", async () => {
       getCurrentUser: async () => ({ role: "admin" }),
       getImportHistory: async () => [
         { ...entry, can_take_back: true },
-        { ...entry, run_id: "r2", file_name: "other.csv", can_bring_back: true }
+        { ...entry, run_id: "r2", file_name: "other.csv", can_bring_back: true },
+        { ...entry, run_id: "r3", note: "None of this file's rows count." }
       ]
     }
   });
   const html = renderToStaticMarkup(await page.default());
   assert.match(html, /aria-label="Take back export\.csv"/);
   assert.match(html, /aria-label="Bring back other\.csv"/);
+  assert.match(html, /None of this file&#x27;s rows count\./);
 });
 
 test("the preview says beforehand that a file can't be taken back", () => {
@@ -125,4 +127,63 @@ test("the proxy sends the id of the click and shows a refusal", async () => {
   );
   answer = { response: { ok: false, status: 409 }, error: { detail: "x" } };
   assert.equal(await changeImport(request(), "r1", "take-back"), "/runs/r1?error=already-changed");
+});
+
+test("the take-back page describes the rows and totals of the other kinds", () => {
+  const { ImportChangeFigures } = load("components/import-change-figures.js", {
+    "@/lib/format": { formatMoney: (value, currency) => `${value} ${currency}` }
+  });
+  const preview = {
+    rows_changed: 1,
+    rows_replaced: 1,
+    rows_unchanged: 2,
+    months: [],
+    headline: [{ label: "Budget for 2026-12", before: "730", after: "640", currency: "EUR" }]
+  };
+  const html = render(ImportChangeFigures, { preview, takeBack: true });
+  assert.match(html, /1 row goes away\. 1 row changes to another file&#x27;s value\./);
+  assert.match(html, /2 rows stay as they are, because another file has them too\./);
+  assert.match(html, /Budget for 2026-12: 730 EUR → 640 EUR/);
+  assert.match(
+    render(ImportChangeFigures, { preview: { rows_changed: 2, months: [] } }),
+    /2 rows come back\.<\/p><p>The totals stay the same\./
+  );
+});
+
+test("a result says what its rows did to other files", () => {
+  const outcome = { messages: ["1 row replaces values from a.csv."] };
+  assert.match(render(view.FileOutcome, { outcome }), /replaces values from a\.csv/);
+  assert.equal(render(view.FileOutcome, { outcome: null }), "");
+});
+
+test("after taking back another kind, uploading goes to the upload page", () => {
+  const run = { run_id: "r1", taken_back: true, can_bring_back: true, header: ["budget_name"] };
+  assert.match(render(view.TakenBackNotice, { run, canChange: true }), /href="\/upload"/);
+});
+
+test("a past month says which taken-back file its figures were saved with", () => {
+  const { TakenBackFigures } = load("components/as-of-history.js", {
+    "@/components/state-panel": {
+      StatePanel: ({ title, children }) => React.createElement("div", null, title, children)
+    },
+    "@/lib/format": { formatDay: String, formatMonth: String }
+  });
+  const read = (...files) => ({ snapshot: { taken_back_files: files } });
+  assert.match(
+    render(TakenBackFigures, { reads: { a: read("x.csv"), b: read("x.csv") } }),
+    /saved while x\.csv counted\. It has since been taken back\./
+  );
+  assert.match(
+    render(TakenBackFigures, { reads: { a: read("x.csv"), b: read("y.csv") } }),
+    /x\.csv and y\.csv counted\. They have since been taken back\./
+  );
+  assert.equal(render(TakenBackFigures, { reads: { a: read(), b: { snapshot: null } } }), "");
+});
+
+test("without imported loans the debt ratio is named as unknown", () => {
+  const { NoLoansCard, missingDebtRatio } = load("components/no-loans.js");
+  assert.equal(missingDebtRatio([{ ratio_name: "housing_to_income" }]), true);
+  assert.equal(missingDebtRatio([{ ratio_name: "debt_service_ratio" }]), false);
+  assert.equal(missingDebtRatio([]), false);
+  assert.match(render(NoLoansCard, {}), /No loans are imported, so this is not known\./);
 });

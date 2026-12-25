@@ -12,8 +12,12 @@ from pathlib import Path
 import pytest
 
 from packages.pipelines import import_changes as settling
+from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
 from packages.pipelines.transformation_service import TransformationService
+from packages.storage.blob import FilesystemBlobStore
 from packages.storage.duckdb_store import WarehouseBusyError
+from packages.storage.landing_service import LandingService
+from packages.storage.run_metadata import RunMetadataRepository
 from tests.take_back_support import Household, assert_same_figures, csv
 from tests.test_attention_record_api import DuckPublicationStore
 from tests.test_saved_uploads import _fail_once
@@ -254,8 +258,6 @@ def test_9_a_watched_folder_does_not_import_it_again(home: Household) -> None:
     from packages.domains.finance.pipelines.account_transaction_service import (
         AccountTransactionService,
     )
-    from packages.storage.run_metadata import RunMetadataRepository
-
     runs = RunMetadataRepository(home.root / "runs.db")
     service = AccountTransactionService(home.root / "landing", runs)
     result = service.process_inbox(inbox, home.root / "processed", home.root / "failed")
@@ -358,9 +360,25 @@ def test_12_who_and_when_are_kept_and_shown(home: Household) -> None:
 
 
 def test_other_kinds_say_that_they_cannot_be_taken_back_yet(home: Household) -> None:
-    from tests.test_saved_uploads import _upload
+    from tests.test_saved_uploads import FIXTURES
 
-    run = _upload(home.client, "subscriptions").json()["run"]["run_id"]
+    content = (FIXTURES / "utility_usage_source.csv").read_bytes()
+    landed = LandingService(
+        blob_store=FilesystemBlobStore(home.root / "landing"),
+        metadata_repository=RunMetadataRepository(home.root / "runs.db"),
+    ).ingest_csv_bytes(
+        content,
+        "usage.csv",
+        "test",
+        DatasetContract(
+            "utility_usage",
+            tuple(
+                ColumnContract(name, ColumnType.STRING, required=False)
+                for name in content.decode().splitlines()[0].split(",")
+            ),
+        ),
+    )
+    run = landed.run_id
     assert home.run(run)["can_take_back"] is False
     response = home.take_back(run)
     assert response.status_code == 409
@@ -460,9 +478,9 @@ def _expenses_and_income(home: Household) -> list[tuple[str, str]]:
 
 @pytest.mark.parametrize(
     ("kind", "says_so"),
-    [("account", False), ("subscriptions", True), ("contract_prices", True), ("budgets", True), ("loans", True)],
+    [("account", False), ("subscriptions", False), ("contract_prices", False), ("budgets", False), ("loans", False)],
 )
-def test_the_preview_says_beforehand_what_cannot_be_taken_back(
+def test_the_preview_warns_only_about_what_cannot_be_taken_back(
     home: Household, kind: str, says_so: bool
 ) -> None:
     from tests.test_saved_uploads import FIXTURES, UPLOADS

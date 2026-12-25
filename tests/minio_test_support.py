@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import time
@@ -16,6 +17,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 # MinIO no longer publishes community images (quay.io returns 401, Docker Hub
 # has none), so the S3 integration tests run against moto's S3-compatible
 # server. It accepts any credentials and serves path-style requests on 5000.
+# To check a real S3 server instead, start it and set
+# HOMELAB_ANALYTICS_TEST_S3_ENDPOINT_URL, _ACCESS_KEY_ID and _SECRET_ACCESS_KEY.
 S3_TEST_IMAGE = "docker.io/motoserver/moto:5.1.14"
 
 
@@ -77,6 +80,16 @@ def _wait_for_minio(connection_info: MinioConnectionInfo, *, timeout_seconds: fl
 
 @contextmanager
 def running_minio_container() -> Iterator[MinioConnectionInfo]:
+    external = os.environ.get("HOMELAB_ANALYTICS_TEST_S3_ENDPOINT_URL")
+    if external:
+        yield MinioConnectionInfo(
+            endpoint_url=external,
+            access_key_id=os.environ["HOMELAB_ANALYTICS_TEST_S3_ACCESS_KEY_ID"],
+            secret_access_key=os.environ["HOMELAB_ANALYTICS_TEST_S3_SECRET_ACCESS_KEY"],
+            region_name="us-east-1",
+            bucket="landing",
+        )
+        return
     if not docker_is_available():
         pytest.skip("Docker is required for MinIO adapter integration tests.")
 

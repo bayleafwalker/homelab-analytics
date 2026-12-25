@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
 import { AttentionItems } from "@/components/attention-items";
+import { NoLoansCard, missingDebtRatio } from "@/components/no-loans";
 import { SparklineChart } from "@/components/sparkline-chart";
 import { latestMonthRows, splitByCurrency, sumField } from "@/lib/currency-groups";
 import { formatMoney } from "@/lib/format";
@@ -231,6 +232,7 @@ export default async function FirstAnswerPage() {
                 </article>
               );
             })}
+            {missingDebtRatio(affordabilityRatios) ? <NoLoansCard /> : null}
           </section>
         ) : (
           <article className="panel section">

@@ -118,8 +118,17 @@ class LandingService:
             if reason is not None:
                 validation = _with_issue(validation, "unbookable_file", reason)
 
+        # Here, because it loads the run store first.
+        from packages.pipelines.imported_files import file_kind, refusal
+
+        kind = None if books else file_kind(validation.header)
+        if kind is not None and validation.passed:
+            found = refusal(kind, booking_bytes)
+            if found is not None:
+                validation = _with_issue(validation, *found)
+
         # Checking and recording are one step for every process on this store.
-        with self.blob_store.lock() if books else nullcontext():
+        with self.blob_store.lock() if books or kind else nullcontext():
             return self._record(
                 source_bytes=source_bytes,
                 file_name=file_name,
@@ -144,6 +153,7 @@ class LandingService:
         run_context: RunControlContext | None,
     ) -> LandingRunResult:
         # Here, because importing it loads the run store first.
+        from packages.pipelines.imported_files import file_kind
         from packages.pipelines.runs_in_force import (
             IMPORT,
             find_run_in_force,
@@ -188,7 +198,11 @@ class LandingService:
                 validation = _with_issue(
                     validation,
                     "duplicate_file",
-                    _already_imported(existing_run, books_accounts(existing_run.header)),
+                    _already_imported(
+                        existing_run,
+                        books_accounts(existing_run.header)
+                        or file_kind(existing_run.header) is not None,
+                    ),
                 )
                 blocked_by = existing_run.run_id
             elif origin.automatic and (
@@ -215,7 +229,7 @@ class LandingService:
                 self.blob_store,
             )
             if refusal is not None:
-                validation = _with_issue(validation, "overlapping_account_period", refusal.message)
+                validation = _with_issue(validation, refusal.issue_code, refusal.message)
                 blocked_by = refusal.run_id
 
         manifest: dict[str, Any] = {
@@ -263,7 +277,11 @@ class LandingService:
                 )
             )
             # Who imported it. Without this record it counts all the same.
-            if validation.passed and (origin != ImportOrigin() or books_accounts(validation.header)):
+            if validation.passed and (
+                origin != ImportOrigin()
+                or books_accounts(validation.header)
+                or file_kind(validation.header) is not None
+            ):
                 self.metadata_repository.record_change(
                     ChangeRequest(
                         target_kind=IMPORT,

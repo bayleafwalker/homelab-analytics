@@ -4,7 +4,7 @@ from typing import cast
 
 from packages.shared.settings import AppSettings
 from packages.storage.auth_store import AuthStore
-from packages.storage.blob import BlobStore, FilesystemBlobStore
+from packages.storage.blob import BlobStore
 from packages.storage.control_plane import ControlPlaneStore
 from packages.storage.ingestion_config import IngestionConfigRepository
 from packages.storage.postgres_ingestion_config import PostgresIngestionConfigRepository
@@ -12,6 +12,7 @@ from packages.storage.postgres_reporting import PostgresReportingStore
 from packages.storage.postgres_run_metadata import PostgresRunMetadataRepository
 from packages.storage.run_metadata import RunMetadataRepository, RunMetadataStore
 from packages.storage.s3_blob import S3BlobStore
+from packages.storage.s3_file_move import FolderBlobStore
 
 
 def _resolve_control_plane_backend(settings: AppSettings) -> str:
@@ -72,7 +73,7 @@ def _resolve_control_plane_postgres_dsn(settings: AppSettings) -> str:
 def build_blob_store(settings: AppSettings) -> BlobStore:
     backend = settings.blob_backend.lower()
     if backend == "filesystem":
-        return FilesystemBlobStore(settings.landing_root)
+        return FolderBlobStore(settings.landing_root)
     if backend == "s3":
         if not settings.s3_bucket:
             raise ValueError("S3 blob backend requires HOMELAB_ANALYTICS_S3_BUCKET.")

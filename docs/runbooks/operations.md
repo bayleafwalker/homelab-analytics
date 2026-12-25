@@ -3,7 +3,7 @@
 ## Blessed startup stories
 
 - Local demo/dev: `.env.example`, `make demo-generate`, `make demo-seed`; SQLite control plane, DuckDB warehouse, disabled identity, filesystem blob storage.
-- Single-user homelab: `infra/examples/compose.yaml` plus `infra/examples/secrets/auth-local.env.example`; Postgres control plane/reporting, MinIO-backed blob storage, and `local_single_user` break-glass auth.
+- Single-user homelab: `infra/examples/compose.yaml` plus `infra/examples/secrets/auth-local.env.example`; Postgres control plane/reporting, uploads in a folder on the data volume, and `local_single_user` break-glass auth.
 - Shared OIDC deployment: `charts/homelab-analytics/values.oidc-ingress-example.yaml` plus OIDC Secret manifests; Postgres control plane/reporting, S3-compatible blob storage, and `oidc` identity.
 
 ## Deployment shape
@@ -186,7 +186,18 @@ It also reads bank references from the kept files of imports that an earlier rel
 (`imports_read` in the output), rebuilds the totals and republishes them, so that moves between
 two imported accounts are left out without uploading again. A kept file that cannot be read is
 listed in `imports_unreadable`, its transactions stay counted, and the next start tries again;
-none of this stops the app from starting. The references are a copy: to take them back, stop the
+none of this stops the app from starting. While the file of an account import that counts cannot
+be read, new account imports are refused, because nothing can tell whether they would count twice.
+A file that was emptied, cut off or changed counts as unreadable too: the upload is compared with
+the checksum, and a converted copy with the row count, that every release has recorded. The remedy:
+put the file back, or, only if it is gone for good, take that import back, which can't be undone
+without the file. Files that the watched folder brought in the meantime were refused and are in the
+failed folder (`refused-` or the run id is put before the name); nothing retries them. After the
+repair, move them back to the watched folder under their own names. Releases up to 0.2.5 kept
+a file with `NaN` as an amount as a valid import, although nothing of it was counted: it blocks in the
+same way, and taking it back loses nothing.
+
+The bank references are a copy: to take them back, stop the
 API and worker and empty `transaction_bank_reference` and `transaction_bank_reference_run`. The
 next start or import reads them again from the files. The links themselves are never stored.
 
@@ -197,12 +208,26 @@ holds the data as it was before the first attempt, so anything imported since is
 The previous release also runs on the upgraded file, so a restore is only needed if the file
 itself is wrong. Delete the copy once the upgraded install is confirmed.
 
+### Checking the stored files
+
+`homelab-analytics-worker check-stored-files` reads the stored files of every import that counts.
+It prints yes or no per import id, nothing from the files, and exits with 1 if one is missing,
+changed or cut off, or has rows that can't be booked. It changes no file and no import. Run it
+with the installed release before an upgrade, and after a restore. Restore a failed file from a
+backup; if it is gone for good, take that import back. An import of which only the converted copy
+is left is listed too, but does not fail.
+
 ### Taking back an import
 
-An account import can be taken back from its result page, its run page or Runs > History of
-files, and brought back the same way. Imports made by earlier releases can be taken back too.
-Loan, budget, subscription and contract-price imports can't be yet; the upload page says so
-before the file is loaded.
+An account, loan, budget, subscription or contract-price import can be taken back from its
+result page, its run page or Runs > History of files, and brought back the same way. Imports
+made by earlier releases can be taken back too.
+
+For the four kinds other than accounts, the warehouse keeps the rows of each import and builds
+the kind again from the imports that count. Where two files have the same row, the one imported
+last decides it. An earlier release's import is read from its kept file. If that file can't be
+read, its rows stay and count as imported first. It can still be taken back, and bringing it
+back restores them. `upgrade-warehouse` reports such files.
 
 Nothing is deleted. What each write is, and how it is undone:
 
@@ -210,16 +235,28 @@ Nothing is deleted. What each write is, and how it is undone:
 |---|---|
 | `change_record` (run metadata store): who, when, in force or not. Append-only | The opposite action, which adds a record |
 | `import_taken_back`, `import_change_mark` (warehouse): how far the figures have followed | Derived; they follow the newest records, also after a stop, on the next API start |
-| Current transactions and the marts, in the warehouse and published | Recomputed from the kept observations each time |
-| `reporting_publication_snapshot`: months after the newest remaining one move to `reporting_publication_snapshot_closed` | Moved back when the import counts again. Snapshots of earlier months stay as they were shown |
+| `imported_file_run`, `imported_file_row`, `imported_file_kept` (warehouse): the rows of each loan, budget, subscription and price import | Added to only; which of them count follows the change records |
+| Current transactions, those four kinds and the marts, in the warehouse and published | Recomputed from the kept observations each time |
+| `reporting_publication_snapshot`: which capture each past month shows. `reporting_publication_snapshot_capture` (warehouse) keeps every capture, with the imports that counted at the time | Chosen again from the captures after each change. When the same imports count again, every month shows what it did before, whatever the order of taking back and bringing back. v0.2.6 could lose earlier months when several accounts were taken back and returned in another order; months it lost that way are not recovered |
 
 A schedule, a watched folder or a service token does not import a taken-back file again
 (`taken_back_file`). A person can upload it again, also under another account name.
 
-**Release note, going back to v0.2.5 or earlier.** The earlier release starts on the upgraded
-data and shows the same figures. It does not know about taken-back imports, so it refuses a
-second upload of a taken-back file, and it can't bring one back. No restore is needed.
-`infra/smoke/take-back-releases.sh` checks this in CI with the published v0.2.3 to v0.2.5 images.
+**After restoring an older warehouse.** An import made after that backup is missing from the
+figures, and "Bring back" does not load it. Take it back and upload the file again. Later months
+are set aside at the next take-back and shown again once their files are loaded.
+
+**Release note, going back.** An earlier release starts on the upgraded data and shows the same
+figures. No restore is needed. v0.2.6 and v0.2.7 can take back and bring back account imports
+only. v0.2.5 and earlier know nothing of taken-back imports: they refuse a second upload of a
+taken-back file, and can't bring one back. `infra/smoke/take-back-releases.sh` checks this in CI
+with the published v0.2.3, v0.2.4, v0.2.5 and v0.2.7 images, going back to v0.2.7.
+
+**Long files.** One upload can have 10,000 rows. The API answers nothing else during an
+import, health checks included, so a longer one could be killed halfway. Split the file, for
+example by year. If the API does stop in the middle of an import, the file is listed as saved,
+not yet in reports, and "Retry import" or the same upload finishes it, once. Rows are added all
+or none, but until then some reports may include them and others not.
 
 ### Upgrading an installed store to currency-separated reporting
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -16,3 +17,6 @@ class PromotionResult:
     # Set when the run was promoted for a configured source asset; recorded
     # as the landing hop of the publication lineage.
     source_asset_id: str | None = None
+    # For a file whose rows are kept per import: how many are new, already here
+    # or change a value, in words.
+    file_outcome: dict[str, Any] | None = None

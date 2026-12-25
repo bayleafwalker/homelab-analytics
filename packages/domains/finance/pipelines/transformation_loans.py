@@ -55,33 +55,6 @@ def ensure_current_loan_view(store: DuckDBStore) -> None:
     )
 
 
-def _set_aside_replaced_repayments(store: DuckDBStore, repayment_ids: list[str]) -> None:
-    """Move a damaged loan's repayments out of the way of a new file.
-
-    A loan is damaged if a file without the loan details was ever stored for it.
-    Which run stored which row cannot be told after a second such file, so every
-    row of that loan that the incoming file repeats is moved, unchanged. To take
-    a move back, replace the fact row of the same repayment_id with the set-aside
-    one.
-    """
-    placeholders = ", ".join("?" for _ in repayment_ids)
-    bad = f"""
-        repayment_id IN ({placeholders}) AND (
-            loan_id NOT IN (SELECT loan_id FROM {DIM_LOAN.table_name} WHERE {_COMPLETE})
-            OR loan_id IN (
-                SELECT loan_id FROM {DIM_LOAN.table_name} WHERE NOT ({_COMPLETE})
-            )
-        )
-    """
-    store.execute(
-        f"INSERT INTO {FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE} "
-        f"SELECT * FROM {FACT_LOAN_REPAYMENT_TABLE} WHERE {bad}",
-        repayment_ids,
-    )
-    store.execute(f"DELETE FROM {FACT_LOAN_REPAYMENT_TABLE} WHERE {bad}", repayment_ids)
-
-
-
 def ensure_loan_storage(store: DuckDBStore) -> None:
     store.ensure_table(FACT_LOAN_REPAYMENT_TABLE, FACT_LOAN_REPAYMENT_COLUMNS)
     store.ensure_table(FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE, FACT_LOAN_REPAYMENT_COLUMNS)
@@ -89,6 +62,29 @@ def ensure_loan_storage(store: DuckDBStore) -> None:
     store.ensure_table(MART_LOAN_REPAYMENT_VARIANCE_TABLE, MART_LOAN_REPAYMENT_VARIANCE_COLUMNS)
     store.ensure_table(MART_LOAN_OVERVIEW_TABLE, MART_LOAN_OVERVIEW_COLUMNS)
     store.ensure_table(MART_DEBT_OVERVIEW_TABLE, MART_DEBT_OVERVIEW_COLUMNS)
+
+
+def loan_repayment_facts(
+    rows: list[dict[str, Any]], run_id: str | None
+) -> list[dict[str, Any]]:
+    facts = []
+    for row in rows:
+        repayment_date = str(row.get("repayment_date", ""))
+        facts.append(
+            {
+                "repayment_id": loan_repayment_id(row["loan_id"], repayment_date),
+                "loan_id": row["loan_id"],
+                "repayment_date": repayment_date,
+                "repayment_month": repayment_date[:7] if len(repayment_date) >= 7 else "",
+                "payment_amount": row.get("payment_amount", "0"),
+                "principal_portion": row.get("principal_portion"),
+                "interest_portion": row.get("interest_portion"),
+                "extra_amount": row.get("extra_amount"),
+                "currency": row.get("currency", ""),
+                "run_id": run_id,
+            }
+        )
+    return facts
 
 
 def load_loan_repayments(
@@ -107,13 +103,6 @@ def load_loan_repayments(
     eff = effective_date or date.today()
 
     with store.atomic():
-        _set_aside_replaced_repayments(
-            store,
-            [
-                loan_repayment_id(row["loan_id"], str(row.get("repayment_date", "")))
-                for row in rows
-            ],
-        )
         loan_dims = extract_loan_dimensions(rows)
         loans_upserted = 0
         if loan_dims:
@@ -125,26 +114,9 @@ def load_loan_repayments(
                 source_run_id=run_id,
             )
 
-        fact_rows = []
-        for row in rows:
-            repayment_date = str(row.get("repayment_date", ""))
-            repayment_month = repayment_date[:7] if len(repayment_date) >= 7 else ""
-            fact_rows.append(
-                {
-                    "repayment_id": loan_repayment_id(row["loan_id"], repayment_date),
-                    "loan_id": row["loan_id"],
-                    "repayment_date": repayment_date,
-                    "repayment_month": repayment_month,
-                    "payment_amount": row.get("payment_amount", "0"),
-                    "principal_portion": row.get("principal_portion"),
-                    "interest_portion": row.get("interest_portion"),
-                    "extra_amount": row.get("extra_amount"),
-                    "currency": row.get("currency", ""),
-                    "run_id": run_id,
-                }
-            )
-
-        inserted = store.insert_rows(FACT_LOAN_REPAYMENT_TABLE, fact_rows)
+        inserted = store.insert_rows(
+            FACT_LOAN_REPAYMENT_TABLE, loan_repayment_facts(rows, run_id)
+        )
 
     record_lineage(
         run_id=run_id,
@@ -354,7 +326,8 @@ def refresh_debt_overview(store: DuckDBStore) -> int:
     dim_loan.loan_type). Accounts whose latest cumulative transaction balance
     is negative contribute as 'account_credit' (credit cards and overdrafts
     ride the account-transaction lane). share_of_total_pct is computed within
-    each currency so mixed-currency households never mix shares.
+    each currency so mixed-currency households never mix shares. A household
+    without loans has no overview, however its imports were ordered.
     """
     from packages.domains.finance.pipelines.transaction_models import (
         FACT_TRANSACTION_CURRENT_TABLE,
@@ -423,6 +396,7 @@ def refresh_debt_overview(store: DuckDBStore) -> int:
             FROM account_monthly
             WHERE rn = 1
               AND cumulative_balance < 0
+              AND EXISTS (SELECT 1 FROM {CURRENT_DIM_LOAN_VIEW})
         ),
         combined AS (
             SELECT * FROM loan_debt

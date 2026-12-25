@@ -157,11 +157,11 @@ The platform must handle sensitive financial and personal data securely, deploy 
 **Rationale:** Developers and early testers need a low-friction local environment.
 
 **Phase:** 0
-**Status:** implemented (Compose now boots API, web, Postgres, and MinIO by default, with the worker available via profile and now defaulting to the continuous schedule-dispatch watcher over the shared data volume; that watcher now renews active dispatch leases, recovers expired stale dispatches, and writes heartbeat state that the API exports as operational metrics; API and worker now use the purpose-specific Postgres DSN environment variables while local Compose still points them at the same bootstrap role; and the workloads use Postgres for control-plane state and published reporting plus MinIO for landing storage)
+**Status:** implemented (Compose now boots API, web, and Postgres by default, with the worker available via profile and now defaulting to the continuous schedule-dispatch watcher over the shared data volume; that watcher now renews active dispatch leases, recovers expired stale dispatches, and writes heartbeat state that the API exports as operational metrics; API and worker now use the purpose-specific Postgres DSN environment variables while local Compose still points them at the same bootstrap role; and the workloads use Postgres for control-plane state and published reporting plus a folder on the data volume for landing storage)
 
 **Acceptance criteria:**
 - `docker compose up` starts API, web, and worker.
-- Compose includes Postgres and MinIO for Phase 1+ development.
+- Compose includes Postgres and keeps uploads on a volume; it needs no storage server.
 - Compose works without Kubernetes.
 
 **Dependencies:** OPS-01

@@ -3,9 +3,11 @@ import Link from "next/link";
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
 import {
   BlockedByNotice,
-  ImportChangeButton,
+  FileOutcome,
   ImportChangeList,
-  TakenBackNotice
+  TakeBackButton,
+  TakenBackNotice,
+  UnreadableFileNotice
 } from "@/components/take-back";
 import { AppShell } from "@/components/app-shell";
 import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
@@ -30,12 +32,10 @@ function noticeCopy(notice) {
       return "Import finished. The rows are in your reports.";
     case "retry-created":
       return "Retry landed successfully. Review the new run context and source freshness signals below.";
-    case "taken-back":
-      return "Taken back.";
     case "brought-back":
       return "Brought back. Its rows are in your figures again.";
     case "taken-back-later":
-      return "Taken back. The figures will follow in a moment.";
+      return "The figures will follow in a moment.";
     case "brought-back-later":
       return "Brought back. The figures will follow in a moment.";
     default:
@@ -50,7 +50,11 @@ function errorCopy(error) {
     case "already-changed":
       return "This was already changed.";
     case "bring-back-refused":
-      return "It can't be brought back now, because its bookings would count twice.";
+      return "It can't be brought back. See why below.";
+    case "bring-back-unreadable":
+      return "It can't be brought back yet, because the stored file of another import can't be read.";
+    case "file-unreadable":
+      return "Nothing was changed. It can't be brought back, because its stored file can't be read.";
     case "change-failed":
       return "Nothing was changed. Try again.";
     case "retry-failed":
@@ -83,8 +87,13 @@ export default async function RunDetailPage({ params, searchParams }) {
   const contextRows = contextEntries(run.context);
   const retrySupported = Boolean(run.recovery?.retry_supported);
   const canChange = user.role !== "reader";
-  const canRetry = retrySupported && canChange && !run.taken_back;
+  const canRetry = retrySupported && canChange && !run.taken_back && !run.file_unreadable;
   const blockedBy = await getBlockingRun(run.blocked_by_run_id || searchParams?.blocked_by);
+  const blockedReason = run.blocked_by_run_id
+    ? run.blocked_reason
+    : searchParams?.error === "bring-back-unreadable"
+      ? "unreadable"
+      : null;
   const runFailed = run.status === "rejected" || run.status === "failed";
   const uploadPath = runFailed && run.dataset_name ? DATASET_UPLOAD_PATH[run.dataset_name] : null;
 
@@ -101,7 +110,14 @@ export default async function RunDetailPage({ params, searchParams }) {
         {error ? <div className="errorBanner">{error}</div> : null}
         <AwaitingReportsNotice run={run} canRetry={canRetry} />
         <TakenBackNotice run={run} canChange={canChange} />
-        <BlockedByNotice blockedBy={blockedBy} canChange={canChange} />
+        <UnreadableFileNotice run={run} />
+        <BlockedByNotice
+          blockedBy={blockedBy}
+          reason={blockedReason}
+          canChange={canChange}
+          bringingBack={Boolean(run.taken_back)}
+        />
+        <FileOutcome outcome={run.file_outcome} />
         <div className="buttonRow">
           <Link className="ghostButton" href="/runs">
             Back to runs
@@ -114,11 +130,11 @@ export default async function RunDetailPage({ params, searchParams }) {
             </form>
           ) : null}
           {canChange && run.can_take_back ? (
-            <ImportChangeButton runId={run.run_id} action="take-back" label="Take back" />
+            <TakeBackButton run={run} label="Take back" />
           ) : null}
           {uploadPath ? (
             <Link className={canRetry ? "ghostButton" : "primaryButton"} href={uploadPath}>
-              Upload corrected file
+              {blockedReason === "unreadable" ? "Upload this file again" : "Upload corrected file"}
             </Link>
           ) : null}
           {runFailed ? (
@@ -176,7 +192,9 @@ export default async function RunDetailPage({ params, searchParams }) {
             <div className="metaItem spanTwo">
               <div className="metricLabel">Recovery</div>
               <div className="muted">
-                {retrySupported
+                {run.file_unreadable
+                  ? "Not possible: its stored file can't be read."
+                  : retrySupported
                   ? `Retry supported via ${run.recovery.retry_kind}.`
                   : run.recovery?.reason || "Retry metadata is not available for this run."}
               </div>

@@ -123,6 +123,9 @@ def build_parser() -> argparse.ArgumentParser:
     import_control_plane_parser.add_argument("input_path")
     backup_parser = subparsers.add_parser("backup")
     backup_parser.add_argument("output_dir")
+    # Fails unless the bundle holds every upload the run records name.
+    backup_parser.add_argument("--require-originals", action="store_true")
+    backup_parser.add_argument("--list-missing", action="store_true")
     verify_backup_parser = subparsers.add_parser("verify-backup")
     verify_backup_parser.add_argument("backup_dir")
     scheduled_backup_parser = subparsers.add_parser("scheduled-backup")
@@ -135,6 +138,8 @@ def build_parser() -> argparse.ArgumentParser:
     restore_parser = subparsers.add_parser("restore")
     restore_parser.add_argument("backup_dir")
     restore_parser.add_argument("--force", action="store_true")
+    subparsers.add_parser("copy-s3-files")
+    subparsers.add_parser("check-stored-files")
     upgrade_reporting_parser = subparsers.add_parser("upgrade-reporting")
     upgrade_reporting_parser.add_argument("--check", action="store_true")
     upgrade_warehouse_parser = subparsers.add_parser("upgrade-warehouse")

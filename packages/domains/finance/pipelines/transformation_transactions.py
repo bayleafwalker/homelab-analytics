@@ -162,6 +162,7 @@ def load_transactions(
             source_run_id=run_id,
         )
 
+        observations: list[dict[str, Any]] = []
         fact_rows = []
         for ordinal, row in enumerate(normalized_rows):
             booked_at_utc = row["booked_at_utc"]
@@ -192,20 +193,23 @@ def load_transactions(
                 pass
 
             # -- Immutable observation row (idempotent) ----------------------
-            store.execute(
-                f"""
-                INSERT INTO {TRANSACTION_OBSERVATION_TABLE}
-                    (observation_id, batch_id, row_ordinal, entity_key, match_tier,
-                     confidence, booked_at, account_id, counterparty_name, amount,
-                     currency, description, normalized_row_json, observed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT DO NOTHING
-                """,
-                [
-                    obs_id, bid, ordinal, entity_key, match_tier,
-                    confidence, booked_at, row["account_id"], row["counterparty_name"], amount,
-                    row["currency"], row.get("description", ""), norm_json, started_at,
-                ],
+            observations.append(
+                {
+                    "observation_id": obs_id,
+                    "batch_id": bid,
+                    "row_ordinal": ordinal,
+                    "entity_key": entity_key,
+                    "match_tier": match_tier,
+                    "confidence": confidence,
+                    "booked_at": booked_at,
+                    "account_id": row["account_id"],
+                    "counterparty_name": row["counterparty_name"],
+                    "amount": amount,
+                    "currency": row["currency"],
+                    "description": row.get("description", ""),
+                    "normalized_row_json": norm_json,
+                    "observed_at": started_at,
+                }
             )
 
             fact_rows.append(
@@ -235,6 +239,7 @@ def load_transactions(
         # Duplicate IDs arise when overlapping bank statements are re-loaded;
         # the observation layer already captured the evidence — the fact table
         # should reflect the current best-known state and not error out.
+        store.insert_rows_or_ignore(TRANSACTION_OBSERVATION_TABLE, observations)
         inserted = store.insert_rows_or_ignore(FACT_TRANSACTION_TABLE, fact_rows)
 
     completed_at = datetime.now(UTC)

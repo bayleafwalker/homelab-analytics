@@ -1,9 +1,10 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { NoLoansCard, missingDebtRatio } from "@/components/no-loans";
 import { AttentionItems } from "@/components/attention-items";
 import { AsOfScrubber } from "@/components/as-of-scrubber";
-import { HistoryTag, NoHistory, currentRead, historyNote, isUnavailable } from "@/components/as-of-history";
+import { HistoryTag, NoHistory, TakenBackFigures, currentRead, historyNote, isUnavailable } from "@/components/as-of-history";
 import { Explain } from "@/components/explain-server";
 import { ResponsiveTable } from "@/components/responsive-table";
 import { OnboardingChecklist } from "@/components/onboarding-checklist";
@@ -323,7 +324,11 @@ export default async function DashboardPage({ searchParams }) {
         </article>
         <section className="panel heroMetric" aria-label="Data through">
           <div className="eyebrow">Data through</div>
-          <div className="value">{newest ? formatMonth(newest.booking_month, { short: true }) : "No imports yet"}</div>
+          <div className="value">{newest
+              ? formatMonth(newest.booking_month, { short: true })
+              : runs.length
+                ? "No statements"
+                : "No imports yet"}</div>
           {newest && dataLagMonths > 1 ? (
             <StatePanel tone="stale" compact title={`${dataLagMonths} months behind`}>
               <p>Figures stop at {formatMonth(newest.booking_month)}. Upload newer statements to catch up.</p>
@@ -331,12 +336,18 @@ export default async function DashboardPage({ searchParams }) {
           ) : (
             <div className="muted">
               {newest
-                ? `${newest.transaction_count} transactions in the latest month.`
-                : "Import a statement to populate the reporting layer."}
+                ? `${newest.transaction_count} ${
+                    Number(newest.transaction_count) === 1 ? "transaction" : "transactions"
+                  } in the latest month.`
+                : runs.length
+                  ? "No account statement counts in your figures now."
+                  : "Import a statement to populate the reporting layer."}
             </div>
           )}
         </section>
       </section>
+
+      {viewingPast ? <TakenBackFigures reads={reads} /> : null}
 
       <AsOfScrubber
         months={publishedMonths}
@@ -419,6 +430,7 @@ export default async function DashboardPage({ searchParams }) {
               </article>
             );
           })}
+          {missingDebtRatio(affordabilityRatios) ? <NoLoansCard /> : null}
         </section>
       )}
 

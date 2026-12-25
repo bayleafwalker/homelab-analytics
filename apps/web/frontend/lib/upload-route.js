@@ -29,6 +29,8 @@ function buildUploadFeedback(response, payload, failureCode) {
     sourceName: typeof run?.source_name === "string" ? run.source_name : null,
     // The import in the way, which the page offers to take back.
     blockedByRunId: run?.blocked_by_run_id || payload?.blocked_by_run_id || null,
+    // "unreadable": that import's stored file can't be read; it is no duplicate.
+    blockedReason: run?.blocked_reason || payload?.blocked_reason || null,
     detail:
       typeof payload?.error === "string"
         ? payload.error
@@ -82,7 +84,8 @@ export function buildUploadOutcome(response, payload, failureCode) {
     qualification: null,
     run,
     issues: feedback.issues,
-    blocked_by_run_id: feedback.blockedByRunId
+    blocked_by_run_id: feedback.blockedByRunId,
+    blocked_reason: feedback.blockedReason
   };
   if (run && response.ok && payload.run.passed !== false) {
     const rows = typeof run.row_count === "number" ? ` ${run.row_count} rows` : "";
@@ -104,7 +107,10 @@ export function buildUploadOutcome(response, payload, failureCode) {
     return {
       ...result,
       outcome: "rejected",
-      message: "The file was rejected. Nothing was added to reporting."
+      message:
+        feedback.blockedReason === "unreadable"
+          ? "This file was not imported, because the stored file of an earlier import can't be read."
+          : "The file was rejected. Nothing was added to reporting."
     };
   }
   if (refusedBeforeLanding(response, payload)) {

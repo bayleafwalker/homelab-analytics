@@ -31,6 +31,34 @@ def ensure_contract_price_storage(store: DuckDBStore) -> None:
     )
 
 
+def contract_price_facts(
+    rows: list[dict[str, Any]], run_id: str | None
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "price_id": contract_price_id(
+                row["contract_id"],
+                row.get("price_component", "base"),
+                row.get("valid_from"),
+                row.get("billing_cycle", "monthly"),
+            ),
+            "contract_id": row["contract_id"],
+            "contract_name": row["contract_name"],
+            "provider": row.get("provider", ""),
+            "contract_type": row.get("contract_type", "general"),
+            "price_component": row.get("price_component", "base"),
+            "billing_cycle": row.get("billing_cycle", "monthly"),
+            "unit_price": row["unit_price"],
+            "currency": row.get("currency", ""),
+            "quantity_unit": row.get("quantity_unit"),
+            "valid_from": row["valid_from"],
+            "valid_to": row.get("valid_to"),
+            "run_id": run_id,
+        }
+        for row in rows
+    ]
+
+
 def load_contract_prices(
     store: DuckDBStore,
     *,
@@ -56,32 +84,9 @@ def load_contract_prices(
             source_run_id=run_id,
         )
 
-        fact_rows = []
-        for row in rows:
-            fact_rows.append(
-                {
-                    "price_id": contract_price_id(
-                        row["contract_id"],
-                        row.get("price_component", "base"),
-                        row.get("valid_from"),
-                        row.get("billing_cycle", "monthly"),
-                    ),
-                    "contract_id": row["contract_id"],
-                    "contract_name": row["contract_name"],
-                    "provider": row.get("provider", ""),
-                    "contract_type": row.get("contract_type", "general"),
-                    "price_component": row.get("price_component", "base"),
-                    "billing_cycle": row.get("billing_cycle", "monthly"),
-                    "unit_price": row["unit_price"],
-                    "currency": row.get("currency", ""),
-                    "quantity_unit": row.get("quantity_unit"),
-                    "valid_from": row["valid_from"],
-                    "valid_to": row.get("valid_to"),
-                    "run_id": run_id,
-                }
-            )
-
-        inserted = store.insert_rows(FACT_CONTRACT_PRICE_TABLE, fact_rows)
+        inserted = store.insert_rows(
+            FACT_CONTRACT_PRICE_TABLE, contract_price_facts(rows, run_id)
+        )
 
     record_lineage(
         run_id=run_id,

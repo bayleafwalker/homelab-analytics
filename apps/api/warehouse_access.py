@@ -3,7 +3,8 @@
 - A pure ASGI hook marks request boundaries so the warehouse handle is
   released when the last in-flight request finishes.
 - :class:`WarehouseBusyError` (another process held the DuckDB lock for the
-  whole retry window) becomes ``503 Service Unavailable`` with ``Retry-After``.
+  whole retry window, or another thread of this one kept the handle) becomes
+  ``503 Service Unavailable`` with ``Retry-After``.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ def install_warehouse_access(app: FastAPI, transformation_service: Any) -> None:
             status_code=503,
             content={
                 "error": (
-                    "The analytics warehouse is busy (another process is writing). "
+                    "The analytics warehouse is busy (something else is using it). "
                     "Retry shortly."
                 ),
                 "retry_after_seconds": RETRY_AFTER_SECONDS,

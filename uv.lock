@@ -614,7 +614,7 @@ wheels = [
 
 [[package]]
 name = "homelab-analytics"
-version = "0.2.6"
+version = "0.2.8"
 source = { editable = "." }
 dependencies = [
     { name = "aiomqtt" },

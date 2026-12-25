@@ -204,6 +204,18 @@ class RunIssueModel(BaseModel):
     row_number: int | None = None
 
 
+class FileOutcomeModel(BaseModel):
+    """What a loan, budget, subscription or price file did, row by row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    new: int
+    same: int
+    changed: int
+    messages: list[str]
+    counts_nothing: bool = False
+
+
 class PromotionResultModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -215,6 +227,7 @@ class PromotionResultModel(BaseModel):
     skip_reason: str | None = None
     # Source asset the run was promoted for (configured ingestion only).
     source_asset_id: str | None = None
+    file_outcome: FileOutcomeModel | None = None
 
 
 class ImportChangeModel(BaseModel):
@@ -233,6 +246,7 @@ class ImportHistoryEntryModel(ImportChangeModel):
     dataset_name: str
     can_take_back: bool
     can_bring_back: bool
+    note: str | None = None
 
 
 class ImportHistoryModel(BaseModel):
@@ -272,6 +286,15 @@ class ImportChangeMonthModel(BaseModel):
     expense_after: str
 
 
+class ImportChangeHeadlineModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    currency: str
+    before: str
+    after: str
+
+
 class ImportChangePreviewModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -279,7 +302,10 @@ class ImportChangePreviewModel(BaseModel):
     rows_changed: int
     # Rows that another import has too.
     rows_unchanged: int
+    # Rows that stay with another file's value.
+    rows_replaced: int = 0
     months: list[ImportChangeMonthModel]
+    headline: list[ImportChangeHeadlineModel] = Field(default_factory=list)
 
 
 class OwnAccountTotalModel(BaseModel):
@@ -389,8 +415,14 @@ class RunModel(BaseModel):
     can_bring_back: bool = False
     # Who imported it, took it back or brought it back; oldest first.
     changes: list[ImportChangeModel] = []
+    # Its stored file is missing or damaged, so taking it back can't be undone.
+    file_unreadable: bool = False
     # The import in the way of this refused one; it can be taken back.
     blocked_by_run_id: str | None = None
+    # What a loan, budget, subscription or price file did, row by row.
+    file_outcome: FileOutcomeModel | None = None
+    # "unreadable": that import's stored file can't be read; it is no duplicate.
+    blocked_reason: str | None = None
 
 
 class RunMutationResponseModel(BaseModel):
