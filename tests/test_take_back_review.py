@@ -132,8 +132,8 @@ def _left_by_an_earlier_release(
 ) -> str:
     """A file that passed the upload then, and failed every import with a 500."""
     with monkeypatch.context() as earlier:
-        earlier.setattr(imported_files, "refusal", lambda *args: None)
-        earlier.setattr(promotion_registry, "refusal", lambda *args: None)
+        for module in (imported_files, promotion_registry):
+            earlier.setattr(module, "refusal", lambda *args: None, raising=False)
 
         def fail(*args, **kwargs):
             raise RuntimeError("500")
@@ -233,3 +233,19 @@ def test_a_month_that_keeps_a_taken_back_file_says_which(home: Household, retake
     if retaken == "brought back":
         assert home.bring_back(mistake).status_code == 200
         assert set(map(tuple, _taken_back_files(home, "2026-01").values())) == {()}
+
+
+def _ratios(home: Household) -> set[str]:
+    body = home.client.get("/reports/affordability-ratios").json()
+    return {row["ratio_name"] for row in body["rows"]}
+
+
+def test_no_loans_imported_is_not_shown_as_no_debt(home: Household) -> None:
+    home.imported(csv(("2026-01-05", "Joint", "Employer", "3000.00")))
+    assert _ratios(home) == {"housing_to_income", "total_cost_to_income"}
+
+    loan = imported(home, "loans", source("loans", 0))
+    assert "debt_service_ratio" in _ratios(home)
+
+    assert home.take_back(loan).status_code == 200
+    assert _ratios(home) == {"housing_to_income", "total_cost_to_income"}

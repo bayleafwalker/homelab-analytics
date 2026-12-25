@@ -938,6 +938,8 @@ def _insert_affordability_ratios(store: DuckDBStore, currency: str) -> None:
                 ELSE 'needs_action'
             END,
             COALESCE((SELECT currency FROM latest_cashflow), '')
+        -- Without loan imports there is no ratio: a zero would read as "no debt".
+        WHERE EXISTS (SELECT 1 FROM {MART_LOAN_OVERVIEW_TABLE})
         """,
         [currency] * 4,
     )

@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { missingDebtRatio } from "@/components/no-loans";
 import { RetroShell } from "@/components/retro-shell";
 import { SparklineChart } from "@/components/sparkline-chart";
 import { latestMonthRows, splitByCurrency } from "@/lib/currency-groups";
@@ -289,6 +290,12 @@ export default async function RetroMoneyPage() {
                       <td>{row.assessment}</td>
                     </tr>
                   ))}
+                  {missingDebtRatio(affordability) ? (
+                    <tr>
+                      <td>Debt service ratio</td>
+                      <td colSpan={5}>No loans are imported, so this is not known.</td>
+                    </tr>
+                  ) : null}
                 </tbody>
               </table>
             </div>

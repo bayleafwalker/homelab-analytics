@@ -179,3 +179,11 @@ test("a past month says which taken-back file its figures were saved with", () =
   );
   assert.equal(render(TakenBackFigures, { reads: { a: read(), b: { snapshot: null } } }), "");
 });
+
+test("without imported loans the debt ratio is named as unknown", () => {
+  const { NoLoansCard, missingDebtRatio } = load("components/no-loans.js");
+  assert.equal(missingDebtRatio([{ ratio_name: "housing_to_income" }]), true);
+  assert.equal(missingDebtRatio([{ ratio_name: "debt_service_ratio" }]), false);
+  assert.equal(missingDebtRatio([]), false);
+  assert.match(render(NoLoansCard, {}), /No loans are imported, so this is not known\./);
+});

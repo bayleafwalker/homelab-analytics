@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { NoLoansCard, missingDebtRatio } from "@/components/no-loans";
 import { AttentionItems } from "@/components/attention-items";
 import { AsOfScrubber } from "@/components/as-of-scrubber";
 import { HistoryTag, NoHistory, TakenBackFigures, currentRead, historyNote, isUnavailable } from "@/components/as-of-history";
@@ -429,6 +430,7 @@ export default async function DashboardPage({ searchParams }) {
               </article>
             );
           })}
+          {missingDebtRatio(affordabilityRatios) ? <NoLoansCard /> : null}
         </section>
       )}
 
