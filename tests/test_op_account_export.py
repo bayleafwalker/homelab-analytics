@@ -226,7 +226,7 @@ def test_a_restart_inside_the_import_is_finished_by_a_repeat(
     install = Install(tmp_path)
     with monkeypatch.context() as patched:
         if stop_at == "reconcile":
-            patched.setattr(transactions_facet, "reconcile_batch", stop)
+            patched.setattr(transactions_facet, "recompute_transactions", stop)
         else:
             patched.setattr(TransformationService, "refresh_publications", stop)
         response = _import(install.client(), account_id=ACCOUNT)

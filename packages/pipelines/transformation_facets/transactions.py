@@ -16,10 +16,13 @@ from packages.domains.finance.pipelines.category_rules import (
     resolve_categories_bulk,
     set_category_override,
 )
-from packages.domains.finance.pipelines.reconciliation import reconcile_batch
 from packages.domains.finance.pipelines.transaction_models import (
     DIM_ACCOUNT,
     DIM_COUNTERPARTY,
+)
+from packages.domains.finance.pipelines.transaction_recompute import (
+    read_taken_back,
+    recompute_transactions,
 )
 from packages.domains.finance.pipelines.transformation_transactions import (
     count_transactions,
@@ -30,6 +33,7 @@ from packages.pipelines.normalization import (
     normalize_currency_code,
     normalize_timestamp_utc,
 )
+from packages.pipelines.runs_in_force import ImportTakenBack, taken_back_run_ids
 from packages.pipelines.transformation_facets.base import TransformationFacetBase
 
 
@@ -74,6 +78,16 @@ class TransactionTransformationMixin(TransformationFacetBase):
         # One transaction: facts without their reconciled rows would look
         # "already promoted" after a restart and never reach the reports.
         with self._store.atomic():
+            applied = read_taken_back(self._store)
+            taken_back = (
+                applied
+                if self._run_metadata_store is None
+                else taken_back_run_ids(self._run_metadata_store)
+            )
+            # Asked while holding the write lock: it may have been taken back
+            # since it was uploaded.
+            if run_id in taken_back:
+                raise ImportTakenBack(run_id)
             inserted, batch_id = load_transactions(
                 self._store,
                 rows=rows,
@@ -88,7 +102,9 @@ class TransactionTransformationMixin(TransformationFacetBase):
                 batch_sha256=batch_sha256,
                 source_asset_id=source_asset_id,
             )
-            reconcile_batch(self._store, batch_id, run_id=run_id)
+            recompute_transactions(
+                self._store, applied ^ taken_back, taken_back, batch_id=batch_id
+            )
         return inserted
 
     def count_transactions(self, run_id: str | None = None) -> int:

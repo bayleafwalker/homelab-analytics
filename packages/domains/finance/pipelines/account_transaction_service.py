@@ -17,7 +17,7 @@ from packages.domains.finance.pipelines.op_account_export import (
     convert_op_export,
     is_op_export,
 )
-from packages.pipelines.account_overlap import booked_rows, overlap_refusal
+from packages.pipelines.account_overlap import booked_rows, next_step, overlap_refusal
 from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
 from packages.pipelines.run_context import RunControlContext
 from packages.storage.blob import BlobStore, FilesystemBlobStore
@@ -45,6 +45,11 @@ ACCOUNT_TRANSACTION_CONTRACT = DatasetContract(
 
 class UploadRefused(ValueError):
     """The upload cannot be imported as it is. Raised before anything lands."""
+
+    def __init__(self, message: str, blocked_by_run_id: str | None = None) -> None:
+        super().__init__(message)
+        #: The import in the way, if that is why.
+        self.blocked_by_run_id = blocked_by_run_id
 
 
 class AccountTransactionService:
@@ -104,7 +109,7 @@ class AccountTransactionService:
         # Held across both, so another process cannot book in between.
         with self.blob_store.lock() if canonical is not None else nullcontext():
             if canonical is not None:
-                self._refuse_conflicting_bookings(source_bytes, canonical)
+                self.refuse_conflicting_bookings(source_bytes, canonical)
             landing_result = self.landing_service.ingest_csv_bytes(
                 validation_source_bytes=canonical,
                 canonical_source_bytes=canonical,
@@ -116,7 +121,7 @@ class AccountTransactionService:
             )
             return self.metadata_repository.get_run(landing_result.run_id)
 
-    def _refuse_conflicting_bookings(self, source: bytes, canonical: bytes) -> None:
+    def refuse_conflicting_bookings(self, source: bytes, canonical: bytes) -> None:
         """Refuse bookings that would be counted twice or silently ignored.
 
         The account is typed by hand, so a new spelling must not double them;
@@ -134,20 +139,22 @@ class AccountTransactionService:
         for row in incoming:
             booked.setdefault(row.provider_transaction_ref, set()).add(row.amount)
         # Every dataset: a configured import loads the same account facts.
-        for _, rows in booked_rows(self.metadata_repository, self.blob_store):
-            for row in rows:
+        for entry in booked_rows(self.metadata_repository, self.blob_store):
+            for row in entry.rows:
                 amounts = booked.get(row.provider_transaction_ref)
                 if not row.provider_transaction_ref or amounts is None:
                     continue
                 if row.account_id != account and row.amount in amounts:
                     raise UploadRefused(
                         "These bookings are already imported under the account "
-                        f"'{row.account_id}' (one on {row.booked_at}). Use that name."
+                        f"'{row.account_id}' (one on {row.booked_at}). Use that name. {next_step(entry)}",
+                        entry.run.run_id,
                     )
                 if row.account_id == account and row.amount not in amounts:
                     raise UploadRefused(
                         "Nothing was imported: a booking reference in this file is "
-                        "already imported with a different amount."
+                        f"already imported with a different amount. {next_step(entry)}",
+                        entry.run.run_id,
                     )
         # Refused before anything lands, unlike other routes' rejected runs.
         refusal = overlap_refusal(
@@ -158,7 +165,7 @@ class AccountTransactionService:
             self.blob_store,
         )
         if refusal is not None:
-            raise UploadRefused(refusal)
+            raise UploadRefused(refusal.message, refusal.run_id)
 
     def list_runs(self) -> list[IngestionRunRecord]:
         return self.metadata_repository.list_runs(

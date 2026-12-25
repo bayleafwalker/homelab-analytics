@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, Callable
 
+from packages.domains.finance.pipelines.transaction_recompute import is_loaded
+
 if TYPE_CHECKING:
     from packages.pipelines.transformation_service import TransformationService
 
@@ -82,7 +84,11 @@ def build_builtin_transformation_domain_registry() -> TransformationDomainRegist
                     source_system=source_system,
                 )
             ),
-            count_rows=lambda service, run_id: service.count_transactions(run_id=run_id),
+            # A file whose rows were all known has no facts of its own.
+            count_rows=lambda service, run_id: (
+                service.count_transactions(run_id=run_id)
+                or int(run_id is not None and is_loaded(service.store, run_id))
+            ),
         )
     )
     registry.register(

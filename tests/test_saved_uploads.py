@@ -47,7 +47,7 @@ class Install:
         landing = self.root / "landing"
         runs = RunMetadataRepository(self.root / "runs.db")
         control_plane = IngestionConfigRepository(self.root / "config.db")
-        transformation = TransformationService(self.warehouse)
+        transformation = TransformationService(self.warehouse, run_metadata_store=runs)
         app = create_app(
             AccountTransactionService(landing_root=landing, metadata_repository=runs),
             subscription_service=SubscriptionService(

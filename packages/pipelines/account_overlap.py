@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import unicodedata
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -37,6 +38,37 @@ _UNREADABLE = (ValueError, ArithmeticError, KeyError, TypeError, AttributeError)
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class BookedImport:
+    """A run that counts, with what it books."""
+
+    run: IngestionRunRecord
+    is_export: bool
+    rows: list[CanonicalTransaction]
+
+
+@dataclass(frozen=True)
+class Refusal:
+    message: str
+    #: The import in the way; taking it back is the next step.
+    run_id: str
+
+
+def describe_import(run: IngestionRunRecord, rows: list[CanonicalTransaction]) -> str:
+    """For example "export.csv, imported 24 Dec 2026 under Joint"."""
+    day = f"{run.created_at.day} {run.created_at:%b %Y}"
+    accounts = list(dict.fromkeys(row.account_id for row in rows))
+    under = accounts[0] if len(accounts) == 1 else f"{len(accounts)} accounts"
+    return f"{run.file_name}, imported {day}" + (f" under {under}" if accounts else "")
+
+
+def next_step(booked: BookedImport) -> str:
+    return (
+        f"They are in {describe_import(booked.run, booked.rows)}. If that import was "
+        "the mistake, take it back and upload this file again."
+    )
+
+
 def books_accounts(header: list[str] | tuple[str, ...]) -> bool:
     return _ACCOUNT_COLUMNS <= set(header)
 
@@ -57,8 +89,8 @@ def unbookable_reason(booking_bytes: bytes) -> str | None:
 
 def booked_rows(
     metadata_repository: RunMetadataStore, blob_store: BlobStore
-) -> list[tuple[bool, list[CanonicalTransaction]]]:
-    """(is an OP export, bookings) for every readable passed account run.
+) -> list[BookedImport]:
+    """Every readable account run in force.
 
     A run that cannot be read is left out with a warning, so that it never stops
     another upload; it is read again next time.
@@ -94,7 +126,7 @@ def booked_rows(
                 continue
             index[run.run_id] = {"op": entry[0], "rows": [_serialize(r) for r in entry[1]]}
             changed = True
-        result.append(entry)
+        result.append(BookedImport(run, *entry))
     if changed:
         blob_store.write_bytes(_INDEX_PATH, json.dumps(index).encode("utf-8"))
     return result
@@ -106,7 +138,7 @@ def overlap_refusal(
     header: list[str],
     metadata_repository: RunMetadataStore,
     blob_store: BlobStore,
-) -> str | None:
+) -> Refusal | None:
     """Why these bookings would be counted twice, or None if they would not.
 
     ``source`` is the uploaded file, which says whether it is an OP export.
@@ -119,9 +151,9 @@ def overlap_refusal(
         return None  # It cannot be booked either.
     export = is_op_export(source)
     stored = booked_rows(metadata_repository, blob_store)
-    if (export, incoming) in stored:
+    if any(entry.is_export == export and entry.rows == incoming for entry in stored):
         return None  # A repeat books nothing new; duplicate handling takes it.
-    other = [rows for stored_export, rows in stored if stored_export != export]
+    other = [entry for entry in stored if entry.is_export != export]
     if export:
         return _export_over_plain(incoming, other)
     return _plain_over_export(incoming, other)
@@ -132,38 +164,40 @@ def _account_key(account_id: str) -> str:
 
 
 def _plain_over_export(
-    incoming: list[CanonicalTransaction], stored: list[list[CanonicalTransaction]]
-) -> str | None:
+    incoming: list[CanonicalTransaction], stored: list[BookedImport]
+) -> Refusal | None:
     covered: dict[str, list[tuple]] = {}
-    for rows in stored:
+    for entry in stored:
         dates: dict[str, list] = {}
-        for row in rows:
+        for row in entry.rows:
             dates.setdefault(_account_key(row.account_id), []).append(row.booked_at)
         for key, days in dates.items():
-            covered.setdefault(key, []).append((min(days), max(days)))
+            covered.setdefault(key, []).append((min(days), max(days), entry))
     hits = [
-        (row.account_id, period)
+        (row.account_id, period[:2], period[2])
         for row in incoming
         for period in covered.get(_account_key(row.account_id), ())
         if period[0] <= row.booked_at <= period[1]
     ]
     if not hits:
         return None
-    account = hits[0][0]
+    account, _, booked = hits[0]
     periods = sorted(
-        {period for name, period in hits if _account_key(name) == _account_key(account)}
+        {period for name, period, _ in hits if _account_key(name) == _account_key(account)}
     )
     listed = ", ".join(f"{first} to {last}" for first, last in periods)
-    return (
+    return Refusal(
         f"Nothing was imported: account '{account}' already has an OP export covering "
         f"{listed}, and this file has bookings in that period which could be counted "
-        "twice. Remove the rows from that period and upload again."
+        "twice. Remove the rows from that period and upload again. "
+        f"{next_step(booked)}",
+        booked.run.run_id,
     )
 
 
 def _export_over_plain(
-    incoming: list[CanonicalTransaction], stored: list[list[CanonicalTransaction]]
-) -> str | None:
+    incoming: list[CanonicalTransaction], stored: list[BookedImport]
+) -> Refusal | None:
     dates: dict[str, list] = {}
     names: dict[str, str] = {}
     for row in incoming:
@@ -172,20 +206,23 @@ def _export_over_plain(
         names[key] = row.account_id
     for key, days in dates.items():
         first, last = min(days), max(days)
-        unreferenced = {
-            (row.booked_at, row.counterparty_name, row.amount)
-            for rows in stored
-            for row in rows
+        hits = [
+            (entry, (row.booked_at, row.counterparty_name, row.amount))
+            for entry in stored
+            for row in entry.rows
             if _account_key(row.account_id) == key
             and first <= row.booked_at <= last
-        }
+        ]
+        unreferenced = {row for _, row in hits}
         if unreferenced:
-            return (
+            return Refusal(
                 f"Nothing was imported: account '{names[key]}' already has "
                 f"{len(unreferenced)} bookings without a bank reference between "
                 f"{first} and {last}, and importing this file could count them twice. "
                 f"Export a period that starts after "
-                f"{max(row[0] for row in unreferenced)} and upload that."
+                f"{max(row[0] for row in unreferenced)} and upload that. "
+                f"{next_step(hits[0][0])}",
+                hits[0][0].run.run_id,
             )
     return None
 

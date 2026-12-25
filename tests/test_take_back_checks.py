@@ -16,8 +16,12 @@ from tests.test_saved_uploads import _fail_once
 
 
 def take_out(api: Api, run_id: str) -> None:
-    RunMetadataRepository(api.root / "runs.db").record_change(
-        ChangeRequest(IMPORT, run_id, {"in_force": False}, "ada", f"out-{run_id}")
+    runs = RunMetadataRepository(api.root / "runs.db")
+    [landed] = runs.list_changes(IMPORT, run_id)
+    runs.record_change(
+        ChangeRequest(
+            IMPORT, run_id, {"in_force": False}, "ada", f"out-{run_id}", prior_seq=landed.seq
+        )
     )
 
 

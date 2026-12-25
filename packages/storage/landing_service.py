@@ -21,10 +21,13 @@ from packages.pipelines.csv_validation import (
     validate_csv_text,
 )
 from packages.pipelines.file_format import normalize_to_csv_bytes
+from packages.pipelines.import_origin import ImportOrigin, current_origin
 from packages.pipelines.run_context import RunControlContext
 from packages.storage.blob import BlobStore
+from packages.storage.change_record import ChangeRequest
 from packages.storage.run_metadata import (
     IngestionRunCreate,
+    IngestionRunRecord,
     IngestionRunStatus,
     RunMetadataStore,
 )
@@ -140,7 +143,16 @@ class LandingService:
         booking_bytes: bytes,
         run_context: RunControlContext | None,
     ) -> LandingRunResult:
+        # Here, because importing it loads the run store first.
+        from packages.pipelines.runs_in_force import (
+            IMPORT,
+            find_run_in_force,
+            find_taken_back_run,
+        )
+
         run_id = uuid4().hex
+        origin = current_origin()
+        blocked_by: str | None = None
         landed_at = datetime.now(UTC)
         run_prefix = "/".join(
             [
@@ -169,9 +181,6 @@ class LandingService:
             self.metadata_repository is not None
             and (run_context is None or run_context.retry_of_run_id is None)
         ):
-            # Here, because importing it loads the run store first.
-            from packages.pipelines.runs_in_force import find_run_in_force
-
             existing_run = find_run_in_force(
                 self.metadata_repository, sha256, contract.dataset_name
             )
@@ -179,8 +188,22 @@ class LandingService:
                 validation = _with_issue(
                     validation,
                     "duplicate_file",
-                    f"File content already landed in run {existing_run.run_id}.",
+                    _already_imported(existing_run, books_accounts(existing_run.header)),
                 )
+                blocked_by = existing_run.run_id
+            elif origin.automatic and (
+                skipped := find_taken_back_run(
+                    self.metadata_repository, sha256, contract.dataset_name
+                )
+            ):
+                # Otherwise the mistake would return by itself.
+                validation = _with_issue(
+                    validation,
+                    "taken_back_file",
+                    f"Skipped: {skipped.file_name} was taken back. To count it again, "
+                    "open that import and bring it back.",
+                )
+                blocked_by = skipped.run_id
 
         # Every route that books account transactions lands here.
         if self.metadata_repository is not None and validation.passed:
@@ -192,7 +215,8 @@ class LandingService:
                 self.blob_store,
             )
             if refusal is not None:
-                validation = _with_issue(validation, "overlapping_account_period", refusal)
+                validation = _with_issue(validation, "overlapping_account_period", refusal.message)
+                blocked_by = refusal.run_id
 
         manifest: dict[str, Any] = {
             "run_id": run_id,
@@ -208,6 +232,8 @@ class LandingService:
             "passed": validation.passed,
             "issues": [asdict(issue) for issue in validation.issues],
         }
+        if blocked_by is not None:
+            manifest["blocked_by_run_id"] = blocked_by
         if run_context is not None:
             manifest["context"] = run_context.as_manifest_dict()
         manifest_path = self.blob_store.write_bytes(
@@ -236,6 +262,17 @@ class LandingService:
                     issues=tuple(validation.issues),
                 )
             )
+            # Who imported it. Without this record it counts all the same.
+            if validation.passed and (origin != ImportOrigin() or books_accounts(validation.header)):
+                self.metadata_repository.record_change(
+                    ChangeRequest(
+                        target_kind=IMPORT,
+                        target_id=run_id,
+                        value={"in_force": True},
+                        actor=origin.actor,
+                        request_id=f"landed:{run_id}",
+                    )
+                )
 
         return LandingRunResult(
             run_id=run_id,
@@ -245,6 +282,14 @@ class LandingService:
             sha256=sha256,
             validation=validation,
         )
+
+
+def _already_imported(run: IngestionRunRecord, can_be_taken_back: bool) -> str:
+    day = f"{run.created_at.day} {run.created_at:%b %Y}"
+    message = f"This file is already imported: {run.file_name}, on {day}."
+    if can_be_taken_back:
+        message += " If that import was the mistake, take it back and upload the file again."
+    return message
 
 
 def _with_issue(validation: ValidationResult, code: str, message: str) -> ValidationResult:

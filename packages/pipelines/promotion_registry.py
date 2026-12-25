@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generic, TypeVar
 
 from packages.pipelines.promotion_types import PromotionResult
+from packages.pipelines.runs_in_force import ImportTakenBack
 from packages.pipelines.transformation_domain_registry import (
     TransformationCountHandler,
     TransformationDomainHandler,
@@ -19,6 +20,8 @@ from packages.storage.run_metadata import RunMetadataStore
 if TYPE_CHECKING:
     from packages.pipelines.transformation_service import TransformationService
 
+
+TAKEN_BACK_REASON = "this import was taken back"
 
 PromotionRunner = Callable[["PromotionRuntime"], PromotionResult]
 ServiceT = TypeVar("ServiceT")
@@ -142,12 +145,21 @@ def run_canonical_promotion(
     row_dicts = [
         processor.serialize_row(row) for row in processor.get_canonical_rows(service, run_id)
     ]
-    facts_loaded = processor.load_rows(
-        transformation_service,
-        row_dicts,
-        run_id,
-        run.source_name,
-    )
+    try:
+        facts_loaded = processor.load_rows(
+            transformation_service,
+            row_dicts,
+            run_id,
+            run.source_name,
+        )
+    except ImportTakenBack:
+        return PromotionResult(
+            run_id=run_id,
+            facts_loaded=0,
+            marts_refreshed=[],
+            skipped=True,
+            skip_reason=TAKEN_BACK_REASON,
+        )
     marts_refreshed = transformation_service.refresh_publications(refresh_publication_keys)
     return PromotionResult(
         run_id=run_id,

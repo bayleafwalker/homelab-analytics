@@ -110,6 +110,12 @@ BUILTIN_TRANSFORMATION_PACKAGE_SPECS = (
             "mart_cost_trend_12m",
             "mart_affordability_ratios",
             "mart_recurring_cost_baseline",
+            # Budgets are compared with what was spent, and an overdrawn
+            # account is a debt
+            "mart_budget_variance",
+            "mart_budget_envelope_drift",
+            "mart_budget_progress_current",
+            "mart_debt_overview",
         ),
     ),
     BuiltinTransformationPackageSpec(

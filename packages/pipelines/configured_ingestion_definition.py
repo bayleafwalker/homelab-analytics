@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
+from packages.pipelines.import_origin import importing_automatically
 from packages.shared.function_registry import FunctionRegistry
 from packages.shared.secrets import EnvironmentSecretResolver, SecretReference, SecretResolver
 from packages.storage.blob import BlobStore, FilesystemBlobStore
@@ -60,10 +61,11 @@ class ConfiguredIngestionDefinitionService:
             raise ValueError(
                 f"Ingestion definition is disabled: {ingestion_definition_id}"
             )
-        if ingestion_definition.transport == "filesystem":
-            return self._process_filesystem_definition(ingestion_definition)
-        if ingestion_definition.transport in {"http", "https"}:
-            return self._process_http_definition(ingestion_definition)
+        with importing_automatically("schedule"):
+            if ingestion_definition.transport == "filesystem":
+                return self._process_filesystem_definition(ingestion_definition)
+            if ingestion_definition.transport in {"http", "https"}:
+                return self._process_http_definition(ingestion_definition)
         raise ValueError(
             f"Unsupported ingestion transport: {ingestion_definition.transport}"
         )

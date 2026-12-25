@@ -8,17 +8,17 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from packages.domains.finance.pipelines.reconciliation import (
-    ReconciliationResult,
-    ensure_entity_storage,
-    reconcile_batch,
-)
+from packages.domains.finance.pipelines.reconciliation import ensure_entity_storage
 from packages.domains.finance.pipelines.transaction_models import (
     BANK_TRANSACTION_IDENTITY_STRATEGY,
     CURRENT_DIM_COUNTERPARTY_VIEW,
     FACT_TRANSACTION_COLUMNS,
     FACT_TRANSACTION_CURRENT_TABLE,
     FACT_TRANSACTION_TABLE,
+    IMPORT_CHANGE_MARK_COLUMNS,
+    IMPORT_CHANGE_MARK_TABLE,
+    IMPORT_TAKEN_BACK_COLUMNS,
+    IMPORT_TAKEN_BACK_TABLE,
     INGEST_BATCH_COLUMNS,
     INGEST_BATCH_TABLE,
     MART_ACCOUNT_BALANCE_TREND_COLUMNS,
@@ -52,8 +52,6 @@ __all__ = [
     "ensure_transaction_storage",
     "load_transactions",
     "ensure_entity_storage",
-    "reconcile_batch",
-    "ReconciliationResult",
 ]
 from packages.storage.duckdb_store import DuckDBStore
 
@@ -64,6 +62,8 @@ RecordLineage = Callable[..., None]
 def ensure_transaction_storage(store: DuckDBStore) -> None:
     store.ensure_table(INGEST_BATCH_TABLE, INGEST_BATCH_COLUMNS)
     store.ensure_table(TRANSACTION_OBSERVATION_TABLE, TRANSACTION_OBSERVATION_COLUMNS)
+    store.ensure_table(IMPORT_TAKEN_BACK_TABLE, IMPORT_TAKEN_BACK_COLUMNS)
+    store.ensure_table(IMPORT_CHANGE_MARK_TABLE, IMPORT_CHANGE_MARK_COLUMNS)
     ensure_entity_storage(store)
     store.ensure_table(FACT_TRANSACTION_TABLE, FACT_TRANSACTION_COLUMNS)
     store.ensure_table(MART_MONTHLY_CASHFLOW_TABLE, MART_MONTHLY_CASHFLOW_COLUMNS)
@@ -492,6 +492,8 @@ def refresh_spend_by_weekday_hour(store: DuckDBStore) -> int:
                     AS hour_of_day
             FROM {FACT_TRANSACTION_TABLE}
             WHERE timezone('UTC', booked_at_utc) <> CAST(booked_at AS TIMESTAMP)
+              AND (run_id IS NULL
+                   OR run_id NOT IN (SELECT run_id FROM {IMPORT_TAKEN_BACK_TABLE}))
             GROUP BY booked_at, account_id, counterparty_name, amount, normalized_currency
         )
         SELECT

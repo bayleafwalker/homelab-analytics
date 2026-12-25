@@ -8,6 +8,7 @@ the warehouse, so anything that replays runs must check that separately.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Protocol
 
 from packages.storage.change_record import ChangeRecord
 from packages.storage.run_metadata import IngestionRunRecord, RunMetadataStore
@@ -15,6 +16,20 @@ from packages.storage.run_metadata import IngestionRunRecord, RunMetadataStore
 #: ``change_record.target_kind`` of an import; the target is its run id and the
 #: value ``{"in_force": bool}``.
 IMPORT = "import"
+
+
+class ChangeReader(Protocol):
+    def list_changes(
+        self, target_kind: str, target_id: str | None = None
+    ) -> list[ChangeRecord]: ...
+
+
+class ImportTakenBack(Exception):
+    """The import no longer counts, so its rows must not be loaded."""
+
+    def __init__(self, run_id: str | None) -> None:
+        super().__init__(f"import {run_id} was taken back")
+        self.run_id = run_id
 
 
 @dataclass(frozen=True)
@@ -31,7 +46,7 @@ def is_in_force(record: ChangeRecord | None) -> bool:
     return record is None or (record.value or {}).get("in_force") is not False
 
 
-def import_state(metadata_repository: RunMetadataStore) -> ImportState:
+def import_state(metadata_repository: ChangeReader) -> ImportState:
     newest: dict[str, ChangeRecord] = {}
     seq = 0
     for record in metadata_repository.list_changes(IMPORT):
@@ -44,7 +59,7 @@ def import_state(metadata_repository: RunMetadataStore) -> ImportState:
     )
 
 
-def taken_back_run_ids(metadata_repository: RunMetadataStore) -> frozenset[str]:
+def taken_back_run_ids(metadata_repository: ChangeReader) -> frozenset[str]:
     return import_state(metadata_repository).taken_back
 
 
@@ -61,8 +76,25 @@ def find_run_in_force(
     metadata_repository: RunMetadataStore, sha256: str, dataset_name: str | None = None
 ) -> IngestionRunRecord | None:
     """The earliest import of this file that counts."""
+    return _find_run(metadata_repository, sha256, dataset_name, taken_back=False)
+
+
+def find_taken_back_run(
+    metadata_repository: RunMetadataStore, sha256: str, dataset_name: str | None = None
+) -> IngestionRunRecord | None:
+    """The earliest import of this file that was taken back."""
+    return _find_run(metadata_repository, sha256, dataset_name, taken_back=True)
+
+
+def _find_run(
+    metadata_repository: RunMetadataStore,
+    sha256: str,
+    dataset_name: str | None,
+    *,
+    taken_back: bool,
+) -> IngestionRunRecord | None:
     matches = metadata_repository.find_runs_by_sha256(sha256, dataset_name)
     if not matches:
         return None
-    taken_back = taken_back_run_ids(metadata_repository)
-    return next((run for run in matches if run.run_id not in taken_back), None)
+    out = taken_back_run_ids(metadata_repository)
+    return next((run for run in matches if (run.run_id in out) == taken_back), None)

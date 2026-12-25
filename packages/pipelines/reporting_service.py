@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -21,6 +22,7 @@ from packages.domains.finance.pipelines.contract_price_models import (
     MART_ELECTRICITY_PRICE_CURRENT_TABLE,
 )
 from packages.domains.finance.pipelines.loan_models import (
+    MART_DEBT_OVERVIEW_TABLE,
     MART_LOAN_OVERVIEW_TABLE,
     MART_LOAN_REPAYMENT_VARIANCE_TABLE,
     MART_LOAN_SCHEDULE_PROJECTED_TABLE,
@@ -132,6 +134,7 @@ from packages.storage.control_plane import (
     SourceLineageCreate,
     SourceLineageStore,
 )
+from packages.storage.duckdb_store import WarehouseBusyError
 from packages.storage.postgres_reporting import PostgresReportingStore
 
 _logger = logging.getLogger("homelab_analytics.reporting_service")
@@ -150,6 +153,14 @@ _OVERVIEW_COMPOSITION_MARTS = frozenset({
     MART_RECENT_SIGNIFICANT_CHANGES_TABLE,
     MART_CURRENT_OPERATING_BASELINE_TABLE,
 })
+
+# Published by the budget and loan imports, but account imports change them too.
+_TRANSACTION_DEPENDENT_MARTS = (
+    MART_BUDGET_VARIANCE_TABLE,
+    MART_BUDGET_ENVELOPE_DRIFT_TABLE,
+    MART_BUDGET_PROGRESS_CURRENT_TABLE,
+    MART_DEBT_OVERVIEW_TABLE,
+)
 
 
 class ReportingAccessMode(StrEnum):
@@ -189,7 +200,7 @@ def publish_promotion_reporting(
     started = time.perf_counter()
     outcome = "error"
     try:
-        published = _publish_promotion_reporting(reporting_service, promotion)
+        published = _publish_and_catch_up(reporting_service, promotion)
         outcome = "success"
         return published
     finally:
@@ -199,6 +210,73 @@ def publish_promotion_reporting(
             help_text=_PUBLICATION_REFRESH_DURATION_HELP,
             labels={"outcome": outcome},
         )
+
+
+def _publish_and_catch_up(
+    reporting_service: "ReportingService", promotion: PromotionResult
+) -> list[str]:
+    if MART_MONTHLY_CASHFLOW_TABLE not in promotion.marts_refreshed or not isinstance(
+        reporting_service, ReportingService
+    ):
+        return _publish_promotion_reporting(reporting_service, promotion)
+    # Here, because it publishes through this module.
+    from packages.pipelines.import_changes import after_account_publish, figures_version
+
+    started_at = figures_version(reporting_service.transformation_service)
+    published = _publish_promotion_reporting(reporting_service, promotion)
+    try:
+        after_account_publish(reporting_service, started_at)
+    except WarehouseBusyError:
+        # The import is done; its rows and the changes are recorded, and the
+        # next import or start of the API brings the figures up to them.
+        _logger.warning("figures not caught up: warehouse busy", exc_info=True)
+    return published
+
+
+def publish_account_figures(
+    reporting_service: "ReportingService",
+    *,
+    publications: Sequence[str],
+    marts: Sequence[str],
+    run_id: str | None,
+) -> None:
+    """Publish again everything computed from account transactions.
+
+    Also when the result is empty, but only relations published before: taking
+    an import back must not make a page look as if it had data.
+    """
+    extension_relations = reporting_service.extension_relation_names()
+    wanted = _dedupe(
+        [*publications, *marts, *extension_relations, TRANSFORMATION_AUDIT_TABLE]
+    )
+    store = reporting_service.publication_store
+    if store is None:
+        reporting_service.record_warehouse_publications(
+            _dedupe([*publications, *marts]), run_id=run_id
+        )
+    else:
+        reporting_service.publish_publications(
+            [name for name in wanted if store.table_exists(name)], run_id=run_id
+        )
+    reporting_service.capture_publication_snapshots(list(marts), run_id=run_id)
+
+
+def _publish_dependents(reporting_service: Any, promotion: PromotionResult) -> list[str]:
+    """Marts of other imports that this one changed, if they are in use."""
+    store = getattr(reporting_service, "publication_store", None)
+    if store is None:
+        return []
+    changed = [
+        name
+        for name in _TRANSACTION_DEPENDENT_MARTS
+        if name in promotion.marts_refreshed
+        and name not in promotion.publication_keys
+        and store.table_exists(name)
+    ]
+    published: list[str] = reporting_service.publish_auxiliary_relations(
+        changed, run_id=promotion.run_id
+    )
+    return published
 
 
 def _publish_promotion_reporting(
@@ -241,6 +319,7 @@ def _publish_promotion_reporting(
             published.extend(
                 reporting_service.publish_auxiliary_relations(overview_mats_to_push)
             )
+    published.extend(_publish_dependents(reporting_service, promotion))
     served = list(published)
     if not served and hasattr(reporting_service, "record_warehouse_publications"):
         # DuckDB path: nothing is pushed to a separate store; the refreshed
@@ -299,6 +378,22 @@ class ReportingService:
         self._control_plane_store = control_plane_store
         self._snapshot_retention_months = snapshot_retention_months
         _validate_extension_publication_conflicts(extension_registry)
+
+    @property
+    def transformation_service(self) -> TransformationService:
+        return self._transformation_service
+
+    @property
+    def publication_store(self) -> PostgresReportingStore | None:
+        return self._publication_store
+
+    def extension_relation_names(self) -> list[str]:
+        if self._extension_registry is None:
+            return []
+        return [
+            publication.relation_name
+            for publication in self._extension_registry.list_reporting_publications()
+        ]
 
     def publish_publications(
         self,
