@@ -82,12 +82,14 @@ export function TakenBackFigures({ reads }) {
   const named =
     files.length === 1 ? files[0] : `${files.slice(0, -1).join(", ")} and ${files.at(-1)}`;
   return (
-    <StatePanel tone="stale" compact title="Includes a file that was taken back">
-      <p>
-        These figures were saved while {named} counted.{" "}
-        {files.length === 1 ? "It has" : "They have"} since been taken back.
-      </p>
-    </StatePanel>
+    <div style={{ marginBottom: "12px" }}>
+      <StatePanel tone="stale" compact title="Includes a file that was taken back">
+        <p>
+          These figures were saved while {named} counted.{" "}
+          {files.length === 1 ? "It has" : "They have"} since been taken back.
+        </p>
+      </StatePanel>
+    </div>
   );
 }
 
