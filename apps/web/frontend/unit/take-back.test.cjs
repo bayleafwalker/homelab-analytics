@@ -48,6 +48,8 @@ test("a taken-back run offers to bring it back, but not to a reader", () => {
   const html = render(view.TakenBackNotice, { run, canChange: true });
   assert.match(html, /Taken back/);
   assert.match(html, /action="\/runs\/r1\/bring-back"/);
+  // Where a refusal's "Take back that import" ends: the next step is there.
+  assert.match(html, /href="\/upload#upload-account-transactions"[^>]*>Upload a file again/);
   assert.match(html, /name="request_id" value="[0-9a-f-]{36}"/);
   assert.doesNotMatch(render(view.TakenBackNotice, { run, canChange: false }), /<form/);
   assert.equal(render(view.TakenBackNotice, { run: { taken_back: false }, canChange: true }), "");
@@ -70,6 +72,26 @@ test("the run page says who did what, and when that was not kept", () => {
     render(view.ImportChangeList, { run: { created_at: at, changes: [taken] } }),
     /Who did it was not kept then/
   );
+});
+
+test("each History link names its file", async () => {
+  const at = "2026-12-24T10:00:00Z";
+  const entry = { run_id: "r1", seq: 1, action: "imported", at, file_name: "export.csv", actor: "ada" };
+  const page = load("app/runs/changes/page.js", {
+    "next/link": { __esModule: true, default: Link },
+    "@/components/app-shell": { AppShell: ({ children }) => children },
+    "@/components/take-back": view,
+    "@/lib/backend": {
+      getCurrentUser: async () => ({ role: "admin" }),
+      getImportHistory: async () => [
+        { ...entry, can_take_back: true },
+        { ...entry, run_id: "r2", file_name: "other.csv", can_bring_back: true }
+      ]
+    }
+  });
+  const html = renderToStaticMarkup(await page.default());
+  assert.match(html, /aria-label="Take back export\.csv"/);
+  assert.match(html, /aria-label="Bring back other\.csv"/);
 });
 
 test("the preview says beforehand that a file can't be taken back", () => {

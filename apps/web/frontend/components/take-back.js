@@ -25,7 +25,12 @@ export function TakenBackNotice({ run, canChange }) {
     <div className="successBanner" role="status" data-testid="taken-back">
       <p>Taken back. Its rows are not in your figures. The file is kept.</p>
       {canChange && run.can_bring_back ? (
-        <ImportChangeButton runId={run.run_id} action="bring-back" label="Bring it back" />
+        <div className="buttonRow">
+          <Link className="ghostButton" href="/upload#upload-account-transactions">
+            Upload a file again
+          </Link>
+          <ImportChangeButton runId={run.run_id} action="bring-back" label="Bring it back" />
+        </div>
       ) : null}
     </div>
   );

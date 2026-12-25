@@ -48,7 +48,11 @@ export default async function ImportHistoryPage() {
                     <td>{entry.actor || "not kept then"}</td>
                     <td>
                       {canChange && (entry.can_take_back || entry.can_bring_back) ? (
-                        <Link className="inlineLink" href={`/runs/${entry.run_id}/change`}>
+                        <Link
+                          className="inlineLink"
+                          href={`/runs/${entry.run_id}/change`}
+                          aria-label={`${entry.can_take_back ? "Take back" : "Bring back"} ${entry.file_name}`}
+                        >
                           {entry.can_take_back ? "Take back" : "Bring back"}
                         </Link>
                       ) : null}
