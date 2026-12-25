@@ -15,6 +15,7 @@ from packages.domains.finance.pipelines.own_account_transfers import (
     COUNTED_TRANSACTION_VIEW,
     ensure_own_account_transfer_storage,
 )
+from packages.domains.finance.pipelines.own_number_links import pair_number_payments
 from packages.domains.finance.pipelines.reconciliation import ensure_entity_storage
 from packages.domains.finance.pipelines.transaction_models import (
     BANK_TRANSACTION_IDENTITY_STRATEGY,
@@ -266,6 +267,7 @@ def load_transactions(
 
 
 def refresh_monthly_cashflow(store: DuckDBStore) -> int:
+    pair_number_payments(store)
     store.execute(f"DELETE FROM {MART_MONTHLY_CASHFLOW_TABLE}")
 
     store.execute(
@@ -332,6 +334,7 @@ def count_transactions(
 
 
 def refresh_monthly_cashflow_by_counterparty(store: DuckDBStore) -> int:
+    pair_number_payments(store)
     store.execute(f"DELETE FROM {MART_CASHFLOW_BY_COUNTERPARTY_TABLE}")
     store.execute(
         f"""
@@ -383,6 +386,7 @@ def get_monthly_cashflow_by_counterparty(
 
 
 def refresh_spend_by_category_monthly(store: DuckDBStore) -> int:
+    pair_number_payments(store)
     store.execute(f"DELETE FROM {MART_SPEND_BY_CATEGORY_MONTHLY_TABLE}")
     store.execute(
         f"""
@@ -487,6 +491,7 @@ def refresh_spend_by_weekday_hour(store: DuckDBStore) -> int:
     midnight UTC) keeps ``hour_of_day`` NULL rather than being counted as a
     00:00 purchase.
     """
+    pair_number_payments(store)
     store.execute(f"DELETE FROM {MART_SPEND_BY_WEEKDAY_HOUR_TABLE}")
     store.execute(
         f"""

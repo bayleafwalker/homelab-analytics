@@ -30,6 +30,8 @@ REFERENCE = "arkistointitunnus"
 TYPE = "selitys"
 MESSAGE = "viesti"
 _REQUIRED = {BOOKED, AMOUNT, PARTY, REFERENCE}
+#: Only the account export has it; the card export names no number.
+RECIPIENT_NUMBER = "saajan tilinumero"
 CARD_AMOUNT = "määrä"
 CARD_CURRENCY = "kurssi"
 CARD_PAYER = "maksaja"
@@ -99,6 +101,13 @@ def is_op_export(source_bytes: bytes) -> bool:
     first_line = source_bytes[:4096].split(b"\n", 1)[0]
     header, _, _ = _rows(first_line)
     return _REQUIRED <= set(header) or _CARD_REQUIRED <= set(header)
+
+
+def recipient_numbers(source_bytes: bytes) -> list[str]:
+    """The recipient's account number of each data row, in order; often empty."""
+    header, rows, _ = _rows(source_bytes)
+    column = header.index(RECIPIENT_NUMBER) if RECIPIENT_NUMBER in header else len(header)
+    return [row[column].strip() if column < len(row) else "" for row in rows]
 
 
 def _date(value: str) -> str | None:

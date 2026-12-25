@@ -16,6 +16,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     UploadRefused,
 )
 from packages.domains.finance.pipelines.bank_references import read_bank_references
+from packages.domains.finance.pipelines.own_numbers import read_own_number_payments
 from packages.pipelines.account_overlap import overlap_refusal
 from packages.pipelines.import_changes import (
     can_be_taken_back,
@@ -150,7 +151,12 @@ class ImportChanges:
         with self._lock:
             # An import taken back before its references were read needs them now.
             read_bank_references(self._service, self._transformation)
+            read_own_number_payments(self._service, self._transformation, redo_figures=True)
             return settle_import_changes(self._transformation, self._reporting, self._runs)
+
+    def follow(self) -> bool:
+        """Bring the figures up to a change that was just recorded."""
+        return self._settle_or_continue_later()
 
     def _settle_or_continue_later(self) -> bool:
         try:
