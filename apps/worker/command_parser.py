@@ -123,6 +123,8 @@ def build_parser() -> argparse.ArgumentParser:
     import_control_plane_parser.add_argument("input_path")
     backup_parser = subparsers.add_parser("backup")
     backup_parser.add_argument("output_dir")
+    # Fails unless the bundle holds every upload the run records name.
+    backup_parser.add_argument("--require-originals", action="store_true")
     verify_backup_parser = subparsers.add_parser("verify-backup")
     verify_backup_parser.add_argument("backup_dir")
     scheduled_backup_parser = subparsers.add_parser("scheduled-backup")

@@ -1,14 +1,20 @@
 name: Example stack
 
 # The example must start on a machine that has never seen it. Weekly as well as
-# on changes: an upstream image can be withdrawn without any change here.
+# on changes: an upstream image can be withdrawn without any change here. GitHub
+# disables the schedule after 60 days without repository activity; re-enable it
+# under Actions if the project has been quiet that long.
 on:
   pull_request:
     paths:
       - .github/workflows/example-stack.yaml
+      - apps/worker/**
       - infra/**
+      - packages/pipelines/account_overlap.py
       - packages/storage/**
       - pyproject.toml
+      - tests/minio_test_support.py
+      - tests/test_s3_postgres_control_plane_integration.py
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -27,6 +33,29 @@ jobs:
         run: |
           docker compose -f infra/examples/compose.yaml \
             -f infra/examples/compose-move-from-minio.yaml pull minio
+
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.13.0"
+          python-version: "3.13.16"
+          enable-cache: false
+
+      # The example itself no longer starts an S3 server.
+      - name: Uploads to a real S3 server still work
+        run: |
+          image=$(docker compose -f infra/examples/compose-move-from-minio.yaml config --images minio)
+          docker run -d --name s3 -p 127.0.0.1:9000:9000 \
+            -e MINIO_ROOT_USER=ci-access-key -e MINIO_ROOT_PASSWORD=ci-secret-key \
+            --health-cmd 'mc ready local' --health-interval 2s -e MC_CONFIG_DIR=/tmp/mc \
+            "$image" server /data
+          timeout 60 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" s3)" = healthy ]; do sleep 1; done'
+          uv sync --frozen --extra dev
+          HOMELAB_ANALYTICS_TEST_S3_ENDPOINT_URL=http://127.0.0.1:9000 \
+          HOMELAB_ANALYTICS_TEST_S3_ACCESS_KEY_ID=ci-access-key \
+          HOMELAB_ANALYTICS_TEST_S3_SECRET_ACCESS_KEY=ci-secret-key \
+            uv run --frozen pytest -q --override-ini addopts=-ra \
+            tests/test_s3_postgres_control_plane_integration.py
+          docker rm -f -v s3
 
       - name: Start, import, restart, back up and restore
         run: infra/smoke/example-stack.sh

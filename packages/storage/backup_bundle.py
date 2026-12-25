@@ -32,7 +32,8 @@ import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Iterable, Mapping
+import uuid
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -43,6 +44,8 @@ import duckdb
 from packages.storage.blob import PARTIAL_WRITE_SUFFIX
 from packages.storage.duckdb_store import WarehouseBusyError, connect_with_lock_retry
 from packages.storage.migration_runner import resolve_migrations_dir
+from packages.storage.run_metadata import IngestionRunRecord
+from packages.storage.s3_file_move import FolderBlobStore
 
 __all__ = [
     "BACKUP_FORMAT",
@@ -226,6 +229,33 @@ def create_backup(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     )
     return manifest
+
+
+def missing_originals(
+    backup_dir: Path, landing_root: Path, runs: Sequence[IngestionRunRecord]
+) -> list[str]:
+    """The recorded uploads that the bundle does not hold as they were uploaded."""
+    missing = []
+    for run in runs:
+        upload, manifest = (
+            _bundled_path(backup_dir, landing_root, locator)
+            for locator in (run.raw_path, run.manifest_path)
+        )
+        if upload is None or not upload.is_file():
+            missing.append(f"{run.file_name} (import {run.run_id}): the upload is missing")
+        elif _sha256(upload) != run.sha256:
+            missing.append(f"{run.file_name} (import {run.run_id}): the upload has changed")
+        elif manifest is None or not manifest.is_file():
+            missing.append(f"{run.file_name} (import {run.run_id}): its manifest is missing")
+    return missing
+
+
+def _bundled_path(backup_dir: Path, landing_root: Path, locator: str) -> Path | None:
+    try:
+        path = FolderBlobStore(landing_root).path_of(locator)
+        return backup_dir / "landing" / path.relative_to(landing_root)
+    except ValueError:
+        return None
 
 
 def _excluded(name: str, reason: str) -> dict[str, Any]:
@@ -608,6 +638,10 @@ def _sqlite_target_has_data(path: Path) -> bool:
 
 def _atomic_copy(source: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{target.name}.restore-tmp")
-    shutil.copyfile(source, temporary)
-    os.replace(temporary, target)
+    temporary = target.with_name(f".{uuid.uuid4().hex}{PARTIAL_WRITE_SUFFIX}")
+    try:
+        shutil.copyfile(source, temporary)
+        os.replace(temporary, target)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise

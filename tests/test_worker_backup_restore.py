@@ -300,3 +300,34 @@ def test_backup_writes_no_secrets_and_excludes_postgres_stores(tmp_path: Path) -
             content = path.read_bytes()
             for secret in [*secrets, "AKIAEXAMPLE", "db:5432"]:
                 assert secret.encode() not in content, f"{secret!r} leaked into {path}"
+
+
+def test_backup_names_recorded_originals_it_does_not_hold(
+    populated_backup: tuple[AppSettings, Path], tmp_path: Path
+) -> None:
+    source, _ = populated_backup
+    code, _, _ = _run(["backup", str(tmp_path / "whole"), "--require-originals"], source)
+    assert code == 0
+
+    original = next(source.landing_root.rglob("*.csv"))
+    content = original.read_bytes()
+    original.write_bytes(content + b"changed")
+    code, _, stderr = _run(["backup", str(tmp_path / "changed"), "--require-originals"], source)
+    assert (code, original.name in stderr) == (1, True)
+    original.unlink()
+    code, _, stderr = _run(["backup", str(tmp_path / "gone"), "--require-originals"], source)
+    assert (code, original.name in stderr) == (1, True)
+    # Without the option a backup of what is left stays possible.
+    assert _run(["backup", str(tmp_path / "rest")], source)[0] == 0
+
+
+def test_backup_and_restore_keep_long_file_names(tmp_path: Path) -> None:
+    from packages.storage.blob import FilesystemBlobStore
+
+    source, target = _settings(tmp_path / "source"), _settings(tmp_path / "target")
+    name = "x" * 251 + ".csv"
+    FilesystemBlobStore(source.landing_root).write_bytes(name, b"long")
+
+    assert _run(["backup", str(tmp_path / "bundle")], source)[0] == 0
+    assert _run(["restore", str(tmp_path / "bundle")], target)[0] == 0
+    assert (target.landing_root / name).read_bytes() == b"long"

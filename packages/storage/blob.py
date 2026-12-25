@@ -58,9 +58,8 @@ class FilesystemBlobStore:
     def write_bytes(self, relative_path: str, content: bytes) -> str:
         destination = self.root / relative_path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        staging = destination.with_name(
-            f".{destination.name}.{uuid.uuid4().hex}{PARTIAL_WRITE_SUFFIX}"
-        )
+        # Without the file's own name, which may already be as long as allowed.
+        staging = destination.with_name(f".{uuid.uuid4().hex}{PARTIAL_WRITE_SUFFIX}")
         try:
             staging.write_bytes(content)
             os.replace(staging, destination)

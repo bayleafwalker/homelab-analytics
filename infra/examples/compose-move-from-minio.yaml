@@ -1,5 +1,5 @@
 # Only for moving uploads out of the MinIO volume that this example used up to
-# release 0.2.5. See "Coming from the MinIO example" in README.md.
+# release 0.2.6. See "Coming from the MinIO example" in README.md.
 #
 # MinIO stopped publishing its own images, so the volume is read with the copy
 # Chainguard builds from source and signs (amd64 and arm64). It opens no port.

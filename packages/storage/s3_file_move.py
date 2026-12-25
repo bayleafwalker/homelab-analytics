@@ -17,20 +17,25 @@ from typing import Any
 import boto3
 from botocore.config import Config
 
+from packages.pipelines.account_overlap import INDEX_PATH
 from packages.storage.blob import FilesystemBlobStore
 from packages.storage.run_metadata import RunMetadataStore
 
 S3_FILES_DIR = "s3-files"
 _SCHEME = "s3://"
+_LONGEST_NAME = 255
 
 
 class FolderBlobStore(FilesystemBlobStore):
     """The folder store, also reading files copied out of an S3 bucket."""
 
-    def read_bytes(self, locator: str) -> bytes:
+    def path_of(self, locator: str) -> Path:
         if locator.startswith(_SCHEME):
-            return (self.root / copied_path(locator)).read_bytes()
-        return super().read_bytes(locator)
+            return self.root / copied_path(locator)
+        return Path(locator)
+
+    def read_bytes(self, locator: str) -> bytes:
+        return super().read_bytes(str(self.path_of(locator)))
 
 
 def copied_path(locator: str) -> str:
@@ -41,7 +46,14 @@ def copied_path(locator: str) -> str:
     # or make two keys share one file.
     if len(parts) < 2 or any(part in {"", ".", ".."} for part in parts):
         raise ValueError(f"Cannot keep {locator!r} as a file.")
-    return str(PurePosixPath(S3_FILES_DIR, *parts))
+    return str(PurePosixPath(S3_FILES_DIR, *(_file_name(part) for part in parts)))
+
+
+def _file_name(part: str) -> str:
+    """S3 allows longer names than file systems do; the import keeps the full one."""
+    if len(part.encode("utf-8")) <= _LONGEST_NAME:
+        return part
+    return f"{hashlib.sha256(part.encode('utf-8')).hexdigest()}{PurePosixPath(part).suffix[:16]}"
 
 
 def copy_s3_files(
@@ -72,6 +84,9 @@ def copy_s3_files(
     problems: list[str] = []
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
         for item in page.get("Contents", []):
+            if f"/{item['Key']}".endswith(f"/{INDEX_PATH}"):
+                # The one object the app rewrites; it builds a new one here.
+                continue
             locator = f"{_SCHEME}{bucket}/{item['Key']}"
             try:
                 relative_path = copied_path(locator)

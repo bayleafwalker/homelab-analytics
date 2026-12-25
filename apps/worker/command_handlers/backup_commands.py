@@ -1,6 +1,7 @@
 """Backup, verify-backup, and restore worker commands.
 
-These commands operate on files only and run *before* the worker runtime is
+Apart from the check of recorded uploads, these commands operate on files only
+and run *before* the worker runtime is
 built, so restoring into a fresh data directory never sees stores that the
 runtime would otherwise initialize first.
 """
@@ -20,11 +21,13 @@ from packages.shared.settings import AppSettings
 from packages.storage.backup_bundle import (
     BackupError,
     create_backup,
+    missing_originals,
     restore_backup,
     verify_backup,
 )
 from packages.storage.backup_drill import run_restore_drill
 from packages.storage.backup_schedule import run_scheduled_backup
+from packages.storage.runtime import build_run_metadata_store
 
 
 def handle_backup(
@@ -36,6 +39,17 @@ def handle_backup(
     except BackupError as exc:
         error_output.write(f"{exc}\n")
         return 1
+    if args.require_originals:
+        missing = missing_originals(
+            destination, settings.landing_root, build_run_metadata_store(settings).list_runs()
+        )
+        if missing:
+            error_output.write(
+                "This backup would be incomplete. If this app used S3 or MinIO storage "
+                "before, run copy-s3-files first.\n"
+            )
+            error_output.writelines(f"- {line}\n" for line in missing)
+            return 1
     _write_json(
         output,
         {
@@ -79,6 +93,9 @@ def handle_restore(
         )
     except BackupError as exc:
         error_output.write(f"{exc}\n")
+        return 1
+    except OSError as exc:
+        error_output.write(f"The restore stopped half-way; repeat it once this is solved: {exc}\n")
         return 1
     _write_json(output, {"restore": result})
     for warning in result["warnings"]:

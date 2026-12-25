@@ -22,16 +22,18 @@ infra/examples/backup.sh ~/homelab-backup-2026-12-25
 infra/examples/restore.sh ~/homelab-backup-2026-12-25
 ```
 
-`backup.sh` stops the app briefly, writes `database.sql` and `files.tar` (uploads and calculated figures) into the new folder, checks them, and starts the app again. The backup holds your bank data: keep a copy on another machine, and keep it private. `secrets/auth-local.env` is not in it.
+`backup.sh` stops the app briefly, writes `database.sql`, `files.tar` (uploads and calculated figures) and their checksums into the new folder, and starts the app again. It fails and names the files when an upload that the database lists is missing or changed; if such a file is gone for good, `--allow-missing` backs up the rest. The backup holds your bank data: keep a copy on another machine, and keep it private. `secrets/auth-local.env` is not in it.
 
-`restore.sh` fills an empty stack, for example on a new machine with the same release. It refuses a stack that already holds data; `--force` replaces that data, so take a backup first.
+`restore.sh` fills an empty stack, for example on a new machine with the same release. It refuses a stack that already holds data; `--force` replaces that data, so take a backup first. Files uploaded after the backup then stay on the disk, but the app no longer lists them.
+
+It checks the whole backup and loads the database beside the current one before it changes anything, so a damaged backup changes nothing. If it stops later, for example because the disk is full, it says so, and the app cannot start until you repeat the restore with a good backup and `--force`.
 
 ## Coming from the MinIO example
 
-Up to release 0.2.5 this example kept uploads in MinIO. MinIO ended its community edition: its repository is archived and its public images are gone, so that example no longer starts on a new machine. Your files are still in the `homelab_analytics_minio` volume. To move them, from the repository root:
+Up to release 0.2.6 this example kept uploads in MinIO. MinIO ended its community edition: its repository is archived and its public images are gone, so that example no longer starts on a new machine. Your files are still in the `homelab_analytics_minio` volume. To move them, from the repository root:
 
 ```bash
-# 1. Stop the old stack. Do not add -v: that would delete your data.
+# 1. Stop the old stack, also if you have already updated. Do not add -v: that would delete your data.
 docker compose -f infra/examples/compose.yaml down --remove-orphans
 
 # 2. Copy every file to the folder and check it against the recorded imports.
@@ -43,7 +45,9 @@ docker compose -f infra/examples/compose.yaml -f infra/examples/compose-move-fro
 docker compose -f infra/examples/compose.yaml up -d --wait api web
 ```
 
-The copy only reads the bucket and can be run again; it never replaces a file with different content. If it reports `incomplete`, it lists what is missing. Your old volume stays as it was, so going back to the old example still works for everything uploaded before the move. Remove the volume only after you have checked some old imports and taken a backup: `docker volume rm examples_homelab_analytics_minio` (the prefix is your Compose project name).
+If you update without step 2, nothing is lost, but the app refuses new account files until the old ones are copied: it could not check them for bookings that would count twice.
+
+The copy only reads the bucket and can be run again; it never replaces a file with different content. If it reports `incomplete`, it lists what is missing. Your old volume stays as it was, so going back to the old example still works for everything uploaded before the move. It cannot open files uploaded after the move; they come back when you return to this example. You can then run step 2 again to fetch what you uploaded in between. Remove the volume only after you have checked some old imports and taken a backup: `docker volume rm examples_homelab_analytics_minio` (the prefix is your Compose project name).
 
 If you changed the MinIO user, password or bucket, set `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` or `MINIO_BUCKET` for step 2. MinIO is read with an image that Chainguard builds from source and signs; `MINIO_IMAGE` selects another, for example the old one if it is still on your machine.
 
@@ -64,14 +68,14 @@ Compared on 2026-12-25 by running `tests/test_s3_postgres_control_plane_integrat
 
 Memory is a single reading a few minutes after start, with a few files stored.
 
-If you already run S3 storage, or run several machines, set `HOMELAB_ANALYTICS_BLOB_BACKEND=s3` ([configuration](../../docs/runbooks/configuration.md#s3)); the Helm examples do. The app needs `PutObject`, `GetObject` and `HeadBucket`, and `CreateBucket` if the bucket does not exist yet. This repository does not maintain an example with a storage server.
+If you already run S3 storage, or run several machines, set `HOMELAB_ANALYTICS_BLOB_BACKEND=s3` ([configuration](../../docs/runbooks/configuration.md#s3)); the Helm examples do. The key needs the permissions `s3:PutObject`, `s3:GetObject` and `s3:ListBucket`, and `s3:CreateBucket` if the bucket does not exist yet. This repository does not maintain an example with a storage server.
 
 ## Files here
 
 - `compose.yaml` for the single-user homelab startup story: API, web, optional worker and Postgres; uploads in a folder on the shared data volume
 - `backup.sh`, `restore.sh` and `compose-move-from-minio.yaml`, described above
 - `make compose-smoke` for an isolated startup check of `compose.yaml` itself. It uses the dedicated `homelab-analytics-smoke` Compose project with its own named volumes, and removes them afterwards. Ports `8080` and `8081` must be free while it runs. Another project name: `make compose-smoke COMPOSE_SMOKE_PROJECT=<name>`
-- `infra/smoke/example-stack.sh` for the longer check (import, restart, backup, restore). CI runs it when the example changes and every week, because an image can disappear without any change here
+- `infra/smoke/example-stack.sh` for the longer check (import, restart, backup, restore). CI runs it when the example changes and every week, because an image can disappear without any change here. GitHub stops the weekly run after 60 days without activity in a public repository; it is started again under Actions, Example stack
 - API and worker reuse the shared `homelab-analytics:latest` image; web builds from the dedicated `homelab-analytics-web:latest` Next.js image
 - API and web define explicit container healthchecks against `/ready` so Compose and external tooling can observe the startup contract directly
 - third-party images are pinned by digest, for all platforms

@@ -17,7 +17,12 @@ from packages.domains.finance.pipelines.op_account_export import (
     convert_op_export,
     is_op_export,
 )
-from packages.pipelines.account_overlap import booked_rows, next_step, overlap_refusal
+from packages.pipelines.account_overlap import (
+    UnreadableImports,
+    booked_rows,
+    next_step,
+    overlap_refusal,
+)
 from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
 from packages.pipelines.run_context import RunControlContext
 from packages.storage.blob import BlobStore, FilesystemBlobStore
@@ -139,7 +144,12 @@ class AccountTransactionService:
         for row in incoming:
             booked.setdefault(row.provider_transaction_ref, set()).add(row.amount)
         # Every dataset: a configured import loads the same account facts.
-        for entry in booked_rows(self.metadata_repository, self.blob_store):
+        try:
+            stored = booked_rows(self.metadata_repository, self.blob_store)
+        except UnreadableImports as exc:
+            unreadable = exc.refusal()
+            raise UploadRefused(unreadable.message, unreadable.run_id) from exc
+        for entry in stored:
             for row in entry.rows:
                 amounts = booked.get(row.provider_transaction_ref)
                 if not row.provider_transaction_ref or amounts is None:

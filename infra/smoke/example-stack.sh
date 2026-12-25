@@ -67,7 +67,37 @@ compose down -v
 infra/examples/restore.sh "$work/backup"
 snapshot restore
 same restore
+compose --profile worker up -d worker
 infra/examples/restore.sh "$work/backup" --force
+compose ps --services --status running | grep -qx worker
 snapshot forced-restore
 same forced-restore
+
+# A damaged backup changes nothing, and the app keeps running.
+cp -r "$work/backup" "$work/bad"
+echo 'SELECT no_such_function();' >>"$work/bad/database.sql"
+must_fail() { if "$@"; then echo "should have failed: $*" >&2; exit 1; fi; }
+must_fail infra/examples/restore.sh "$work/bad" --force
+sum=$(sha256sum <"$work/bad/database.sql")
+sed -i "s/^.*  database.sql$/${sum%% *}  database.sql/" "$work/bad/SHA256SUMS"
+must_fail infra/examples/restore.sh "$work/bad" --force
+snapshot damaged-backup
+same damaged-backup
+
+# A restore that stops half-way leaves an app that cannot start; repeating it repairs that.
+upload=$(jq -r .raw_path "$work/run.json")
+compose exec -T api sh -c "rm '$upload' && mkdir -p '$upload/in-the-way'"
+must_fail infra/examples/restore.sh "$work/backup" --force
+must_fail compose run --rm --no-deps worker list-runs >/dev/null 2>&1
+compose run --rm --no-deps -T --entrypoint rm worker -r "$upload"
+must_fail infra/examples/restore.sh "$work/backup"
+infra/examples/restore.sh "$work/backup" --force
+compose ps --services --status running | grep -qx worker
+snapshot repeated-restore
+same repeated-restore
+
+# A backup without a recorded upload is refused.
+compose exec -T api rm "$upload"
+must_fail infra/examples/backup.sh "$work/incomplete"
+infra/examples/backup.sh "$work/rest" --allow-missing
 echo "example stack: ok"
