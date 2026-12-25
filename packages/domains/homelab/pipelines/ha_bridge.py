@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import uuid
 from collections import deque
 from datetime import UTC, datetime
@@ -38,6 +39,7 @@ _BACKOFF_MAX: float = 60.0
 # The worker's backups and assessments hold the warehouse for seconds.
 _BUSY_WAIT_MAX: float = 8.0
 _MAX_WAITING: int = 10_000
+_STOP_SECONDS: float = 5.0
 _GAP_REPLAY_SECONDS: int = 300  # use history API for gaps < 5 min
 
 
@@ -107,10 +109,14 @@ class HaBridgeWorker:
                 pass
         if self._storing is not None:
             self._storing.cancel()
-            while self._waiting and self._store_next():
+            self._storing = None
+            # Not longer: the container is killed if the app does not stop soon.
+            end = time.monotonic() + _STOP_SECONDS
+            while self._waiting and time.monotonic() < end and self._store_next():
                 pass
             if self._waiting:
                 logger.warning("HA bridge events dropped", extra={"count": len(self._waiting)})
+                self._waiting.clear()
         self.connected = False
         logger.info("HA bridge worker stopped")
 

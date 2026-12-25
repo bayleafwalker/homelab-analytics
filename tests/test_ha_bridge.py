@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import unittest
 
 import httpx
@@ -260,6 +261,31 @@ class TestBusyWarehouse:
             assert stored == (["1", "2"] if free_at_stop else [])
             lost = [r.count for r in caplog.records if r.message == "HA bridge events dropped"]
             assert lost == ([] if free_at_stop else [2])
+
+    def test_a_stop_ends_soon_and_the_bridge_can_start_again(self, monkeypatch, caplog) -> None:
+        monkeypatch.setattr(ha_bridge, "_STOP_SECONDS", 0.05)
+        busy, stored = [True], []
+
+        def ingest(states, **_):
+            if busy:
+                raise WarehouseInUseError(15)
+            time.sleep(0.02)
+            stored.append(states[0]["state"])
+
+        async def run() -> None:
+            bridge = _bridge(ingest)
+            for number in range(50):
+                bridge._handle_event(_make_state_changed_msg(state=str(number)))
+            busy.clear()
+            await bridge.stop()
+            assert 0 < len(stored) < 10
+            assert [r.count for r in caplog.records if r.message == "HA bridge events dropped"] == [
+                50 - len(stored)
+            ]
+            bridge._handle_event(_make_state_changed_msg(state="after"))
+            assert stored[-1] == "after"
+
+        asyncio.run(run())
 
     def test_the_oldest_go_when_too_many_wait(self, monkeypatch, caplog) -> None:
         monkeypatch.setattr(ha_bridge, "_MAX_WAITING", 2)
