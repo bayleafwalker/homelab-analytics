@@ -297,6 +297,7 @@ def build_column_mapping_diff(
 def serialize_promotion(promotion: PromotionResult) -> dict[str, Any]:
     return {
         "facts_loaded": promotion.facts_loaded,
+        "file_outcome": promotion.file_outcome,
         "marts_refreshed": promotion.marts_refreshed,
         "publication_keys": promotion.publication_keys,
         "skipped": promotion.skipped,

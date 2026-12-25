@@ -8,7 +8,6 @@ import pytest
 
 from packages.domains.finance.pipelines.loan_models import (
     DIM_LOAN,
-    FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE,
     FACT_LOAN_REPAYMENT_TABLE,
     loan_repayment_id,
 )
@@ -52,6 +51,15 @@ def _store_as_v0_2_3_did(api: Api) -> None:  # noqa: F811
     )
 
 
+def _kept_runs(api: Api) -> set[str]:  # noqa: F811
+    return {
+        run_id
+        for (run_id,) in api.store.fetchall(
+            "SELECT run_id FROM imported_file_kept WHERE relation = 'fact_loan_repayment'"
+        )
+    }
+
+
 def _overview(api: Api) -> dict[str, Decimal]:  # noqa: F811
     return dict(
         api.store.fetchall("SELECT loan_id, original_principal FROM mart_loan_overview")
@@ -80,7 +88,6 @@ def test_a_file_with_only_the_repayments_is_refused_before_storing(api: Api) -> 
 
 def test_an_install_with_a_stored_incomplete_loan_takes_a_complete_file(api: Api) -> None:  # noqa: F811
     _store_as_v0_2_3_did(api)
-    stored = api.store.fetchall_dicts("SELECT * FROM fact_loan_repayment")
     # Restart on the upgraded release over the same warehouse.
     TransformationService(api.store)
 
@@ -91,23 +98,11 @@ def test_an_install_with_a_stored_incomplete_loan_takes_a_complete_file(api: Api
         "mortgage-001": Decimal("350000"),
         "personal-001": Decimal("12000"),
     }
-    # Nothing is lost: the bad rows are closed or set aside as they were.
+    # Nothing is lost: the bad version is closed and the bad row is kept.
     assert api.store.fetchall(
         "SELECT is_current FROM dim_loan WHERE source_run_id = 'bad-run'"
     ) == [(False,)]
-    set_aside = api.store.fetchall_dicts(f"SELECT * FROM {FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE}")
-    assert set_aside == stored
-    # The move can be taken back from what was kept.
-    key = [stored[0]["repayment_id"]]
-    api.store.execute("DELETE FROM fact_loan_repayment WHERE repayment_id = ?", key)
-    api.store.execute(
-        f"INSERT INTO fact_loan_repayment SELECT * FROM {FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE} "
-        "WHERE repayment_id = ?",
-        key,
-    )
-    assert api.store.fetchall_dicts(
-        "SELECT * FROM fact_loan_repayment WHERE repayment_id = ?", key
-    ) == stored
+    assert _kept_runs(api) == {"bad-run"}
 
 
 def test_an_incomplete_version_does_not_hide_the_complete_one(api: Api) -> None:  # noqa: F811
@@ -155,9 +150,6 @@ def test_a_second_incomplete_file_does_not_leave_the_install_stuck(api: Api) -> 
                 }
             ],
         )
-    stored = api.store.fetchall_dicts(
-        "SELECT * FROM fact_loan_repayment WHERE run_id LIKE 'bad-%' ORDER BY run_id"
-    )
     names = header.split(",")
     rows = []
     for month in ("02", "03"):
@@ -168,6 +160,7 @@ def test_a_second_incomplete_file_does_not_leave_the_install_stuck(api: Api) -> 
     response = api.upload("loan-repayments", "\n".join([header, *rows]).encode())
 
     assert response.status_code == 201, response.text
-    assert api.store.fetchall_dicts(
-        f"SELECT * FROM {FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE} ORDER BY run_id"
-    ) == sorted(stored, key=lambda row: row["run_id"])
+    assert _kept_runs(api) >= {"bad-feb", "bad-mar"}
+    assert api.store.fetchall(
+        "SELECT count(*) FROM fact_loan_repayment WHERE run_id LIKE 'bad-%'"
+    ) == [(0,)]

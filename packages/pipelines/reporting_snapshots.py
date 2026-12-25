@@ -306,7 +306,12 @@ class PublicationSnapshotStore:
         self._run_statements(statements)
 
     def close_and_restore(
-        self, newest_month: str | None, taken_back: Collection[str], *, closed_at: str
+        self,
+        newest_month: str | None,
+        taken_back: Collection[str],
+        *,
+        closed_at: str,
+        emptied: Sequence[str] = (),
     ) -> None:
         """Set aside months after ``newest_month``; return months that came back."""
         if not self.exists():
@@ -324,6 +329,14 @@ class PublicationSnapshotStore:
                 [closed_at, newest],
             ),
             (f"DELETE FROM {SNAPSHOT_TABLE} WHERE reference_month > {p}", [newest]),
+            *(
+                (
+                    f"DELETE FROM {SNAPSHOT_TABLE} "
+                    f"WHERE publication_key = {p} AND reference_month = {p}",
+                    [publication_key, newest],
+                )
+                for publication_key in emptied
+            ),
         ]
         live = {
             (row["publication_key"], row["reference_month"])
@@ -443,7 +456,11 @@ def record_warehouse_snapshot(
 
 
 def close_and_restore_snapshots(
-    transformation_service: Any, publication_store: Any | None, taken_back: Collection[str]
+    transformation_service: Any,
+    publication_store: Any | None,
+    taken_back: Collection[str],
+    *,
+    emptied: Sequence[str] = (),
 ) -> None:
     """Make both copies end at the newest month that is still in the data."""
     newest = warehouse_reference_month(transformation_service)
@@ -452,13 +469,13 @@ def close_and_restore_snapshots(
         transformation_service,
         "reporting_snapshots.close",
         lambda store: PublicationSnapshotStore.for_duckdb(store).close_and_restore(
-            newest, taken_back, closed_at=closed_at
+            newest, taken_back, closed_at=closed_at, emptied=emptied
         ),
         write=True,
     )
     if publication_store is not None:
         PublicationSnapshotStore.for_postgres(publication_store).close_and_restore(
-            newest, taken_back, closed_at=closed_at
+            newest, taken_back, closed_at=closed_at, emptied=emptied
         )
 
 

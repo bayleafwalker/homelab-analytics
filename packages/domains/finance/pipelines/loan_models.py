@@ -57,8 +57,8 @@ FACT_LOAN_REPAYMENT_COLUMNS: list[tuple[str, str]] = [
     ("run_id", "VARCHAR"),
 ]
 
-#: Rows moved out of the fact table, unchanged, when a complete file replaces
-#: a repayment that was stored without the loan's details.
+#: Rows that earlier releases moved out of the fact table. No longer written;
+#: their imports are read again from the kept files.
 FACT_LOAN_REPAYMENT_SET_ASIDE_TABLE = "fact_loan_repayment_set_aside"
 
 # ---------------------------------------------------------------------------

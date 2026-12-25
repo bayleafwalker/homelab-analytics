@@ -16,16 +16,25 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     UploadRefused,
 )
 from packages.domains.finance.pipelines.bank_references import read_bank_references
-from packages.pipelines.account_overlap import overlap_refusal
+from packages.pipelines.account_overlap import books_accounts, overlap_refusal
 from packages.pipelines.import_changes import (
     can_be_taken_back,
     preview_import_change,
     settle_import_changes,
 )
+from packages.pipelines.imported_files import file_kind, file_outcome, read_imported_files
 from packages.pipelines.reporting_service import ReportingService
+from packages.pipelines.reporting_snapshots import run_on_warehouse
 from packages.pipelines.run_context import read_run_manifest
-from packages.pipelines.runs_in_force import IMPORT, find_run_in_force, import_state, is_in_force
+from packages.pipelines.runs_in_force import (
+    IMPORT,
+    find_run_in_force,
+    import_state,
+    is_in_force,
+    taken_back_run_ids,
+)
 from packages.storage.change_record import ChangeConflict, ChangeRecord, ChangeRequest
+from packages.storage.duckdb_store import WarehouseBusyError
 from packages.storage.run_metadata import IngestionRunRecord
 
 logger = logging.getLogger("homelab_analytics.api")
@@ -130,6 +139,21 @@ class ImportChanges:
                 "Take that one back first.",
                 same.run_id,
             )
+        if not books_accounts(run.header):
+            return  # Only account bookings can count twice; nothing else to read.
+        try:
+            self._refuse_overlap(run)
+        except UploadRefused as exc:
+            if exc.blocked_by_run_id is None:
+                raise
+            other = self._runs.get_run(exc.blocked_by_run_id)
+            raise UploadRefused(
+                f"{run.file_name} can't be brought back: {other.file_name} counts for the same "
+                "account and dates, so bookings would count twice. Take that one back first.",
+                other.run_id,
+            ) from exc
+
+    def _refuse_overlap(self, run: IngestionRunRecord) -> None:
         store = self._service.blob_store
         manifest = read_run_manifest(store, run.manifest_path)
         source = store.read_bytes(run.raw_path)
@@ -150,6 +174,8 @@ class ImportChanges:
         with self._lock:
             # An import taken back before its references were read needs them now.
             read_bank_references(self._service, self._transformation)
+            # Likewise the rows of files that an earlier release loaded.
+            read_imported_files(self._runs, self._service.blob_store, self._transformation)
             return settle_import_changes(self._transformation, self._reporting, self._runs)
 
     def _settle_or_continue_later(self) -> bool:
@@ -209,6 +235,24 @@ class ImportChanges:
         except (KeyError, OSError, ValueError):
             return None
         return str(found) if found else None
+
+    def outcome(self, run: IngestionRunRecord) -> dict[str, Any] | None:
+        if self._transformation is None or file_kind(run.header) is None:
+            return None
+        try:
+            return run_on_warehouse(
+                self._transformation,
+                "imported_files.outcome",
+                lambda store: file_outcome(
+                    store,
+                    run.run_id,
+                    taken_back_run_ids(self._runs),
+                    lambda other: self._runs.get_run(other).file_name,
+                ),
+                write=False,
+            )
+        except (KeyError, WarehouseBusyError):
+            return None  # The page is worth showing without it.
 
     def history(self) -> list[dict[str, Any]]:
         """What was done with files, newest first."""

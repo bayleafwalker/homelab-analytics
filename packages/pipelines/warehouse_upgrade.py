@@ -43,6 +43,7 @@ from packages.domains.finance.pipelines.bank_references import (
     unread_runs,
 )
 from packages.pipelines.household_packages import get_builtin_transformation_package_spec
+from packages.pipelines.imported_files import read_imported_files
 from packages.pipelines.reporting_service import ReportingAccessMode, ReportingService
 from packages.pipelines.reporting_upgrade import legacy_published_relations, run_upgrade
 from packages.pipelines.transformation_service import TransformationService
@@ -382,6 +383,29 @@ def _link_earlier_imports(
     marker.unlink()
 
 
+def _read_earlier_files(
+    settings: AppSettings, check_only: bool, receipt: dict[str, Any]
+) -> None:
+    """Keep the rows of loan, budget, subscription and price files loaded earlier.
+
+    The figures do not change; the files can then be taken back.
+    """
+    service = _account_service(settings)
+    if service is None or check_only:
+        return
+    store = DuckDBStore.open(str(settings.resolved_analytics_database_path))
+    try:
+        read, unreadable = read_imported_files(
+            service.metadata_repository, service.blob_store, TransformationService(store)
+        )
+    finally:
+        store.close()
+    if read:
+        receipt["files_read"] = len(read)
+    if unreadable:
+        receipt["files_unreadable"] = unreadable
+
+
 def run_warehouse_upgrade(
     settings: AppSettings, *, check_only: bool = False
 ) -> tuple[int, dict[str, Any]]:
@@ -400,4 +424,8 @@ def run_warehouse_upgrade(
             _link_earlier_imports(settings, check_only, receipt)
         except Exception as exc:  # noqa: BLE001 - the app works without the links
             receipt["transfer_links_error"] = f"{type(exc).__name__}: {exc}"
+        try:
+            _read_earlier_files(settings, check_only, receipt)
+        except Exception as exc:  # noqa: BLE001 - tried again when the app settles
+            receipt["kept_files_error"] = f"{type(exc).__name__}: {exc}"
     return 0, receipt

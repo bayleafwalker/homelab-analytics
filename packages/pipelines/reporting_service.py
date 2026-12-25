@@ -225,9 +225,7 @@ def publish_promotion_reporting(
 def _publish_and_catch_up(
     reporting_service: "ReportingService", promotion: PromotionResult
 ) -> list[str]:
-    if MART_MONTHLY_CASHFLOW_TABLE not in promotion.marts_refreshed or not isinstance(
-        reporting_service, ReportingService
-    ):
+    if not promotion.marts_refreshed or not isinstance(reporting_service, ReportingService):
         return _publish_promotion_reporting(reporting_service, promotion)
     # Here, because it publishes through this module.
     from packages.pipelines.import_changes import after_account_publish, figures_version

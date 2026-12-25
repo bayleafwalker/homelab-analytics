@@ -145,6 +145,7 @@ def register_run_routes(
                 "awaiting_reports": run.run_id in unfinished_imports.awaiting([run]),
                 **import_changes.describe(run),
                 "blocked_by_run_id": import_changes.blocked_by(run),
+                "file_outcome": import_changes.outcome(run),
             }
         }
 

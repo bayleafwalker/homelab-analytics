@@ -204,6 +204,17 @@ class RunIssueModel(BaseModel):
     row_number: int | None = None
 
 
+class FileOutcomeModel(BaseModel):
+    """What a loan, budget, subscription or price file did, row by row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    new: int
+    same: int
+    changed: int
+    messages: list[str]
+
+
 class PromotionResultModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -215,6 +226,7 @@ class PromotionResultModel(BaseModel):
     skip_reason: str | None = None
     # Source asset the run was promoted for (configured ingestion only).
     source_asset_id: str | None = None
+    file_outcome: FileOutcomeModel | None = None
 
 
 class ImportChangeModel(BaseModel):
@@ -272,6 +284,15 @@ class ImportChangeMonthModel(BaseModel):
     expense_after: str
 
 
+class ImportChangeHeadlineModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    currency: str
+    before: str
+    after: str
+
+
 class ImportChangePreviewModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -279,7 +300,10 @@ class ImportChangePreviewModel(BaseModel):
     rows_changed: int
     # Rows that another import has too.
     rows_unchanged: int
+    # Rows that stay with another file's value.
+    rows_replaced: int = 0
     months: list[ImportChangeMonthModel]
+    headline: list[ImportChangeHeadlineModel] = Field(default_factory=list)
 
 
 class RunModel(BaseModel):
@@ -309,6 +333,8 @@ class RunModel(BaseModel):
     changes: list[ImportChangeModel] = []
     # The import in the way of this refused one; it can be taken back.
     blocked_by_run_id: str | None = None
+    # What a loan, budget, subscription or price file did, row by row.
+    file_outcome: FileOutcomeModel | None = None
 
 
 class RunMutationResponseModel(BaseModel):
