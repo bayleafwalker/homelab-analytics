@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from apps.worker.main import main
+from packages.domains.finance.pipelines.op_account_export import convert_op_export
 from packages.storage.change_record import ChangeRequest
 from packages.storage.run_metadata import IngestionRunCreate, IngestionRunStatus
 from packages.storage.runtime import build_blob_store, build_run_metadata_store
@@ -29,7 +30,7 @@ def _files(root: Path) -> dict[str, bytes]:
     return {str(p): p.read_bytes() for p in (root / "landing").rglob("*") if p.is_file()}
 
 
-def _store(settings, run_id: str, source: bytes, *, header=HEADER, canonical: bytes | None = None):
+def _store(settings, run_id: str, source: bytes, *, header=HEADER, canonical: bytes | None = None, rows: int = 1):
     """As an earlier release stored it, with none of today's checks."""
     blobs = build_blob_store(settings)
     manifest: dict = {}
@@ -47,7 +48,7 @@ def _store(settings, run_id: str, source: bytes, *, header=HEADER, canonical: by
                 f"x/{run_id}/manifest.json", json.dumps(manifest).encode()
             ),
             sha256=hashlib.sha256(source).hexdigest(),
-            row_count=1,
+            row_count=rows,
             header=header,
             status=IngestionRunStatus.LANDED,
             passed=True,
@@ -108,3 +109,31 @@ def test_an_import_taken_back_is_not_checked(tmp_path: Path) -> None:
         ChangeRequest(target_kind="import", target_id="bad", value={"in_force": False}, actor="t", request_id="r1")
     )
     assert _check(settings)[0] == 0
+
+
+
+@pytest.mark.parametrize(
+    ("copy", "failed", "differs"),
+    [
+        (lambda good: good, False, False),
+        (lambda good: b"", True, True),
+        (lambda good: good.splitlines(keepends=True)[0], True, True),
+        (lambda good: b"".join(good.splitlines(keepends=True)[:-1]), True, True),
+        (lambda good: good.replace(b"-1.00", b"-2.00", 1), False, True),
+        (lambda good: good.replace(b"Example Cafe", b"Example\rCafe", 1), True, True),
+    ],
+    ids=["good", "empty", "header only", "cut", "amount changed", "stray return"],
+)
+def test_the_converted_copy_of_an_export_is_checked(
+    tmp_path: Path, copy, failed: bool, differs: bool
+) -> None:
+    settings = _settings(tmp_path)
+    source = op_export("2026-02-05", "2026-02-06")
+    good = convert_op_export(source, account_id="Demo").canonical_bytes
+    assert copy(good) != good or not (failed or differs)
+    _store(settings, "export", source, canonical=copy(good), rows=2)
+    _store(settings, "other", plain("2026-01-05"))
+    code, result, _ = _check(settings)
+    assert result["imports_failed"] == (["export"] if failed else [])
+    assert result["imports_converted_differently"] == (["export"] if differs else [])
+    assert (code, result["imports_checked"]) == (int(failed), 2)

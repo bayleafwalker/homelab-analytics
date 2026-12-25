@@ -8,8 +8,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from typing import Any
 
+from packages.domains.finance.pipelines.account_transactions import (
+    load_canonical_transactions_bytes,
+)
+from packages.domains.finance.pipelines.op_account_export import (
+    convert_op_export,
+    is_op_export,
+)
 from packages.pipelines.account_overlap import (
     _read_run,
     books_accounts,
@@ -29,6 +37,12 @@ def check_stored_files(
         "status": "failed" if failed else "ok",
         "imports_checked": len(imports),
         "imports_failed": failed,
+        # Not a failure: an earlier release may have converted the file differently.
+        "imports_converted_differently": [
+            entry["run_id"]
+            for entry in imports
+            if entry.get("matches_a_new_conversion") is False
+        ],
         "imports": imports,
     }
 
@@ -61,18 +75,28 @@ def _check(run: IngestionRunRecord, blob_store: BlobStore) -> dict[str, Any]:
         "booked_rows_readable": booked is not None,
     }
     if account:
-        entry["amounts_and_dates_valid"] = (
-            booked is not None and unbookable_reason(booked) is None
+        entry["amounts_and_dates_valid"] = _is_true(
+            lambda: booked is not None and unbookable_reason(booked) is None
         )
-        entry["overlap_check_reads_it"] = _overlap_check_reads(run, blob_store)
+        entry["row_count_as_recorded"] = _is_true(
+            lambda: len(load_canonical_transactions_bytes(booked or b"")) == run.row_count
+        )
+        entry["overlap_check_reads_it"] = _is_true(lambda: bool(_read_run(run, blob_store)))
     entry["ok"] = all(value for key, value in entry.items() if key != "account_import")
+    if account and original and is_op_export(original) and booked is not original:
+        entry["matches_a_new_conversion"] = _is_true(lambda: _converts_to(original, booked or b""))
     return entry
 
 
-def _overlap_check_reads(run: IngestionRunRecord, blob_store: BlobStore) -> bool:
-    """As the check of every account upload reads it."""
+def _is_true(check: Callable[[], bool]) -> bool:
+    """One damaged file must not hide the answer for the others."""
     try:
-        _read_run(run, blob_store)
-    except Exception:  # As there: whatever a damaged file raises.
+        return check()
+    except Exception:  # Whatever a damaged file raises.
         return False
-    return True
+
+
+def _converts_to(original: bytes, booked: bytes) -> bool:
+    rows = load_canonical_transactions_bytes(booked)
+    converted = convert_op_export(original, account_id=rows[0].account_id)
+    return load_canonical_transactions_bytes(converted.canonical_bytes) == rows
