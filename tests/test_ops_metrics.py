@@ -54,6 +54,9 @@ class _FreshnessConfigRepo:
 
 
 class _RunListing:
+    def list_changes(self, target_kind, target_id=None):
+        return []
+
     def list_runs(self, *, dataset_name: str | None = None):
         if dataset_name == "bank":
             # Naive timestamps are treated as UTC, never mixed with aware ones.

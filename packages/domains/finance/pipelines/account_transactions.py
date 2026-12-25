@@ -31,6 +31,8 @@ def load_canonical_transactions_bytes(source_bytes: bytes) -> list[CanonicalTran
     transactions = []
 
     for row in reader:
+        if not any(str(value or "").strip() for value in row.values()):
+            continue  # Spreadsheets pad exports with empty rows.
         booked_at = date.fromisoformat(row["booked_at"].strip())
         amount = Decimal(row["amount"].strip())
         transactions.append(

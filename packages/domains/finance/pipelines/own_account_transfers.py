@@ -18,6 +18,7 @@ from typing import Any
 from packages.domains.finance.pipelines.bank_references import BANK_REFERENCE_TABLE
 from packages.domains.finance.pipelines.transaction_models import (
     FACT_TRANSACTION_CURRENT_TABLE,
+    IMPORT_TAKEN_BACK_TABLE,
 )
 from packages.storage.duckdb_store import DuckDBStore
 
@@ -62,6 +63,7 @@ def ensure_own_account_transfer_storage(store: DuckDBStore) -> None:
                    {_ACCOUNT_IDENTITY} AS account, t.amount, t.normalized_currency
             FROM {BANK_REFERENCE_TABLE} r
             JOIN {FACT_TRANSACTION_CURRENT_TABLE} t ON t.entity_key = r.entity_key
+            WHERE r.run_id NOT IN (SELECT run_id FROM {IMPORT_TAKEN_BACK_TABLE})
         )
         SELECT 'bank_reference' AS link_kind,
                MAX(CASE WHEN amount > 0 THEN entity_key END) AS income_entity_key,

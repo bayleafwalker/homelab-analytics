@@ -27,6 +27,8 @@ function buildUploadFeedback(response, payload, failureCode) {
     datasetName: typeof run?.dataset_name === "string" ? run.dataset_name : null,
     fileName: typeof run?.file_name === "string" ? run.file_name : null,
     sourceName: typeof run?.source_name === "string" ? run.source_name : null,
+    // The import in the way, which the page offers to take back.
+    blockedByRunId: run?.blocked_by_run_id || payload?.blocked_by_run_id || null,
     detail:
       typeof payload?.error === "string"
         ? payload.error
@@ -75,7 +77,13 @@ export function buildUploadOutcome(response, payload, failureCode) {
         status: payload.run.status ?? null
       }
     : null;
-  const result = { detail: feedback.detail, qualification: null, run, issues: feedback.issues };
+  const result = {
+    detail: feedback.detail,
+    qualification: null,
+    run,
+    issues: feedback.issues,
+    blocked_by_run_id: feedback.blockedByRunId
+  };
   if (run && response.ok && payload.run.passed !== false) {
     const rows = typeof run.row_count === "number" ? ` ${run.row_count} rows` : "";
     return {

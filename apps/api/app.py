@@ -18,6 +18,7 @@ from apps.api.auth_runtime import (
     cookie_secure_for_request,
     register_auth_middleware,
 )
+from apps.api.import_changes import ImportChanges
 from apps.api.ops_metrics import install_http_metrics, render_metrics_response
 from apps.api.routes.action_proposal_routes import register_action_proposal_routes
 from apps.api.routes.adapter_routes import register_adapter_routes
@@ -121,6 +122,7 @@ from packages.pipelines.reporting_service import (
     publish_promotion_reporting,
 )
 from packages.pipelines.run_context import RunControlContext
+from packages.pipelines.runs_in_force import find_run_in_force
 from packages.platform.action_proposals import ActionProposalRegistry as ApprovalActionRegistry
 from packages.platform.action_proposals import build_action_proposal_registry
 from packages.platform.auth.break_glass import BreakGlassController
@@ -261,7 +263,10 @@ def _register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(UploadRefused)
     async def handle_upload_refused(_, exc: UploadRefused) -> JSONResponse:
         # "detail" tells the web app that nothing was saved.
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        content = {"detail": str(exc)}
+        if exc.blocked_by_run_id is not None:
+            content["blocked_by_run_id"] = exc.blocked_by_run_id
+        return JSONResponse(status_code=400, content=content)
 
     @app.exception_handler(ValueError)
     async def handle_value_error(_, exc: ValueError) -> JSONResponse:
@@ -573,7 +578,9 @@ def create_app(
             ha_bridge.start()
         if ha_mqtt_publisher is not None:
             ha_mqtt_publisher.start()
+        import_changes.start()
         yield
+        import_changes.stop()
         if ha_bridge is not None:
             await ha_bridge.stop()
         if ha_mqtt_publisher is not None:
@@ -703,22 +710,32 @@ def create_app(
         publish_reporting=publish_reporting,
     )
 
+    import_changes = ImportChanges(
+        service=resolved_service,
+        transformation_service=transformation_service,
+        reporting_service=reporting_service,
+        unfinished_imports=unfinished_imports,
+    )
+
     def respond_finishing_saved(run, *, promotion=None):
         # A repeat of a file that was saved but never imported finishes it.
         if any(issue.code == "duplicate_file" for issue in run.issues):
-            original = resolved_service.metadata_repository.find_run_by_sha256(
-                run.sha256, dataset_name=run.dataset_name
+            original = find_run_in_force(
+                resolved_service.metadata_repository, run.sha256, run.dataset_name
             )
             if original is not None and original.run_id in unfinished_imports.awaiting(
                 [original]
             ):
                 promotion = unfinished_imports.finish(original)
                 return build_run_response(original, promotion=promotion)
-        return build_run_response(run, promotion=promotion)
+        return build_run_response(
+            run, promotion=promotion, blocked_by_run_id=import_changes.blocked_by(run)
+        )
 
     register_run_routes(
         app,
         unfinished_imports=unfinished_imports,
+        import_changes=import_changes,
         service=resolved_service,
         configured_ingestion_service=configured_ingestion_service,
         resolved_config_repository=resolved_config_repository,

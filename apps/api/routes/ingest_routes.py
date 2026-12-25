@@ -51,7 +51,7 @@ from packages.pipelines.promotion_registry import PromotionHandlerRegistry
 from packages.pipelines.publication_preview import attach_publication_preview
 from packages.pipelines.transformation_service import TransformationService
 from packages.pipelines.upload_detection import detect_upload_target
-from packages.pipelines.upload_dry_run import preview_upload_dry_run
+from packages.pipelines.upload_dry_run import preview_upload_dry_run, take_back_notice
 from packages.shared.extensions import ExtensionRegistry
 from packages.storage.control_plane import ConfigCatalogStore
 
@@ -432,6 +432,11 @@ def register_ingest_routes(
             dataset_contracts_by_id={
                 record.dataset_contract_id: record for record in dataset_contracts
             },
+        )
+        primary = detection.get("candidate")
+        detection["take_back_notice"] = take_back_notice(
+            primary if isinstance(primary, dict) else None,
+            {record.dataset_contract_id: record for record in dataset_contracts},
         )
         return {"detection": to_jsonable(detection)}
 

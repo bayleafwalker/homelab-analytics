@@ -89,9 +89,9 @@ Sprint workflow:
 | Store | Latest migration | Count |
 |---|---|---|
 | `migrations/postgres/` | `0027_assessment_source_checks` | 26 (`0019` unused and free) |
-| `migrations/duckdb/` | `0021_service_health_history` | 15 (gaps: DuckDB-only subset; `0017` unused and free) |
+| `migrations/duckdb/` | `0022_import_changes` | 16 (gaps: DuckDB-only subset; `0017` unused and free) |
 | `migrations/sqlite/` | `0017_assessment_source_checks` | 16 (`0012` unused: reserved for the as-of/lineage stream; free) |
-| `migrations/postgres_run_metadata/` | `0001_run_metadata_initial_schema` | 1 |
+| `migrations/postgres_run_metadata/` | `0002_change_record` | 2 |
 
 ### Schema versions
 

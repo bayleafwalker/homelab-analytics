@@ -115,6 +115,8 @@ BUILTIN_TRANSFORMATION_PACKAGE_SPECS = (
             "mart_cost_trend_12m",
             "mart_affordability_ratios",
             "mart_recurring_cost_baseline",
+            # An overdrawn account is a debt
+            "mart_debt_overview",
         ),
     ),
     BuiltinTransformationPackageSpec(

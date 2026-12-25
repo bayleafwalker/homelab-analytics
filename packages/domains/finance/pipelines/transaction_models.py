@@ -270,6 +270,22 @@ FACT_TRANSACTION_CURRENT_COLUMNS: list[tuple[str, str]] = [
 ]
 
 # ---------------------------------------------------------------------------
+# Imports that were taken back (derived from change_record; safe to rebuild)
+# ---------------------------------------------------------------------------
+
+IMPORT_TAKEN_BACK_TABLE = "import_taken_back"
+
+IMPORT_TAKEN_BACK_COLUMNS: list[tuple[str, str]] = [("run_id", "VARCHAR PRIMARY KEY")]
+
+#: How far each step has followed the changes: ``warehouse``, then ``published``.
+IMPORT_CHANGE_MARK_TABLE = "import_change_mark"
+
+IMPORT_CHANGE_MARK_COLUMNS: list[tuple[str, str]] = [
+    ("step", "VARCHAR PRIMARY KEY"),
+    ("seq", "BIGINT NOT NULL"),
+]
+
+# ---------------------------------------------------------------------------
 # Extraction helpers
 # ---------------------------------------------------------------------------
 

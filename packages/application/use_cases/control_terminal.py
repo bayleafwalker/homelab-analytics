@@ -8,6 +8,7 @@ from typing import Any, Callable
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
 from packages.pipelines.config_preflight import run_config_preflight
 from packages.pipelines.promotion_registry import PromotionHandlerRegistry
+from packages.pipelines.runs_in_force import taken_back_run_ids
 from packages.shared.extensions import ExtensionRegistry
 from packages.shared.function_registry import FunctionRegistry
 from packages.storage.control_plane import ControlPlaneStore
@@ -398,8 +399,10 @@ def _execute_runs(
 ) -> TerminalExecution:
     limit = _parse_limit(args, default=10, maximum=50, normalized_command=normalized_command)
     runs = context.service.metadata_repository.list_runs(limit=limit)
+    taken_back = taken_back_run_ids(context.service.metadata_repository)
     stdout_lines = tuple(
         f"{run.run_id} {run.status.value} {run.dataset_name} {run.created_at.isoformat()}"
+        + (" taken back" if run.run_id in taken_back else "")
         for run in runs
     ) or ("No runs found.",)
     return TerminalExecution(
@@ -847,10 +850,11 @@ def _execute_enqueue_due(
 
 def _build_source_freshness(service: AccountTransactionService) -> list[dict[str, str]]:
     recent_runs = service.metadata_repository.list_runs()
+    taken_back = taken_back_run_ids(service.metadata_repository)
     seen: set[str] = set()
     datasets: list[dict[str, str]] = []
     for run in recent_runs:
-        if run.dataset_name in seen:
+        if run.dataset_name in seen or run.run_id in taken_back:
             continue
         seen.add(run.dataset_name)
         datasets.append(

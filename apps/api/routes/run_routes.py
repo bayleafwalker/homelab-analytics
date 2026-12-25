@@ -2,11 +2,21 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Callable
+from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from apps.api.response_models import RunMutationResponseModel
+from apps.api.auth_runtime import NOT_SIGNED_IN
+from apps.api.import_changes import ImportChanges
+from apps.api.models import ImportChangeRequest
+from apps.api.response_models import (
+    ImportChangePreviewModel,
+    ImportChangeResultModel,
+    ImportHistoryModel,
+    RunMutationResponseModel,
+)
+from apps.api.routes.action_proposal_routes import request_actor
 from apps.api.unfinished_imports import UnfinishedImports
 from packages.application.use_cases.run_management import retry_ingest_run
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
@@ -19,6 +29,7 @@ from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionSe
 from packages.pipelines.promotion import PromotionResult
 from packages.pipelines.promotion_registry import PromotionHandlerRegistry
 from packages.pipelines.run_context import merge_run_context
+from packages.pipelines.runs_in_force import taken_back_run_ids
 from packages.pipelines.transformation_service import TransformationService
 from packages.shared.extensions import ExtensionRegistry
 from packages.storage.control_plane import ConfigCatalogStore
@@ -29,6 +40,7 @@ def register_run_routes(
     app: FastAPI,
     *,
     unfinished_imports: UnfinishedImports,
+    import_changes: ImportChanges,
     service: AccountTransactionService,
     configured_ingestion_service: ConfiguredCsvIngestionService,
     resolved_config_repository: ConfigCatalogStore,
@@ -74,13 +86,55 @@ def register_run_routes(
             to_date=to_date,
         )
         waiting = unfinished_imports.awaiting(runs)
+        taken_back = taken_back_run_ids(service.metadata_repository)
         return {
             "runs": [
-                {**serialize_run(run), "awaiting_reports": run.run_id in waiting}
+                {
+                    **serialize_run(run),
+                    "awaiting_reports": run.run_id in waiting,
+                    "taken_back": run.run_id in taken_back,
+                }
                 for run in runs
             ],
             "pagination": {"total": total, "limit": limit, "offset": offset},
         }
+
+    # Before /runs/{run_id}, which would take "changes" for an id.
+    @app.get("/runs/changes", response_model=ImportHistoryModel)
+    async def list_import_changes() -> dict[str, Any]:
+        return {"entries": import_changes.history()}
+
+    @app.post("/runs/{run_id}/take-back", response_model=ImportChangeResultModel)
+    async def take_back_import(
+        run_id: str, request: Request, body: ImportChangeRequest | None = None
+    ) -> dict[str, Any]:
+        return _change(run_id, request, body, in_force=False)
+
+    @app.post("/runs/{run_id}/bring-back", response_model=ImportChangeResultModel)
+    async def bring_back_import(
+        run_id: str, request: Request, body: ImportChangeRequest | None = None
+    ) -> dict[str, Any]:
+        return _change(run_id, request, body, in_force=True)
+
+    def _change(
+        run_id: str, request: Request, body: ImportChangeRequest | None, *, in_force: bool
+    ) -> dict[str, Any]:
+        body = body or ImportChangeRequest()
+        return import_changes.change(
+            run_id,
+            in_force=in_force,
+            actor=request_actor(request).name or NOT_SIGNED_IN,
+            request_id=body.request_id or uuid4().hex,
+            reason=body.reason,
+        )
+
+    @app.get("/runs/{run_id}/take-back", response_model=ImportChangePreviewModel)
+    async def preview_take_back(run_id: str) -> dict[str, Any]:
+        return import_changes.preview(run_id, in_force=False)
+
+    @app.get("/runs/{run_id}/bring-back", response_model=ImportChangePreviewModel)
+    async def preview_bring_back(run_id: str) -> dict[str, Any]:
+        return import_changes.preview(run_id, in_force=True)
 
     @app.get("/runs/{run_id}")
     async def get_run(run_id: str) -> dict[str, Any]:
@@ -89,12 +143,19 @@ def register_run_routes(
             "run": {
                 **serialize_run_detail(run),
                 "awaiting_reports": run.run_id in unfinished_imports.awaiting([run]),
+                **import_changes.describe(run),
+                "blocked_by_run_id": import_changes.blocked_by(run),
             }
         }
 
     @app.post("/runs/{run_id}/retry", response_model=RunMutationResponseModel)
     async def retry_run(run_id: str) -> JSONResponse:
         original_run = service.metadata_repository.get_run(run_id)
+        if original_run.run_id in taken_back_run_ids(service.metadata_repository):
+            raise HTTPException(
+                status_code=409,
+                detail="This import was taken back. Bring it back instead of running it again.",
+            )
         if unfinished_imports.awaiting([original_run]):
             # Finish this run; landing the file again would leave it behind.
             return build_run_response(

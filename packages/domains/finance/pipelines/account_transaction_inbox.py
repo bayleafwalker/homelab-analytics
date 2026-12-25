@@ -7,6 +7,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
     UploadRefused,
 )
+from packages.pipelines.import_origin import importing_automatically
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,8 @@ def process_account_transaction_inbox(
     for source_path in sorted(inbox_dir.glob("*.csv")):
         discovered_files += 1
         try:
-            run = service.ingest_file(source_path, source_name=source_name)
+            with importing_automatically("watched folder"):
+                run = service.ingest_file(source_path, source_name=source_name)
         except UploadRefused:
             # For example an export that names no account; the rest still import.
             source_path.replace(failed_dir / f"refused-{source_path.name}")

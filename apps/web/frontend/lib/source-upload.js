@@ -53,7 +53,9 @@ export function normalizeUploadOutcome(payload) {
     detail: typeof payload?.detail === "string" ? payload.detail : null,
     qualification: typeof payload?.qualification === "string" ? payload.qualification : null,
     run,
-    issues: Array.isArray(payload?.issues) ? payload.issues : []
+    issues: Array.isArray(payload?.issues) ? payload.issues : [],
+    blocked_by_run_id:
+      typeof payload?.blocked_by_run_id === "string" ? payload.blocked_by_run_id : null
   };
 }
 

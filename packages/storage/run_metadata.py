@@ -10,6 +10,13 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from packages.pipelines.csv_validation import ValidationIssue
+from packages.storage.change_record import (
+    SQLITE_DDL,
+    ChangeRecord,
+    ChangeRequest,
+    append_change,
+    read_changes,
+)
 
 
 class IngestionRunStatus(StrEnum):
@@ -85,6 +92,22 @@ class RunMetadataStore(Protocol):
         sha256: str,
         dataset_name: str | None = None,
     ) -> IngestionRunRecord | None:
+        ...
+
+    def find_runs_by_sha256(
+        self, sha256: str, dataset_name: str | None = None
+    ) -> list[IngestionRunRecord]:
+        """Every passed run of this file, earliest first."""
+        ...
+
+    def record_change(self, change: ChangeRequest) -> ChangeRecord:
+        """Add a change; ``ChangeConflict`` if the target changed meanwhile."""
+        ...
+
+    def list_changes(
+        self, target_kind: str, target_id: str | None = None
+    ) -> list[ChangeRecord]:
+        """Changes, oldest first."""
         ...
 
 
@@ -258,24 +281,44 @@ class RunMetadataRepository:
         dataset_name: str | None = None,
     ) -> IngestionRunRecord | None:
         """Return the earliest landed run matching *sha256* within the dataset scope."""
+        return next(iter(self.find_runs_by_sha256(sha256, dataset_name)), None)
+
+    def find_runs_by_sha256(
+        self, sha256: str, dataset_name: str | None = None
+    ) -> list[IngestionRunRecord]:
+        clauses = ["sha256 = ?", "passed = 1"]
+        params: list[Any] = [sha256]
+        if dataset_name is not None:
+            clauses.append("dataset_name = ?")
+            params.append(dataset_name)
         with self._connect() as connection:
-            clauses = ["sha256 = ?", "passed = 1"]
-            params: list[Any] = [sha256]
-            if dataset_name is not None:
-                clauses.append("dataset_name = ?")
-                params.append(dataset_name)
-            row = connection.execute(
+            rows = connection.execute(
                 f"""
                 SELECT run_id FROM ingestion_runs
                 WHERE {" AND ".join(clauses)}
                 ORDER BY created_at ASC
-                LIMIT 1
                 """,
                 params,
-            ).fetchone()
-        if row is None:
-            return None
-        return self.get_run(row[0])
+            ).fetchall()
+        return [self.get_run(row[0]) for row in rows]
+
+    def record_change(self, change: ChangeRequest) -> ChangeRecord:
+        with self._connect() as connection:
+            connection.isolation_level = None
+            connection.execute("BEGIN IMMEDIATE")  # One writer: read, then add.
+            try:
+                record = append_change(connection.execute, "?", change)
+            except BaseException:
+                connection.execute("ROLLBACK")
+                raise
+            connection.execute("COMMIT")
+            return record
+
+    def list_changes(
+        self, target_kind: str, target_id: str | None = None
+    ) -> list[ChangeRecord]:
+        with self._connect() as connection:
+            return read_changes(connection.execute, "?", target_kind, target_id)
 
     def list_runs(
         self,
@@ -380,6 +423,7 @@ class RunMetadataRepository:
                     FOREIGN KEY (run_id) REFERENCES ingestion_runs (run_id)
                 );
                 """
+                + SQLITE_DDL
             )
             connection.commit()
 

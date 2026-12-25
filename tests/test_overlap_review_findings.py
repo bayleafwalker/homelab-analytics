@@ -1,0 +1,199 @@
+"""Unbookable files, ref-carrying plain files, concurrency and a bad index."""
+
+from __future__ import annotations
+
+import io
+import json
+import multiprocessing
+import time
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+from packages.domains.finance.pipelines.account_transaction_service import (
+    AccountTransactionService,
+)
+from packages.storage.run_metadata import RunMetadataRepository
+from tests.test_overlapping_file_kinds import (
+    ACCOUNT,
+    ASSET_ID,
+    SOURCE,
+    Api,
+    assert_refused,
+    op_export,
+    plain,
+)
+from tests.test_saved_uploads import _facts
+
+
+def _xlsx(source: bytes) -> bytes:
+    workbook = openpyxl.Workbook()
+    for line in source.decode().splitlines():
+        workbook.active.append([cell.strip('"') for cell in line.split(",")])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _send(api: Api, route: str, name: str, source: bytes):
+    files = {"file": (name, source, "text/csv")}
+    if route == "configured":
+        return api.client.post(
+            "/ingest/configured-csv", data={"source_asset_id": ASSET_ID}, files=files
+        )
+    return api.client.post("/ingest/account-transactions", files=files)
+
+
+def _others_still_work(api: Api) -> None:
+    for route, day in (("direct", "2026-04-01"), ("configured", "2026-04-02")):
+        response = _send(api, route, "later.csv", plain(day))
+        assert response.status_code == 201, response.text
+    response = api.op(op_export("2026-05-01"))
+    assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize("route", ["direct", "configured"])
+def test_trailing_blank_rows_import(tmp_path: Path, route: str) -> None:
+    api = Api(tmp_path)
+    response = _send(api, route, "p.csv", plain("2026-02-01") + b",,,,,\n,,,,,\n")
+    assert response.status_code == 201, response.text
+    assert _facts(api.install) == 1
+    _others_still_work(api)
+
+
+@pytest.mark.parametrize(
+    ("name", "source"),
+    [
+        ("p.xlsx", _xlsx(plain("2026-02-01"))),
+        ("p.csv", plain("2026-02-01").replace(b"-7.00", b"NaN")),
+        ("p.csv", plain("2026-02-01").replace(b"-7.00", b"1e30")),
+    ],
+    ids=["xlsx-direct", "nan", "too-large"],
+)
+def test_a_file_that_cannot_be_booked_is_rejected_at_landing(
+    tmp_path: Path, name: str, source: bytes
+) -> None:
+    api = Api(tmp_path)
+    response = _send(api, "direct", name, source)
+    assert response.status_code == 400, response.text
+    assert not response.json()["run"]["passed"], response.text
+    _others_still_work(api)
+
+
+def test_an_xlsx_still_imports_where_it_did(tmp_path: Path) -> None:
+    api = Api(tmp_path)
+    response = _send(api, "configured", "p.xlsx", _xlsx(plain("2026-02-01")))
+    assert response.status_code == 201, response.text
+    assert _facts(api.install) == 1
+
+
+@pytest.mark.parametrize("damage", ["unreadable-raw", "missing-raw", "missing-manifest"])
+def test_a_broken_stored_run_does_not_stop_other_uploads(
+    tmp_path: Path, damage: str
+) -> None:
+    api = Api(tmp_path)
+    run = _send(api, "direct", "p.csv", plain("2026-02-01")).json()["run"]
+    if damage == "unreadable-raw":
+        Path(run["raw_path"]).write_bytes(b"PK\x03\x04\x97")
+    elif damage == "missing-raw":
+        Path(run["raw_path"]).unlink()
+    else:
+        Path(run["manifest_path"]).unlink()
+    _others_still_work(api)
+
+
+def _with_refs(account: str, *rows: tuple[str, str]) -> bytes:
+    lines = "".join(
+        f"{day},{account},Example Cafe,-1.00,EUR,x,{ref}\n" for day, ref in rows
+    )
+    return (
+        "booked_at,account_id,counterparty_name,amount,currency,description,"
+        "provider_transaction_ref\n" + lines
+    ).encode()
+
+
+@pytest.mark.parametrize("route", ["direct", "configured"])
+def test_a_plain_file_with_its_own_references_is_still_plain(
+    tmp_path: Path, route: str
+) -> None:
+    api = Api(tmp_path / "op-first")
+    assert api.op().status_code == 201
+    source = _with_refs(ACCOUNT, ("2026-01-02", "own-1"), ("2026-01-15", "own-2"))
+    if route == "direct":  # The configured contract has no reference column.
+        assert_refused(api, lambda: _send(api, route, "p.csv", source))
+        api = Api(tmp_path / "plain-first")
+        assert _send(api, route, "p.csv", source).status_code == 201
+        assert_refused(api, api.op)
+    else:
+        assert_refused(api, lambda: _send(api, route, "p.csv", source))
+
+
+@pytest.mark.parametrize("first", ["plain", "op"])
+def test_a_genuine_reference_under_another_spelling_is_refused(
+    tmp_path: Path, first: str
+) -> None:
+    api = Api(tmp_path)
+    reference = "2026-01-02/SYN/X"
+    other = _with_refs(ACCOUNT.lower(), ("2026-01-02", reference))
+    export = op_export("2026-01-02")
+    if first == "plain":
+        assert _send(api, "direct", "p.csv", other).status_code == 201
+        assert_refused(api, lambda: api.op(export))
+    else:
+        assert api.op(export).status_code == 201
+        assert_refused(api, lambda: _send(api, "direct", "p.csv", other))
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [b"[]", b'"x"', b"{RUN: []}", b"{RUN: {}}", b"{RUN: 5}", b'{RUN: {"op": true, "rows": []}}'],
+)
+def test_a_wrong_shaped_index_is_rebuilt(tmp_path: Path, damaged: bytes) -> None:
+    api = Api(tmp_path)
+    run_id = api.op().json()["run"]["run_id"]
+    assert _send(api, "direct", "p.csv", plain("2026-02-01")).status_code == 201
+    index = tmp_path / "landing" / "account_transactions" / "booked-rows.json"
+    index.write_bytes(damaged.replace(b"RUN", json.dumps(run_id).encode()))
+    assert_refused(api, lambda: _send(api, "direct", "p.csv", plain("2026-01-05")))
+
+
+def _upload(root: str, kind: str, start, results) -> None:
+    from packages.pipelines import account_overlap
+
+    original = account_overlap.booked_rows
+
+    def slow(*args, **kwargs):
+        rows = original(*args, **kwargs)
+        time.sleep(0.3)  # Widen the gap between checking and recording.
+        return rows
+
+    account_overlap.booked_rows = slow
+    service = AccountTransactionService(
+        Path(root) / "landing", RunMetadataRepository(Path(root) / "runs.db")
+    )
+    start.wait()
+    try:
+        run = service.ingest_bytes(
+            source_bytes=SOURCE if kind == "op" else plain("2026-01-05"),
+            file_name=f"{kind}.csv",
+            account_id=ACCOUNT if kind == "op" else None,
+        )
+        results.put(run.passed)
+    except ValueError:
+        results.put(False)
+
+
+def test_two_processes_cannot_both_book(tmp_path: Path) -> None:
+    RunMetadataRepository(tmp_path / "runs.db")
+    context = multiprocessing.get_context("spawn")
+    start, results = context.Barrier(2), context.Queue()
+    processes = [
+        context.Process(target=_upload, args=(str(tmp_path), kind, start, results))
+        for kind in ("op", "plain")
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(60)
+    assert sorted(results.get(timeout=5) for _ in processes) == [False, True]

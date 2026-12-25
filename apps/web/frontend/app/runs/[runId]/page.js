@@ -1,9 +1,16 @@
 import Link from "next/link";
 
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
+import {
+  BlockedByNotice,
+  ImportChangeButton,
+  ImportChangeList,
+  TakenBackNotice
+} from "@/components/take-back";
 import { AppShell } from "@/components/app-shell";
 import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
 import {
+  getBlockingRun,
   getCurrentUser,
   getPublicationAudit,
   getRun,
@@ -23,6 +30,14 @@ function noticeCopy(notice) {
       return "Import finished. The rows are in your reports.";
     case "retry-created":
       return "Retry landed successfully. Review the new run context and source freshness signals below.";
+    case "taken-back":
+      return "Taken back.";
+    case "brought-back":
+      return "Brought back. Its rows are in your figures again.";
+    case "taken-back-later":
+      return "Taken back. The figures will follow in a moment.";
+    case "brought-back-later":
+      return "Brought back. The figures will follow in a moment.";
     default:
       return "";
   }
@@ -32,6 +47,12 @@ function errorCopy(error) {
   switch (error) {
     case "retry-server-fault":
       return "The server could not finish this import. Retrying will not help until the fault is fixed. The saved file is kept.";
+    case "already-changed":
+      return "This was already changed.";
+    case "bring-back-refused":
+      return "It can't be brought back now, because its bookings would count twice.";
+    case "change-failed":
+      return "Nothing was changed. Try again.";
     case "retry-failed":
       return "Could not retry this run. Check the saved binding context and source freshness state.";
     default:
@@ -61,7 +82,9 @@ export default async function RunDetailPage({ params, searchParams }) {
   const error = errorCopy(searchParams?.error);
   const contextRows = contextEntries(run.context);
   const retrySupported = Boolean(run.recovery?.retry_supported);
-  const canRetry = retrySupported && user.role !== "reader";
+  const canChange = user.role !== "reader";
+  const canRetry = retrySupported && canChange && !run.taken_back;
+  const blockedBy = await getBlockingRun(run.blocked_by_run_id || searchParams?.blocked_by);
   const runFailed = run.status === "rejected" || run.status === "failed";
   const uploadPath = runFailed && run.dataset_name ? DATASET_UPLOAD_PATH[run.dataset_name] : null;
 
@@ -77,6 +100,8 @@ export default async function RunDetailPage({ params, searchParams }) {
         {notice ? <div className="successBanner">{notice}</div> : null}
         {error ? <div className="errorBanner">{error}</div> : null}
         <AwaitingReportsNotice run={run} canRetry={canRetry} />
+        <TakenBackNotice run={run} canChange={canChange} />
+        <BlockedByNotice blockedBy={blockedBy} canChange={canChange} />
         <div className="buttonRow">
           <Link className="ghostButton" href="/runs">
             Back to runs
@@ -87,6 +112,9 @@ export default async function RunDetailPage({ params, searchParams }) {
                 Retry run
               </button>
             </form>
+          ) : null}
+          {canChange && run.can_take_back ? (
+            <ImportChangeButton runId={run.run_id} action="take-back" label="Take back" />
           ) : null}
           {uploadPath ? (
             <Link className={canRetry ? "ghostButton" : "primaryButton"} href={uploadPath}>
@@ -155,6 +183,21 @@ export default async function RunDetailPage({ params, searchParams }) {
             </div>
           </div>
         </article>
+
+        {run.passed ? (
+          <article className="panel section">
+            <div className="sectionHeader">
+              <div>
+                <div className="eyebrow">History</div>
+                <h2>What was done with this file</h2>
+              </div>
+            </div>
+            <ImportChangeList run={run} />
+            {run.can_take_back || run.can_bring_back ? null : (
+              <div className="muted">This kind of import can&apos;t be taken back yet.</div>
+            )}
+          </article>
+        ) : null}
 
         <section className="layout">
           <article className="panel section">

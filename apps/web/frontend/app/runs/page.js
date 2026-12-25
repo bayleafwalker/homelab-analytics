@@ -70,6 +70,9 @@ export default async function RunsPage({ searchParams }) {
               <Link className="ghostButton" href="/runs">
                 Clear filters
               </Link>
+              <Link className="ghostButton" href="/runs/changes">
+                History of files
+              </Link>
             </div>
           </form>
           <div className="muted">
@@ -116,6 +119,7 @@ export default async function RunsPage({ searchParams }) {
                             </Link>
                           </div>
                         ) : null}
+                        {run.taken_back ? <div>Taken back</div> : null}
                       </td>
                       <td>{run.source_name}</td>
                       <td>{run.dataset_name}</td>

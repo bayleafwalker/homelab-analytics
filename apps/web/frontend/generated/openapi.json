@@ -7502,6 +7502,329 @@
         "title": "HouseholdOverviewSnapshotRow",
         "type": "object"
       },
+      "ImportChangeModel": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "imported",
+              "taken_back",
+              "brought_back"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          }
+        },
+        "required": [
+          "action",
+          "at"
+        ],
+        "title": "ImportChangeModel",
+        "type": "object"
+      },
+      "ImportChangeMonthModel": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "expense_after": {
+            "title": "Expense After",
+            "type": "string"
+          },
+          "expense_before": {
+            "title": "Expense Before",
+            "type": "string"
+          },
+          "income_after": {
+            "title": "Income After",
+            "type": "string"
+          },
+          "income_before": {
+            "title": "Income Before",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "currency",
+          "income_before",
+          "income_after",
+          "expense_before",
+          "expense_after"
+        ],
+        "title": "ImportChangeMonthModel",
+        "type": "object"
+      },
+      "ImportChangePreviewModel": {
+        "additionalProperties": false,
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/ImportChangeMonthModel"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "rows_changed": {
+            "title": "Rows Changed",
+            "type": "integer"
+          },
+          "rows_unchanged": {
+            "title": "Rows Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_name",
+          "rows_changed",
+          "rows_unchanged",
+          "months"
+        ],
+        "title": "ImportChangePreviewModel",
+        "type": "object"
+      },
+      "ImportChangeRequest": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "title": "ImportChangeRequest",
+        "type": "object"
+      },
+      "ImportChangeResultModel": {
+        "additionalProperties": false,
+        "properties": {
+          "figures_updated": {
+            "title": "Figures Updated",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/ImportStateModel"
+          }
+        },
+        "required": [
+          "run",
+          "message",
+          "figures_updated"
+        ],
+        "title": "ImportChangeResultModel",
+        "type": "object"
+      },
+      "ImportHistoryEntryModel": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "imported",
+              "taken_back",
+              "brought_back"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "can_bring_back": {
+            "title": "Can Bring Back",
+            "type": "boolean"
+          },
+          "can_take_back": {
+            "title": "Can Take Back",
+            "type": "boolean"
+          },
+          "dataset_name": {
+            "title": "Dataset Name",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          }
+        },
+        "required": [
+          "action",
+          "at",
+          "run_id",
+          "file_name",
+          "dataset_name",
+          "can_take_back",
+          "can_bring_back"
+        ],
+        "title": "ImportHistoryEntryModel",
+        "type": "object"
+      },
+      "ImportHistoryModel": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ImportHistoryEntryModel"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "ImportHistoryModel",
+        "type": "object"
+      },
+      "ImportStateModel": {
+        "additionalProperties": false,
+        "properties": {
+          "can_bring_back": {
+            "title": "Can Bring Back",
+            "type": "boolean"
+          },
+          "can_take_back": {
+            "title": "Can Take Back",
+            "type": "boolean"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ImportChangeModel"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "taken_back": {
+            "title": "Taken Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_name",
+          "taken_back",
+          "can_take_back",
+          "can_bring_back",
+          "changes"
+        ],
+        "title": "ImportStateModel",
+        "type": "object"
+      },
       "IncomeChangeRequest": {
         "properties": {
           "currency": {
@@ -11276,6 +11599,35 @@
             "title": "Awaiting Reports",
             "type": "boolean"
           },
+          "blocked_by_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked By Run Id"
+          },
+          "can_bring_back": {
+            "default": false,
+            "title": "Can Bring Back",
+            "type": "boolean"
+          },
+          "can_take_back": {
+            "default": false,
+            "title": "Can Take Back",
+            "type": "boolean"
+          },
+          "changes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ImportChangeModel"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
           "context": {
             "anyOf": [
               {
@@ -11357,6 +11709,11 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "taken_back": {
+            "default": false,
+            "title": "Taken Back",
+            "type": "boolean"
           }
         },
         "required": [
@@ -23604,6 +23961,24 @@
         "summary": "List Runs"
       }
     },
+    "/runs/changes": {
+      "get": {
+        "operationId": "list_import_changes_runs_changes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportHistoryModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Import Changes"
+      }
+    },
     "/runs/{run_id}": {
       "get": {
         "operationId": "get_run_runs__run_id__get",
@@ -23645,6 +24020,99 @@
         "summary": "Get Run"
       }
     },
+    "/runs/{run_id}/bring-back": {
+      "get": {
+        "operationId": "preview_bring_back_runs__run_id__bring_back_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportChangePreviewModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Bring Back"
+      },
+      "post": {
+        "operationId": "bring_back_import_runs__run_id__bring_back_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ImportChangeRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportChangeResultModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bring Back Import"
+      }
+    },
     "/runs/{run_id}/retry": {
       "post": {
         "operationId": "retry_run_runs__run_id__retry_post",
@@ -23682,6 +24150,99 @@
           }
         },
         "summary": "Retry Run"
+      }
+    },
+    "/runs/{run_id}/take-back": {
+      "get": {
+        "operationId": "preview_take_back_runs__run_id__take_back_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportChangePreviewModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Take Back"
+      },
+      "post": {
+        "operationId": "take_back_import_runs__run_id__take_back_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ImportChangeRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportChangeResultModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Back Import"
       }
     },
     "/sources": {

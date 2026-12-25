@@ -8,6 +8,7 @@ from packages.pipelines.scenario_registry import ScenarioRegistry
 from packages.platform.publication_keys import PublicationKeyResolver
 from packages.storage.control_plane import ControlPlaneStore, SourceLineageCreate
 from packages.storage.duckdb_store import DuckDBStore
+from packages.storage.run_metadata import RunMetadataStore
 
 
 class TransformationFacetBase:
@@ -17,6 +18,7 @@ class TransformationFacetBase:
     _control_plane_store: ControlPlaneStore | None
     _scenario_registry: ScenarioRegistry
     _publication_key_resolver: PublicationKeyResolver
+    _run_metadata_store: RunMetadataStore | None
 
     def _record_lineage(
         self,

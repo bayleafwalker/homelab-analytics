@@ -185,3 +185,9 @@ class ServiceTokenCreateRequest(BaseModel):
 
 class TerminalExecutionRequest(BaseModel):
     command_line: str
+
+
+class ImportChangeRequest(BaseModel):
+    #: The same id sent again changes nothing more.
+    request_id: str | None = Field(default=None, min_length=1, max_length=100)
+    reason: str | None = Field(default=None, max_length=500)

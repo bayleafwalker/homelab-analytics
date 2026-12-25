@@ -217,6 +217,71 @@ class PromotionResultModel(BaseModel):
     source_asset_id: str | None = None
 
 
+class ImportChangeModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seq: int | None = None
+    action: Literal["imported", "taken_back", "brought_back"]
+    actor: str | None = None
+    at: str
+    reason: str | None = None
+
+
+class ImportHistoryEntryModel(ImportChangeModel):
+    run_id: str
+    file_name: str
+    dataset_name: str
+    can_take_back: bool
+    can_bring_back: bool
+
+
+class ImportHistoryModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entries: list[ImportHistoryEntryModel]
+
+
+class ImportStateModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file_name: str
+    taken_back: bool
+    can_take_back: bool
+    can_bring_back: bool
+    changes: list[ImportChangeModel]
+
+
+class ImportChangeResultModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run: ImportStateModel
+    message: str
+    # False: recorded, and the figures follow on their own.
+    figures_updated: bool
+
+
+class ImportChangeMonthModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str
+    currency: str
+    income_before: str
+    income_after: str
+    expense_before: str
+    expense_after: str
+
+
+class ImportChangePreviewModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_name: str
+    rows_changed: int
+    # Rows that another import has too.
+    rows_unchanged: int
+    months: list[ImportChangeMonthModel]
+
+
 class RunModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -237,6 +302,13 @@ class RunModel(BaseModel):
     recovery: dict[str, Any] | None = None
     # Saved and valid, but its rows have not reached the reports yet.
     awaiting_reports: bool = False
+    taken_back: bool = False
+    can_take_back: bool = False
+    can_bring_back: bool = False
+    # Who imported it, took it back or brought it back; oldest first.
+    changes: list[ImportChangeModel] = []
+    # The import in the way of this refused one; it can be taken back.
+    blocked_by_run_id: str | None = None
 
 
 class RunMutationResponseModel(BaseModel):

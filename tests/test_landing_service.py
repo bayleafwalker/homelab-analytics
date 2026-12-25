@@ -91,7 +91,10 @@ class LandingServiceTests(unittest.TestCase):
             duplicate_issue = next(
                 i for i in second.validation.issues if i.code == "duplicate_file"
             )
-            self.assertIn(first.run_id, duplicate_issue.message)
+            self.assertIn("account_transactions_valid.csv", duplicate_issue.message)
+            self.assertIn("take it back", duplicate_issue.message)
+            manifest = json.loads(Path(second.manifest_path).read_text())
+            self.assertEqual(first.run_id, manifest["blocked_by_run_id"])
 
     def test_duplicate_detection_ignores_previously_rejected_files(self) -> None:
         with TemporaryDirectory() as temp_dir:

@@ -38,7 +38,8 @@ from packages.domains.finance.pipelines.scenario_models import (
     PROJ_LOAN_SCHEDULE_TABLE,
 )
 from packages.domains.finance.pipelines.transaction_models import (
-    FACT_TRANSACTION_TABLE,
+    IMPORT_TAKEN_BACK_TABLE,
+    INGEST_BATCH_TABLE,
     MART_MONTHLY_CASHFLOW_COLUMNS,
     MART_MONTHLY_CASHFLOW_TABLE,
 )
@@ -815,10 +816,11 @@ _DEFAULT_PROJECTION_MONTHS = 12
 
 
 def get_latest_transaction_run_id(store: DuckDBStore) -> str | None:
-    """Return the most recent run_id from fact_transaction, or None if no rows."""
+    """The import loaded last among those that count, or None."""
     rows = store.fetchall_dicts(
-        f"SELECT run_id FROM {FACT_TRANSACTION_TABLE}"
-        " WHERE run_id IS NOT NULL ORDER BY run_id DESC LIMIT 1"
+        f"SELECT run_id FROM {INGEST_BATCH_TABLE} WHERE run_id IS NOT NULL"
+        f" AND run_id NOT IN (SELECT run_id FROM {IMPORT_TAKEN_BACK_TABLE})"
+        " ORDER BY landed_at DESC, batch_id DESC LIMIT 1"
     )
     return str(rows[0]["run_id"]) if rows else None
 
