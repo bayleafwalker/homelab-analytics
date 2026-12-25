@@ -61,7 +61,7 @@ CONTRACT_RELEASE_DIR ?= dist/contracts
 export ITEM SPRINT_ID CLAIM_ID CLAIM CLAIM_TOKEN TOKEN_FILE CLAIM_TTL ACTOR PY_FILES TESTS CANDIDATE CATEGORY BODY TITLE TAGS COORDINATION
 export SPRINTCTL_INSTANCE_ID SPRINTCTL_RUNTIME_SESSION_ID CODEX_THREAD_ID
 
-.PHONY: lint typecheck test test-fast test-target test-integration test-e2e-local \
+.PHONY: lint typecheck test test-fast test-slow test-target test-integration test-e2e-local \
 	test-storage-adapters test-sqlite-adapters test-coverage verify-config verify-docs \
 	verify-agent verify-arch verify-fast verify-all verify-domain helm-lint \
 	docker-build compose-smoke audit-deps db-migrate-sqlite db-migrate-postgres \
@@ -97,8 +97,15 @@ typecheck:
 test:
 	$(PYTEST) -q
 
+# As many as a CI runner has CPUs; the slowest tests start on free workers.
+PYTEST_WORKERS ?= 4
+
 test-fast:
-	$(PYTEST) -q -m "not slow"
+	$(PYTEST) -q -m "not slow" -n $(PYTEST_WORKERS) --dist worksteal
+
+# CI does not run these; run them before a release.
+test-slow:
+	$(PYTEST) -q -m slow -n $(PYTEST_WORKERS) --dist worksteal
 
 test-target:
 	$(PYTEST) -q $(TEST)
