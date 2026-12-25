@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import functools
 import threading
 from pathlib import Path
 
 import pytest
 
 from packages.pipelines import imported_files, promotion_registry, runs_in_force
+from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
 from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.reporting_snapshots import SNAPSHOT_TABLE, PublicationSnapshotStore
 from packages.pipelines.snapshot_history import SNAPSHOT_CAPTURE_TABLE
-from tests.take_back_files_support import KINDS, imported, row, source, upload
+from packages.storage.blob import FilesystemBlobStore
+from packages.storage.landing_service import LandingService
+from packages.storage.run_metadata import RunMetadataRepository
+from tests.take_back_files_support import HEADERS, KINDS, imported, row, source, upload
 from tests.take_back_support import Household, _rows, csv
 from tests.test_attention_record_api import DuckPublicationStore
 from tests.test_saved_uploads import _fail_once
@@ -258,31 +263,46 @@ def test_no_loans_imported_is_not_shown_as_no_debt(home: Household) -> None:
 def test_the_same_file_uploaded_twice_at_once_lands_once(
     home: Household, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    other = Household.__new__(Household)
-    other.install, other.client = home.install, home.install.client()
     content = source(kind, 1)
     original = runs_in_force.find_run_in_force
-    answers: list[int] = []
+    second: list[bool] = []
     done = threading.Event()
 
-    def second() -> None:
-        answers.append(upload(other, kind, content, "second.csv").status_code)
-        done.set()
-
-    def after_the_check(*args):
-        found = original(*args)
+    def after_the_check(repository, sha256, dataset_name):
+        found = original(repository, sha256, dataset_name)
         monkeypatch.setattr(runs_in_force, "find_run_in_force", original)
-        thread.start()
-        # The other upload has to wait until this one is recorded.
+
+        def upload_from_another_process() -> None:
+            # Landing only: the warehouse here is one connection for all.
+            landed = LandingService(
+                blob_store=FilesystemBlobStore(home.root / "landing"),
+                metadata_repository=RunMetadataRepository(home.root / "runs.db"),
+            ).ingest_csv_bytes(
+                content,
+                "second.csv",
+                "test",
+                DatasetContract(
+                    dataset_name,
+                    tuple(
+                        ColumnContract(name, ColumnType.STRING, required=False)
+                        for name in HEADERS[kind].split(",")
+                    ),
+                ),
+            )
+            second.append(landed.validation.passed)
+            done.set()
+
+        threading.Thread(target=upload_from_another_process).start()
+        # It has to wait until this one is recorded.
         done.wait(timeout=3)
         return found
 
-    thread = threading.Thread(target=second)
     monkeypatch.setattr(runs_in_force, "find_run_in_force", after_the_check)
-    first = upload(home, kind, content, "first.csv").status_code
-    thread.join(timeout=60)
 
-    assert sorted([first, *answers]) == [201, 409]
+    assert upload(home, kind, content, "first.csv").status_code == 201
+
+    assert done.wait(timeout=30)
+    assert second == [False]
 
 
 def test_a_stop_between_keeping_and_rebuilding_leaves_nothing_loaded(
@@ -331,7 +351,11 @@ def test_an_overdraft_alone_is_not_a_debt_overview(home: Household) -> None:
 def test_taking_back_keeps_no_more_months_than_retention_allows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(ReportingService.__init__.__kwdefaults__, "snapshot_retention_months", 2)
+    monkeypatch.setattr(
+        ReportingService,
+        "__init__",
+        functools.partialmethod(ReportingService.__init__, snapshot_retention_months=2),
+    )
     home = Household(tmp_path / "home")
     runs = [_monthly(home, month) for month in (1, 2, 3, 4)]
 
