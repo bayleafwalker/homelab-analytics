@@ -110,6 +110,12 @@ def test_s3_landing_postgres_control_plane_and_postgres_publication_work_end_to_
             "mart_open_attention_items",
             "mart_recent_significant_changes",
             "mart_current_operating_baseline",
+            "mart_household_cost_model",
+            "mart_cost_trend_12m",
+            "mart_affordability_ratios",
+            "mart_budget_variance",
+            "mart_budget_progress_current",
+            "mart_budget_envelope_drift",
             "transformation_audit",
         }
 
