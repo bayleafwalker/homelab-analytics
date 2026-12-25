@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import logging
 import time
 from dataclasses import asdict, is_dataclass
@@ -15,6 +17,7 @@ from starlette.datastructures import UploadFile
 from apps.api.models import ConfiguredCsvIngestRequest
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
 from packages.domains.finance.pipelines.cashflow_analytics import MonthlyCashflowSummary
+from packages.pipelines.file_format import normalize_to_csv_bytes
 from packages.pipelines.promotion import PromotionResult, promote_run
 from packages.pipelines.reporting_service import (
     ReportingService,
@@ -430,6 +433,10 @@ def serialize_summary(summary: MonthlyCashflowSummary) -> dict[str, Any]:
 
 
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+# An import blocks the health checks until it is done, and a container that misses
+# them for a minute is restarted in the middle of it. With 2 CPUs 20,000 rows took
+# up to 45 s; half of that leaves room for a slower machine.
+_MAX_UPLOAD_ROWS = 10_000
 
 
 def require_upload(value: object) -> UploadFile:
@@ -438,8 +445,20 @@ def require_upload(value: object) -> UploadFile:
     return value
 
 
+def _count_rows(source: bytes, file_name: str) -> int:
+    """Rows with a value, without the header; 0 if the file can't be read as rows."""
+    try:
+        table = normalize_to_csv_bytes(source, file_name).decode("utf-8-sig", errors="replace")
+        separator = max(",;\t|", key=table[:4096].partition("\n")[0].count)
+        rows = csv.reader(io.StringIO(table, newline=None), delimiter=separator)
+        filled = sum(any(map(str.strip, row)) for row in rows)
+    except Exception:  # A damaged XLSX or JSON raises its parser's own errors.
+        return 0  # The import says what is wrong with it.
+    return max(filled - 1, 0)
+
+
 async def read_upload_limited(upload: UploadFile) -> bytes:
-    """Stream upload into memory, raising ValueError if it exceeds _MAX_UPLOAD_BYTES."""
+    """Stream upload into memory; one that is too large is refused before it is saved."""
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -452,7 +471,17 @@ async def read_upload_limited(upload: UploadFile) -> bytes:
                 f"Upload exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB size limit."
             )
         chunks.append(chunk)
-    return b"".join(chunks)
+    source = b"".join(chunks)
+    rows = _count_rows(source, upload.filename or "")
+    if rows > _MAX_UPLOAD_ROWS:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"The file has {rows:,} rows; one upload can have {_MAX_UPLOAD_ROWS:,}. "
+                "Split it, for example by year, and upload the parts one at a time."
+            ),
+        )
+    return source
 
 
 def to_jsonable(value: Any) -> Any:

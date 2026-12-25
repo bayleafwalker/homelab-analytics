@@ -138,7 +138,7 @@ from packages.storage.control_plane import (
     SourceLineageCreate,
     SourceLineageStore,
 )
-from packages.storage.duckdb_store import WarehouseBusyError
+from packages.storage.duckdb_store import WarehouseBusyError, WarehouseInUseError
 from packages.storage.postgres_reporting import PostgresReportingStore
 
 _logger = logging.getLogger("homelab_analytics.reporting_service")
@@ -1411,6 +1411,10 @@ class ReportingService:
                         snapshot,
                         retention_months=self._snapshot_retention_months,
                     )
+            except WarehouseInUseError:
+                # Each further one would wait as long, and the health checks with it.
+                _logger.warning("snapshot capture stopped at %s", relation_name, exc_info=True)
+                break
             except Exception:
                 _logger.warning("snapshot capture failed for %s", relation_name, exc_info=True)
                 continue
