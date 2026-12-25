@@ -6,9 +6,16 @@ or a real WebSocket connection.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import unittest
 
+import httpx
+import pytest
+
+import packages.domains.homelab.pipelines.ha_bridge as ha_bridge
 from packages.domains.homelab.pipelines.ha_bridge import HaBridgeWorker, _ws_url_from_ha_url
+from packages.storage.duckdb_store import WarehouseBusyError, WarehouseInUseError
 
 
 def _make_state_changed_msg(entity_id="sensor.temp", state="21.5", attrs=None) -> dict:
@@ -184,3 +191,87 @@ class HandleEventTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBusyWarehouse:
+    """The worker or a long update holds the warehouse for seconds."""
+
+    def _receive(self, monkeypatch: pytest.MonkeyPatch, ingest, *states: str) -> list[float]:
+        waited: list[float] = []
+
+        async def sleep(seconds: float) -> None:
+            waited.append(seconds)
+
+        monkeypatch.setattr(ha_bridge.asyncio, "sleep", sleep)
+        bridge = _bridge(ingest)
+        bridge._running = True
+
+        async def receive() -> None:
+            for state in states:
+                await bridge._receive_event(json.dumps(_make_state_changed_msg(state=state)))
+
+        asyncio.run(receive())
+        return waited
+
+    def test_an_event_waits_and_is_stored_once_in_order(self, monkeypatch) -> None:
+        stored: list[str] = []
+        failures = [WarehouseInUseError(15), WarehouseBusyError("w", 4, OSError("locked"))]
+
+        def ingest(states, **_):
+            if failures:
+                raise failures.pop()
+            stored.append(states[0]["state"])
+
+        waited = self._receive(monkeypatch, ingest, "1", "2")
+        assert stored == ["1", "2"]
+        assert waited == [1.0, 2.0]
+
+    def test_it_gives_up_after_a_while_and_says_so(self, monkeypatch, caplog) -> None:
+        def ingest(states, **_):
+            if states[0]["state"] == "1":
+                raise WarehouseInUseError(15)
+            stored.append(states[0]["state"])
+
+        stored: list[str] = []
+        waited = self._receive(monkeypatch, ingest, "1", "2")
+        assert stored == ["2"]
+        assert 60 <= sum(waited) <= 300
+        assert [r.message for r in caplog.records].count("HA bridge event dropped") == 1
+
+    def test_another_error_does_not_wait(self, monkeypatch, caplog) -> None:
+        def ingest(states, **_):
+            raise ValueError("no such column")
+
+        assert self._receive(monkeypatch, ingest, "1") == []
+        assert [r.message for r in caplog.records] == ["HA bridge event error"]
+
+    @pytest.mark.parametrize("replay", ["_history_replay", "_full_state_resync"])
+    def test_a_replay_waits_too(self, monkeypatch, replay: str) -> None:
+        state = {"entity_id": "sensor.a", "state": "1"}
+        answer = [[state]] if replay == "_history_replay" else [state]
+
+        class Client:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                return None
+
+            async def get(self, *_, **__):
+                return httpx.Response(200, json=answer)
+
+        async def sleep(_: float) -> None:
+            return None
+
+        failures, stored = [WarehouseInUseError(15)], []
+
+        def ingest(states, **_):
+            if failures:
+                raise failures.pop()
+            stored.extend(states)
+
+        monkeypatch.setattr(ha_bridge.httpx, "AsyncClient", lambda **_: Client())
+        monkeypatch.setattr(ha_bridge.asyncio, "sleep", sleep)
+        since = ["2026-01-01T00:00:00+00:00"] if replay == "_history_replay" else []
+        asyncio.run(getattr(_bridge(ingest), replay)(*since))
+        assert stored == [state]
