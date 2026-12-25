@@ -85,6 +85,16 @@ def test_the_terminal_and_the_wallboard_say_it_was_taken_back(tmp_path: Path) ->
     assert "taken back" not in details[f"run:{kept}"]
 
 
+def test_13_the_upgrade_only_adds_tables() -> None:
+    """So the previous release still reads everything it knew."""
+    migrations = Path(__file__).resolve().parents[1] / "migrations"
+    for name in ("duckdb/0022_import_changes.sql", "postgres_run_metadata/0002_change_record.sql"):
+        text = (migrations / name).read_text().upper()
+        assert "CREATE TABLE" in text
+        for word in ("ALTER TABLE", "DROP TABLE", "DELETE FROM", "UPDATE INGESTION"):
+            assert word not in text, (name, word)
+
+
 @pytest.mark.slow
 @pytest.mark.integration
 def test_published_tables_in_postgres_follow(tmp_path: Path) -> None:

@@ -197,6 +197,29 @@ holds the data as it was before the first attempt, so anything imported since is
 The previous release also runs on the upgraded file, so a restore is only needed if the file
 itself is wrong. Delete the copy once the upgraded install is confirmed.
 
+### Taking back an import
+
+An account import can be taken back from its result page, its run page or Runs > History of
+files, and brought back the same way. Imports made by earlier releases can be taken back too.
+Loan, budget, subscription and contract-price imports can't be yet; the upload page says so
+before the file is loaded.
+
+Nothing is deleted. What each write is, and how it is undone:
+
+| Written | Undone by |
+|---|---|
+| `change_record` (run metadata store): who, when, in force or not. Append-only | The opposite action, which adds a record |
+| `import_taken_back`, `import_change_mark` (warehouse): how far the figures have followed | Derived; they follow the newest records, also after a stop, on the next API start |
+| Current transactions and the marts, in the warehouse and published | Recomputed from the kept observations each time |
+| `reporting_publication_snapshot`: months after the newest remaining one move to `reporting_publication_snapshot_closed` | Moved back when the import counts again. Snapshots of earlier months stay as they were shown |
+
+A schedule, a watched folder or a service token does not import a taken-back file again
+(`taken_back_file`). A person can upload it again, also under another account name.
+
+**Release note, going back to v0.2.4 or earlier.** The earlier release starts on the upgraded
+data and shows the same figures. It does not know about taken-back imports, so it refuses a
+second upload of a taken-back file, and it can't bring one back. No restore is needed.
+
 ### Upgrading an installed store to currency-separated reporting
 
 Monetary marts (monthly cashflow, by-counterparty, spend by category, usage-vs-price,
