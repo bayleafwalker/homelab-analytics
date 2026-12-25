@@ -130,6 +130,12 @@ def _as_an_earlier_release(household: Cards, monkeypatch: pytest.MonkeyPatch, ac
         earlier.setattr(own_number_links, "number_pairs", lambda store: set())
         earlier.setattr(own_numbers, "_write_payments", lambda *args: None)
         earlier.setattr(api_changes, "reopen_stale_figures", lambda *args: None)
+        # It also writes its own view at every start.
+        household.install.warehouse.execute(
+            f"CREATE OR REPLACE VIEW {own_number_links.TRANSFER_LINK_VIEW} AS "
+            "SELECT 'bank_reference' AS link_kind, NULL::VARCHAR AS income_entity_key, "
+            "NULL::VARCHAR AS expense_entity_key WHERE FALSE"
+        )
         act(household)
 
 
@@ -167,17 +173,26 @@ def test_figures_an_earlier_release_computed_are_computed_again_at_start(
     assert_same_figures(home, other)
 
 
-def test_old_published_tables_are_written_again_though_the_warehouse_is_right(
+def _save_a_category(household: Cards) -> None:
+    response = household.client.put(
+        f"/categories/overrides/{CARD_COMPANY}", params={"category": "bills"}
+    )
+    assert response.status_code < 300, response.text
+
+
+def test_reports_an_earlier_release_wrote_after_saving_a_category_are_written_again(
     tmp_path: Path,
 ) -> None:
+    """That writes the reports by category, and leaves the list of transfers as it was."""
     home, other = Cards(tmp_path / "home"), Cards(tmp_path / "other")
-    for household in (home, other):
-        _load(household)
-        household.answered()
-    home.install.published.store.execute(
-        "DELETE FROM mart_own_account_transfers WHERE link_kind = 'own_number'"
-    )
-    home.install.published.store.execute("DELETE FROM mart_monthly_cashflow")
+    _load(home)
+    home.answered()
+    with pytest.MonkeyPatch.context() as earlier:
+        _as_an_earlier_release(home, earlier, _save_a_category)
+    _load(other)
+    _save_a_category(other)
+    other.answered()
+    assert home.published() != other.published()
 
     home.restart()
 

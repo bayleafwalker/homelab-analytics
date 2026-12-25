@@ -25,6 +25,7 @@ from packages.domains.finance.pipelines.own_number_links import (
 )
 from packages.domains.finance.pipelines.transaction_models import (
     FACT_TRANSACTION_CURRENT_TABLE,
+    IMPORT_CHANGE_MARK_TABLE,
     IMPORT_TAKEN_BACK_TABLE,
 )
 from packages.storage.duckdb_store import DuckDBStore
@@ -56,10 +57,22 @@ OWN_ACCOUNT_TRANSFERS_ORDER = (
 _ACCOUNT_IDENTITY = account_identity("t.account_id")
 
 
+def _view_of_an_earlier_release(store: DuckDBStore) -> bool:
+    """Every release writes the view anew when it starts."""
+    views = store.fetchall(
+        "SELECT sql FROM duckdb_views() WHERE view_name = ?", [TRANSFER_LINK_VIEW]
+    )
+    return any(NUMBER_LINK_TABLE not in sql for (sql,) in views)
+
+
 def ensure_own_account_transfer_storage(store: DuckDBStore) -> None:
-    """Needs the bank reference and current transaction tables."""
+    """Needs the bank reference, change mark and current transaction tables."""
     ensure_own_number_storage(store)
     store.ensure_table(MART_OWN_ACCOUNT_TRANSFERS_TABLE, MART_OWN_ACCOUNT_TRANSFERS_COLUMNS)
+    if _view_of_an_earlier_release(store):
+        # It may have written any report without the own-number pairs. Before the
+        # view, so that after a stop in between this is done again.
+        store.execute(f"DELETE FROM {IMPORT_CHANGE_MARK_TABLE}")
     store.execute(
         f"""
         CREATE OR REPLACE VIEW {TRANSFER_LINK_VIEW} AS

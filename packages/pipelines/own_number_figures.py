@@ -1,8 +1,9 @@
 """Figures that do not show the own-account pairs the rows now give.
 
 The change marks say which answers have been worked in, not which rows. The
-pairs can change under unchanged marks: an earlier release ran in between and
-computed without them, or a payment file that could not be read is back.
+pairs can change under unchanged marks when a payment file that could not be
+read is back. (Figures of an earlier release that ran in between are noticed
+when its view is replaced, see ``ensure_own_account_transfer_storage``.)
 """
 
 from __future__ import annotations
@@ -18,12 +19,10 @@ from packages.domains.finance.pipelines.own_numbers import answered_since
 from packages.domains.finance.pipelines.transaction_recompute import write_import_mark
 from packages.pipelines.import_changes import figures_version
 from packages.pipelines.imported_files import on_warehouse
-from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.runs_in_force import OWN_ACCOUNT, ChangeReader
 
 
 def _compared(rows: Iterable[Mapping[str, Any]]) -> Counter[tuple[str, ...]]:
-    # A published store may hand back other types than the warehouse.
     return Counter(
         (
             str(row["currency"]),
@@ -40,7 +39,6 @@ def _compared(rows: Iterable[Mapping[str, Any]]) -> Counter[tuple[str, ...]]:
 
 def reopen_stale_figures(
     transformation_service: Any,
-    reporting_service: ReportingService | None,
     metadata_repository: ChangeReader,
 ) -> None:
     """Set the marks back if the figures lag behind the pairs.
@@ -54,23 +52,11 @@ def reopen_stale_figures(
     if answered_since(metadata_repository, min(applied, published)):
         return  # Settling computes them anyway.
 
-    def read(service: Any) -> tuple[Counter, Counter]:
+    def lag(service: Any) -> bool:
         store = service.store
-        return (
-            _compared(number_transfers(store)),
-            _compared(get_own_account_transfers(store)),
-        )
+        return _compared(number_transfers(store)) != _compared(get_own_account_transfers(store))
 
-    wanted, shown = on_warehouse(
-        transformation_service, "own_accounts.compare", read, write=False
-    )
-    stale = shown != wanted
-    if not stale and reporting_service is not None:
-        try:
-            stale = _compared(reporting_service.get_own_account_transfers()) != wanted
-        except KeyError:
-            pass  # Never published, so no page shows an old figure.
-    if not stale:
+    if not on_warehouse(transformation_service, "own_accounts.compare", lag, write=False):
         return
 
     def reopen(service: Any) -> None:
