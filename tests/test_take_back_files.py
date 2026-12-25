@@ -146,3 +146,13 @@ def test_subscriptions_and_prices_of_one_contract_are_rebuilt_together(tmp_path:
         assert home.bring_back(out).status_code == 200
 
 
+
+
+def test_the_preview_of_a_price_file_names_the_price_that_changes(home: Household) -> None:
+    imported(home, "contract_prices", source("contract_prices", 1))
+    later = imported(home, "contract_prices", source("contract_prices", (1, 3)))
+    preview = home.client.get(f"/runs/{later}/take-back").json()
+    assert [(line["before"], line["after"]) for line in preview["headline"]] == [
+        ("9.5 EUR", "6.5 EUR")
+    ]
+    assert "Contract 1, energy" in preview["headline"][0]["label"]

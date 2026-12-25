@@ -58,8 +58,8 @@ export default async function WallboardPage({ searchParams }) {
         power={power}
         utilityLatest={latestUtilityBill(utilityTrend)}
         compact={compact}
-        clock={<WallClock initial={renderedAt} />}
-        status={<WallRefresh renderedAt={renderedAt} />}
+        clock={<WallClock initial={renderedAt} timeZone={power?.timezone} />}
+        status={<WallRefresh renderedAt={renderedAt} timeZone={power?.timezone} />}
         explanations={{ money: moneyExplanation }}
       />
     </main>

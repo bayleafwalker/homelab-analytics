@@ -5,16 +5,18 @@ import { useRouter } from "next/navigation";
 
 export const REFRESH_MS = 30_000;
 
-function formatClock(date) {
-  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// The server and the browser must write the same time, so both use the
+// household's time zone, not their own.
+function formatClock(date, timeZone) {
+  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
 }
 
-function formatDay(date) {
-  return date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+function formatDay(date, timeZone) {
+  return date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone });
 }
 
 // Wall clock. Updates every 15s; minute precision is all a wall needs.
-export function WallClock({ initial }) {
+export function WallClock({ initial, timeZone }) {
   const [now, setNow] = useState(() => new Date(initial));
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 15_000);
@@ -24,9 +26,9 @@ export function WallClock({ initial }) {
   return (
     <>
       <time className="wallTime" dateTime={now.toISOString()}>
-        {formatClock(now)}
+        {formatClock(now, timeZone)}
       </time>
-      <span className="wallDay">{formatDay(now)}</span>
+      <span className="wallDay">{formatDay(now, timeZone)}</span>
     </>
   );
 }
@@ -50,7 +52,7 @@ function isHidden() {
 // kiosk displays. Pauses while the page is hidden (visibilitychange) and
 // refreshes at once when it becomes visible again; freezes while the
 // pointer is over the board. R refreshes now, P toggles a manual pause.
-export function WallRefreshControl({ renderedAt, refresh, intervalMs = REFRESH_MS }) {
+export function WallRefreshControl({ renderedAt, timeZone, refresh, intervalMs = REFRESH_MS }) {
   const [state, setState] = useState({ hidden: false, hovering: false, manual: false });
   const stateRef = useRef(state);
   const refreshRef = useRef(refresh);
@@ -98,13 +100,13 @@ export function WallRefreshControl({ renderedAt, refresh, intervalMs = REFRESH_M
   const reason = pauseReason(state);
   return (
     <span className="wallStatus" role="status" data-paused={Boolean(reason)}>
-      {reason || "Live"}, updated {formatClock(new Date(renderedAt))}
+      {reason || "Live"}, updated {formatClock(new Date(renderedAt), timeZone)}
     </span>
   );
 }
 
 // Re-renders the server page every 30s through the App Router.
-export function WallRefresh({ renderedAt }) {
+export function WallRefresh({ renderedAt, timeZone }) {
   const router = useRouter();
-  return <WallRefreshControl renderedAt={renderedAt} refresh={() => router.refresh()} />;
+  return <WallRefreshControl renderedAt={renderedAt} timeZone={timeZone} refresh={() => router.refresh()} />;
 }

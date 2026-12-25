@@ -41,7 +41,7 @@ from packages.pipelines.imported_files import (
     rebuild_imported_files,
 )
 from packages.pipelines.reporting_service import ReportingService, publish_account_figures
-from packages.pipelines.reporting_snapshots import close_and_restore_snapshots
+from packages.pipelines.reporting_snapshots import show_snapshots_in_force
 from packages.pipelines.runs_in_force import (
     IMPORT,
     ChangeReader,
@@ -230,18 +230,16 @@ def _publish(
         marts=marts,
         run_id=latest,
     )
-    close_and_restore_snapshots(
+    show_snapshots_in_force(
         transformation_service,
         reporting_service.publication_store,
-        import_state(metadata_repository).taken_back,
-        emptied=_emptied_snapshots(transformation_service, marts),
+        retention_months=reporting_service.snapshot_retention_months,
+        emptied=_emptied_snapshots(transformation_service),
     )
 
 
-def _emptied_snapshots(transformation_service: Any, marts: list[str]) -> list[str]:
+def _emptied_snapshots(transformation_service: Any) -> list[str]:
     """An install that never had a subscription has no snapshot of them."""
-    if MART_SUBSCRIPTION_SUMMARY_TABLE not in marts:
-        return []
     found = _on_warehouse(
         transformation_service,
         "import_changes.subscriptions",
@@ -337,8 +335,11 @@ _HEADLINES: dict[str, tuple[str, str, str]] = {
     ),
     "contract_prices": (
         "mart_contract_price_current",
-        "Current prices",
-        "SELECT '', '', count(*) FROM mart_contract_price_current HAVING count(*) > 0",
+        "{month}",
+        # A price has more decimals than money, so it is written out here.
+        "SELECT contract_name || ', ' || price_component || ' from ' || valid_from, '', "
+        "string_agg(rtrim(rtrim(unit_price::VARCHAR, '0'), '.') || ' ' || currency, ', ' "
+        "ORDER BY unit_price) FROM mart_contract_price_current GROUP BY ALL",
     ),
     "loan_repayments": (
         "mart_debt_overview",
@@ -383,6 +384,7 @@ def _preview_kept_file(
                 }
 
             before = headline()
+            missing = "none" if kind.name == "contract_prices" else "0"
             own = keys_of(store, kind, run.run_id)
             rebuild_imported_files(store, {kind.name}, after_change)
             rows_after, after = rows(after_change), headline()
@@ -399,8 +401,8 @@ def _preview_kept_file(
                     {
                         "label": label.format(month=line[0]),
                         "currency": line[1],
-                        "before": before.get(line, "0"),
-                        "after": after.get(line, "0"),
+                        "before": before.get(line, missing),
+                        "after": after.get(line, missing),
                     }
                     for line in sorted(before.keys() | after.keys())
                     if before.get(line) != after.get(line)
@@ -413,7 +415,7 @@ def _preview_kept_file(
 
 
 def _amount(value: Any) -> str:
-    return str(value) if isinstance(value, int) else f"{value:.2f}"
+    return str(value) if isinstance(value, str) else f"{value:.2f}"
 
 
 def _differs(one: dict[str, str], two: dict[str, str]) -> bool:

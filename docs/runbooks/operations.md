@@ -217,7 +217,7 @@ Nothing is deleted. What each write is, and how it is undone:
 | `import_taken_back`, `import_change_mark` (warehouse): how far the figures have followed | Derived; they follow the newest records, also after a stop, on the next API start |
 | `imported_file_run`, `imported_file_row`, `imported_file_kept` (warehouse): the rows of each loan, budget, subscription and price import | Added to only; which of them count follows the change records |
 | Current transactions, those four kinds and the marts, in the warehouse and published | Recomputed from the kept observations each time |
-| `reporting_publication_snapshot`: months after the newest remaining one move to `reporting_publication_snapshot_closed` | Moved back when the import counts again. Snapshots of earlier months stay as they were shown |
+| `reporting_publication_snapshot`: which capture each past month shows. `reporting_publication_snapshot_capture` (warehouse) keeps every capture, with the imports that counted at the time | Chosen again from the captures after each change. When the same imports count again, every month shows what it did before, whatever the order of taking back and bringing back. v0.2.6 could lose earlier months when several accounts were taken back and returned in another order; months it lost that way are not recovered |
 
 A schedule, a watched folder or a service token does not import a taken-back file again
 (`taken_back_file`). A person can upload it again, also under another account name.

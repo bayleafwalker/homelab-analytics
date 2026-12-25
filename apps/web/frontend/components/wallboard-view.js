@@ -227,7 +227,7 @@ export function WallboardView({
 
       <div className="wallGrid">
         <ServicesPanel data={services} />
-        {!compact ? <EventFeed data={events} /> : null}
+        {!compact ? <EventFeed data={events} timeZone={power?.timezone} /> : null}
         <DevicePanel data={devices} />
         <PowerChart data={power} />
 
