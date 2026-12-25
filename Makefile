@@ -97,8 +97,11 @@ typecheck:
 test:
 	$(PYTEST) -q
 
+# As many as a CI runner has CPUs; the slowest tests start on free workers.
+PYTEST_WORKERS ?= 4
+
 test-fast:
-	$(PYTEST) -q -m "not slow"
+	$(PYTEST) -q -m "not slow" -n $(PYTEST_WORKERS) --dist worksteal
 
 test-target:
 	$(PYTEST) -q $(TEST)
