@@ -222,10 +222,11 @@ Nothing is deleted. What each write is, and how it is undone:
 A schedule, a watched folder or a service token does not import a taken-back file again
 (`taken_back_file`). A person can upload it again, also under another account name.
 
-**Release note, going back to v0.2.5 or earlier.** The earlier release starts on the upgraded
-data and shows the same figures. It does not know about taken-back imports, so it refuses a
-second upload of a taken-back file, and it can't bring one back. No restore is needed.
-`infra/smoke/take-back-releases.sh` checks this in CI with the published v0.2.3 to v0.2.5 images.
+**Release note, going back.** An earlier release starts on the upgraded data and shows the same
+figures. No restore is needed. v0.2.6 can take back and bring back account imports only. v0.2.5
+and earlier know nothing of taken-back imports: they refuse a second upload of a taken-back file,
+and can't bring one back. `infra/smoke/take-back-releases.sh` checks this in CI with the
+published v0.2.3 to v0.2.6 images, going back to v0.2.6.
 
 ### Upgrading an installed store to currency-separated reporting
 

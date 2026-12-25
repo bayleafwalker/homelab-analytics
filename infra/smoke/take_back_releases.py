@@ -66,6 +66,35 @@ FILES = {
     ).encode("utf-8-sig"),
 }
 
+BUDGET_HEADER = "budget_name,category,period_type,target_amount,currency,effective_from,effective_to\n"
+#: Files of the other kinds, by the upload page that takes them.
+FILES |= {
+    "budgets": (
+        BUDGET_HEADER
+        + "Food,groceries,monthly,400.00,EUR,2026-01,\n"
+        + "Food,groceries,monthly,420.00,EUR,2026-02,\n"
+    ).encode(),
+    "loan-repayments": (
+        "loan_id,loan_name,lender,loan_type,principal,annual_rate,term_months,start_date,"
+        "payment_frequency,repayment_date,payment_amount,principal_portion,interest_portion,"
+        "extra_amount,currency\n"
+        "loan-1,Example Loan,Example Bank,personal,10000,0.03,48,2025-01-01,monthly,"
+        "2026-01-01,221.34,196.34,25.00,,EUR\n"
+    ).encode(),
+    "subscriptions": (
+        "service_name,provider,billing_cycle,amount,currency,start_date,end_date\n"
+        "Example Music,Example Provider,monthly,10.99,EUR,2026-01-01,\n"
+    ).encode(),
+    "contract-prices": (
+        "contract_name,provider,contract_type,price_component,billing_cycle,unit_price,currency,"
+        "quantity_unit,valid_from,valid_to\n"
+        "Example Power,Example Energy,electricity,energy,per_kwh,0.0520,EUR,kWh,2026-01-01,\n"
+    ).encode(),
+}
+OTHER_KINDS = ("budgets", "loan-repayments", "subscriptions", "contract-prices")
+#: Repeats a row of the first budget file with another amount.
+LATER_BUDGET = (BUDGET_HEADER + "Food,groceries,monthly,450.00,EUR,2026-02,\n").encode()
+
 
 def call(method: str, path: str, body: bytes | None = None, kind: str = "application/json"):
     request = urllib.request.Request(API + path, body, {"content-type": kind}, method=method)
@@ -81,15 +110,23 @@ def call(method: str, path: str, body: bytes | None = None, kind: str = "applica
 
 
 def upload(account: str, source: bytes, expected: int = 201) -> str:
+    """``account`` is an account, or another kind of file."""
     edge = "smoke-boundary"
-    head = (
-        f'--{edge}\r\ncontent-disposition: form-data; name="account_id"\r\n\r\n{account}\r\n'
+    fields = (
+        {"upload_path": f"/upload/{account}", "source_name": "smoke"}
+        if account in OTHER_KINDS
+        else {"account_id": account}
+    )
+    head = "".join(
+        f'--{edge}\r\ncontent-disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
+        for name, value in fields.items()
+    ) + (
         f'--{edge}\r\ncontent-disposition: form-data; name="file"; filename="{account}.csv"\r\n'
         "content-type: text/csv\r\n\r\n"
     )
     status, answer = call(
         "POST",
-        "/ingest/account-transactions",
+        f"/ingest/{'configured-csv' if account in OTHER_KINDS else 'account-transactions'}",
         head.encode() + source + f"\r\n--{edge}--\r\n".encode(),
         f"multipart/form-data; boundary={edge}",
     )
@@ -145,8 +182,7 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         for account, run_id in state["runs"].items():
             change(run_id, "take-back")
             without = figures()
-            path = "/reports/monthly-cashflow"
-            assert without[path] != state["figures"][path], f"{account} still counts"
+            assert without != state["figures"], f"{account} still counts"
             change(run_id, "bring-back")
             same(state["figures"], figures(), f"{account} taken back and brought back")
         # The same file under another name, then as it was.
@@ -156,12 +192,19 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         change(renamed, "take-back")
         change(wrong, "bring-back")
         same(state["figures"], figures(), "loaded under another name and undone")
+        # A second file that says something else about the same row, and undone.
+        later = upload("budgets", LATER_BUDGET)
+        assert figures() != state["figures"], "the later budget does not count"
+        change(later, "take-back")
+        same(state["figures"], figures(), "a later budget loaded and undone")
         # Leave one out, for the release before this one to read.
         change(state["runs"]["Card"], "take-back")
         state["without_card"] = figures()
     elif name == "revert":
         same(state["without_card"], figures(), "the previous release on this data")
-        upload("Card", FILES["Card"], expected=409)  # It does not know it was taken back.
+        upload("Savings", FILES["Savings"], expected=409)  # Still counts.
+        state["card_again"] = upload("Card", FILES["Card"])  # Taken back, so it may be loaded.
+        same(state["figures"], figures(), "loaded again by the previous release")
         state["late"] = upload(
             "Current", account_file(("2026-04-01", "-7,00", "Example Cafe", "20260401/SYN/D001"))
         )
@@ -169,6 +212,9 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
     elif name == "again":
         same(state["with_late"], figures(), "after going forward again")
         change(state["late"], "take-back")
+        same(state["figures"], figures(), "the previous release's late import undone")
+        change(state["card_again"], "take-back")
+        same(state["without_card"], figures(), "the previous release's second load undone")
         change(state["runs"]["Card"], "bring-back")
         same(state["figures"], figures(), "everything back as it was")
     else:

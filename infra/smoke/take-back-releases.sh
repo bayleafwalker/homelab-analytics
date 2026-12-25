@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Release check with the published images of earlier releases, on Postgres as
-# deployed: accounts they imported can be taken back and brought back after the
+# deployed: files they imported can be taken back and brought back after the
 # upgrade, and the previous release still reads the data afterwards.
 #
 # SMOKE_SOURCE=<checkout> runs that source in the image, to try it without a build.
 set -euo pipefail
 image=${1:-homelab-analytics:latest}
 released=ghcr.io/bayleafwalker/homelab-analytics
-previous=v0.2.5
+previous=v0.2.6
 here=$(cd "$(dirname "$0")" && pwd)
 name=homelab-take-back-smoke-$$
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true
@@ -50,8 +50,9 @@ step() {
 }
 
 step "$released:v0.2.3" import Current "Joint household"
-step "$released:v0.2.4" import Savings
+step "$released:v0.2.4" import Savings budgets loan-repayments
 step "$released:v0.2.5" import Card
+step "$released:$previous" import subscriptions contract-prices
 step "$image" take-back
 step "$released:$previous" revert
 step "$image" again
