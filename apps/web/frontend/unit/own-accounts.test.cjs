@@ -94,7 +94,7 @@ test("the section and the notice are absent when there is nothing to say", () =>
 
 test("after yes it says what changed, what still counts, and how to take it back", () => {
   const html = render(view.OwnAccountResult, { answer, canAnswer: true });
-  assert.match(html, /2 payments \(160\.00 EUR\) not counted as spending/);
+  assert.match(html, /2 payments \(160\.00 EUR\) are not counted as spending/);
   assert.match(html, /1 payment to it still counts as money out/);
   assert.match(html, /action="\/review\/own-account\/a1\/take-back"/);
   const no = { ...answer, own: false, account_id: null, not_found: [] };

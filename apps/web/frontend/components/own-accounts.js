@@ -64,14 +64,16 @@ export function AnswerForm({ question, accountId, label, primary = false }) {
 function Question({ question, canAnswer }) {
   return (
     <div className="stack compactStack" data-testid="own-account-question">
-      <h3>Is the account ending {question.ends} yours?</h3>
+      <h3 style={{ margin: 0 }}>Is the account ending {question.ends} yours?</h3>
       {question.accounts.map((account) => (
-        <p key={account.account_id}>
+        <p key={account.account_id} style={{ margin: 0 }}>
           {payments(account.count)} to {question.payee} ({total(account.totals)}){" "}
           {account.count === 1 ? "matches" : "match"} money in on {account.account_id}.
         </p>
       ))}
-      <p className="muted">Until you answer, they count twice.</p>
+      <p className="muted" style={{ margin: 0 }}>
+        Until you answer, {question.accounts.every((a) => a.count === 1) ? "it counts" : "they count"} twice.
+      </p>
       {canAnswer ? (
         <div className="buttonRow">
           {question.accounts.map((account) => (
@@ -115,7 +117,7 @@ function effect(answer) {
   if (answer.taken_back) return "Taken back. It changes no figure.";
   if (!answer.own) return "No figure changes, and you are not asked again.";
   return answer.left_out_count
-    ? `${payments(answer.left_out_count)} (${total(answer.left_out_totals)}) not counted as spending, and the money in on ${answer.account_id} not as income.`
+    ? `${payments(answer.left_out_count)} (${total(answer.left_out_totals)}) ${answer.left_out_count === 1 ? "is" : "are"} not counted as spending, and the money in on ${answer.account_id} is not counted as income.`
     : "No payment is left out now.";
 }
 

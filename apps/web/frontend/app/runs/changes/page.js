@@ -33,7 +33,7 @@ export default async function ImportHistoryPage({ searchParams }) {
                 <tr>
                   <th>When</th>
                   <th>What</th>
-                  <th>File</th>
+                  <th>{own.answers.length ? "File or account" : "File"}</th>
                   <th>Who</th>
                   <th>Change</th>
                 </tr>
