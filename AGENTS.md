@@ -142,7 +142,7 @@ Do not rely on this file for the current sprint roster. Check live `sprintctl` s
 | Store | Latest migration | File count |
 |---|---|---|
 | `migrations/postgres/` | `0030_decision_work_ref` | 29 (`0019` unused and free) |
-| `migrations/duckdb/` | `0021_service_health_history` | 15 (DuckDB-only subset — gaps are intentional; `0017` unused and free) |
+| `migrations/duckdb/` | `0022_import_changes` | 16 (DuckDB-only subset — gaps are intentional; `0017` unused and free) |
 | `migrations/sqlite/` | `0021_decision_work_ref` | 19 (`0012` unused: reserved for the as-of/lineage stream; free. `0019` skipped: versions must also exist in postgres) |
 | `migrations/postgres_run_metadata/` | `0002_change_record` | 2 |
 

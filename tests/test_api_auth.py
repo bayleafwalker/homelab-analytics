@@ -70,6 +70,7 @@ def _build_client(
     users: tuple[tuple[str, str, UserRole], ...],
     reporting_service: Any | None = None,
     route_authorization_lookup: Any | None = None,
+    transformation_service: Any | None = None,
 ) -> TestClient:
     service = AccountTransactionService(
         landing_root=Path(temp_dir) / "landing",
@@ -94,6 +95,7 @@ def _build_client(
             session_manager=SessionManager("test-session-secret"),
             reporting_service=cast(Any, reporting_service),
             route_authorization_lookup=route_authorization_lookup,
+            transformation_service=transformation_service,
         )
     )
 
