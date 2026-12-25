@@ -187,7 +187,9 @@ It also reads bank references from the kept files of imports that an earlier rel
 two imported accounts are left out without uploading again. A kept file that cannot be read is
 listed in `imports_unreadable`, its transactions stay counted, and the next start tries again;
 none of this stops the app from starting. While the file of an account import that counts cannot
-be read, new account imports are refused, because nothing can tell whether they would count twice:
+be read, new account imports are refused, because nothing can tell whether they would count twice.
+A file that was emptied, cut off or changed counts as unreadable too: the upload is compared with
+the checksum, and a converted copy with the row count, that every release has recorded. The remedy:
 put the file back, or, only if it is gone for good, take that import back, which can't be undone
 without the file. Files that the watched folder brought in the meantime were refused and are in the
 failed folder (`refused-` or the run id is put before the name); nothing retries them. After the

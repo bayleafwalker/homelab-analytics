@@ -10,6 +10,7 @@ account import: leaving it out would let its bookings be counted twice.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import unicodedata
@@ -98,6 +99,13 @@ def blocked_reason(run: IngestionRunRecord) -> str | None:
     return UNREADABLE if any(i.code == UNREADABLE_ISSUE for i in run.issues) else None
 
 
+def own_file_refusal(run: IngestionRunRecord, consequence: str) -> str:
+    return (
+        f"Nothing was changed: the stored file of {describe_import(run, [])}, "
+        f"can't be read, so {consequence}. {PUT_FILES_BACK}"
+    )
+
+
 def describe_import(run: IngestionRunRecord, rows: list[CanonicalTransaction]) -> str:
     """For example "export.csv, imported 24 Dec 2026 under Joint"."""
     day = f"{run.created_at.day} {run.created_at:%b %Y}"
@@ -129,6 +137,48 @@ def unbookable_reason(booking_bytes: bytes) -> str | None:
         "Nothing was imported: this file cannot be read as account transactions. "
         "Save it as a CSV with ISO dates and ordinary amounts and upload that."
     )
+
+
+@dataclass(frozen=True)
+class StoredFiles:
+    #: The upload, or None if it is gone and only its converted copy is left.
+    source: bytes | None
+    #: What is booked: the converted copy, or the upload itself.
+    canonical: bytes
+    converted: bool
+    rows: list[CanonicalTransaction]
+
+
+def read_stored_files(run: IngestionRunRecord, blob_store: BlobStore) -> StoredFiles:
+    """The files of an account import; raises unless they are whole.
+
+    An emptied or cut-off CSV still parses, only with fewer rows, so parsing
+    proves nothing. Every release recorded the checksum and the row count.
+    """
+    manifest = json.loads(blob_store.read_bytes(run.manifest_path).decode("utf-8"))
+    canonical_path = manifest.get("canonical_path")
+    source = None
+    try:
+        source = blob_store.read_bytes(run.raw_path)
+    except Exception:
+        # A mapped file may carry references without being an export, so the
+        # copy alone does not tell its kind; a converted export's does.
+        if not canonical_path or (manifest.get("context") or {}).get("column_mapping_id"):
+            raise
+    # Without a recorded checksum there is nothing to compare; no release did that.
+    if source is not None and run.sha256 and hashlib.sha256(source).hexdigest() != run.sha256:
+        raise ValueError("the upload is not as it was recorded")
+    if not canonical_path:
+        assert source is not None
+        return StoredFiles(source, source, False, load_canonical_transactions_bytes(source))
+    canonical = blob_store.read_bytes(canonical_path)
+    rows = load_canonical_transactions_bytes(canonical)
+    # It has no checksum of its own. Every converter ends the last line and
+    # closes its quotes, so a file cut inside its last row shows too.
+    cut = not canonical.endswith(b"\n") or canonical.count(b'"') % 2
+    if cut or len(rows) != run.row_count:
+        raise ValueError("the converted copy is not whole")
+    return StoredFiles(source, canonical, True, rows)
 
 
 def booked_rows(
@@ -277,19 +327,11 @@ def _export_over_plain(
 def _read_run(
     run: IngestionRunRecord, blob_store: BlobStore
 ) -> tuple[bool, list[CanonicalTransaction]]:
-    manifest = json.loads(blob_store.read_bytes(run.manifest_path).decode("utf-8"))
-    canonical_path = manifest.get("canonical_path")
-    rows = load_canonical_transactions_bytes(
-        blob_store.read_bytes(canonical_path or run.raw_path)
-    )
-    try:
-        export = is_op_export(blob_store.read_bytes(run.raw_path))
-    except Exception:
-        if not canonical_path:
-            raise
-        # The original is gone: only an export has a reference on every row.
-        export = all(row.provider_transaction_ref for row in rows)
-    return export, rows
+    stored = read_stored_files(run, blob_store)
+    if stored.source is not None:
+        return is_op_export(stored.source), stored.rows
+    # The original is gone: only an export has a reference on every row.
+    return all(row.provider_transaction_ref for row in stored.rows), stored.rows
 
 
 def _load_entry(
