@@ -1391,8 +1391,11 @@ class ReportingService:
             else None
         )
         captured: list[str] = []
+        known: list[dict[str, Any]] | None = None
         for relation_name in targets:
             try:
+                if known is None:
+                    known = [] if published_store is None else published_store.captures()
                 rows = self._rows_from_relation_source(
                     self._get_publication_relation(relation_name)
                 )
@@ -1407,6 +1410,7 @@ class ReportingService:
                     self._transformation_service,
                     snapshot,
                     retention_months=self._snapshot_retention_months,
+                    published=known,
                 )
                 if published_store is not None:
                     published_store.write(

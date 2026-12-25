@@ -56,6 +56,19 @@ class SnapshotHistory:
                     "(t.publication_key, t.reference_month, t.captured_at))"
                 )
 
+    def keep(self, rows: list[Row]) -> None:
+        """Keep captures read elsewhere that this warehouse has never seen."""
+        names = ", ".join(self._names)
+        values = ", ".join("?" for _ in self._names)
+        for row in rows:
+            self._store.execute(
+                f"INSERT INTO {SNAPSHOT_CAPTURE_TABLE} ({names}) SELECT {values} "
+                f"WHERE NOT EXISTS (SELECT 1 FROM {SNAPSHOT_CAPTURE_TABLE} "
+                "WHERE publication_key = ? AND reference_month = ? AND captured_at = ?)",
+                [row.get(name) for name in self._names]
+                + [row["publication_key"], row["reference_month"], row["captured_at"]],
+            )
+
     def note_state(self, publication_key: str, reference_month: str, captured_at: str) -> None:
         """Note which imports counted when this capture was made, now."""
         in_force = [run_id for run_id, _ in _loaded_runs(self._store, taken_back=False)]

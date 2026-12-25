@@ -310,6 +310,17 @@ class PublicationSnapshotStore:
             )
         ]
 
+    def captures(self) -> list[dict[str, Any]]:
+        """Every snapshot held here, shown or set aside."""
+        if self._table_exists is None:
+            return []
+        return [
+            row
+            for table in (SNAPSHOT_TABLE, CLOSED_SNAPSHOT_TABLE)
+            if self._table_exists(table)
+            for row in self._store.fetchall_dicts(f"SELECT * FROM {table}")
+        ]
+
     def show(
         self,
         newest_month: str | None,
@@ -449,11 +460,15 @@ def record_warehouse_snapshot(
     snapshot: PublicationSnapshot,
     *,
     retention_months: int,
+    published: Sequence[dict[str, Any]] = (),
 ) -> None:
+    """``published`` are the published copy's snapshots, kept before they go."""
+
     def record(store: Any) -> None:
         with store.atomic():
             history = _history(store)
             history.keep_unknown()
+            history.keep(list(published))
             PublicationSnapshotStore.for_duckdb(store).write(
                 snapshot, retention_months=retention_months
             )
@@ -478,11 +493,20 @@ def show_snapshots_in_force(
     """
     newest = warehouse_reference_month(transformation_service)
     closed_at = datetime.now(UTC).isoformat()
+    published = (
+        None
+        if publication_store is None
+        else PublicationSnapshotStore.for_postgres(publication_store)
+    )
+    # The published copy may have months this warehouse never captured, as
+    # after restoring an older warehouse. They are read before anything goes.
+    known = [] if published is None else published.captures()
 
     def show(store: Any) -> list[dict[str, Any]]:
         with store.atomic():
             history = _history(store)
             history.keep_unknown()
+            history.keep(known)
             chosen = [
                 row
                 for row in history.shown(newest)
@@ -496,8 +520,8 @@ def show_snapshots_in_force(
     chosen = run_on_warehouse(
         transformation_service, "reporting_snapshots.show", show, write=True
     )
-    if publication_store is not None:
-        PublicationSnapshotStore.for_postgres(publication_store).show(
+    if published is not None:
+        published.show(
             newest, chosen, closed_at=closed_at, retention_months=retention_months
         )
 
