@@ -59,7 +59,9 @@ export default async function IngestSummaryPage({ params }) {
   );
   const canChange = user.role !== "reader";
   const blockedBy = await getBlockingRun(run.blocked_by_run_id);
+  const countsNothing = Boolean(run.file_outcome?.counts_nothing);
   const runSucceeded =
+    !countsNothing &&
     (run.status === "landed" || run.status === "promoted") &&
     !run.awaiting_reports &&
     !run.taken_back;
@@ -71,7 +73,9 @@ export default async function IngestSummaryPage({ params }) {
       title="Ingest Summary"
       eyebrow="Upload Received"
       lede={
-        run.awaiting_reports
+        countsNothing
+          ? "Your file is saved, but none of its rows count."
+          : run.awaiting_reports
           ? "Your file is saved but has not been imported yet."
           : "Your file has been processed. Here is a summary of what arrived and what it populated in the operating picture."
       }

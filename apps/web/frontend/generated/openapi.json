@@ -5838,6 +5838,11 @@
             "title": "Changed",
             "type": "integer"
           },
+          "counts_nothing": {
+            "default": false,
+            "title": "Counts Nothing",
+            "type": "boolean"
+          },
           "messages": {
             "items": {
               "type": "string"
@@ -7800,6 +7805,17 @@
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "reason": {
             "anyOf": [

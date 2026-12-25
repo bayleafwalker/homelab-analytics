@@ -32,7 +32,7 @@ from packages.pipelines.csv_validation import (
     validate_csv_text,
 )
 from packages.pipelines.file_format import normalize_to_csv_bytes
-from packages.pipelines.imported_files import conflict_message, file_kind, repeated_rows
+from packages.pipelines.imported_files import file_kind, refusal
 from packages.pipelines.upload_detection import detect_upload_target
 from packages.storage.ingestion_config import (
     ColumnMappingRecord,
@@ -467,10 +467,8 @@ def _with_conflicts(validation: ValidationResult, csv_bytes: bytes) -> list[Vali
     kind = file_kind(validation.header)
     if kind is None or validation.issues:
         return list(validation.issues)
-    conflicts, _ = repeated_rows(kind, csv_bytes)
-    if not conflicts:
-        return []
-    return [ValidationIssue(code="conflicting_rows", message=conflict_message(conflicts))]
+    found = refusal(kind, csv_bytes)
+    return [ValidationIssue(code=found[0], message=found[1])] if found else []
 
 
 def _preview_ha_states(

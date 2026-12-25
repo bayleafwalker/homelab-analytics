@@ -213,6 +213,7 @@ class FileOutcomeModel(BaseModel):
     same: int
     changed: int
     messages: list[str]
+    counts_nothing: bool = False
 
 
 class PromotionResultModel(BaseModel):
@@ -245,6 +246,7 @@ class ImportHistoryEntryModel(ImportChangeModel):
     dataset_name: str
     can_take_back: bool
     can_bring_back: bool
+    note: str | None = None
 
 
 class ImportHistoryModel(BaseModel):

@@ -333,6 +333,65 @@ def conflict_message(conflicts: list[str]) -> str:
     )
 
 
+_AMOUNT_LIMIT = Decimal(10) ** 12
+#: Fields that are a fraction or a count, not money.
+_LIMITS = {"annual_rate": Decimal(100), "term_months": Decimal(1201)}
+
+
+def refusal(kind: FileKind, source: bytes) -> tuple[str, str] | None:
+    """(code, what to tell) if no row of this file can count, else None."""
+    try:
+        rows = kind.read(source)
+        bad = [
+            str(number)
+            for number, row in enumerate(rows, start=2)
+            if any(
+                value not in (None, "")
+                and not (
+                    (amount := Decimal(str(value))).is_finite()
+                    and abs(amount) < _LIMITS.get(name, _AMOUNT_LIMIT)
+                )
+                for name, value in kind.serialize(row).items()
+                if name in _AMOUNTS or name in _LIMITS
+            )
+        ]
+        if bad:
+            listed = ", ".join(bad[:_LISTED]) + (" and more" if len(bad) > _LISTED else "")
+            return "unstorable_number", (
+                f"The file has a number that cannot be stored, on row {listed}. "
+                "Use ordinary numbers and upload the file again."
+            )
+        conflicts, _ = repeated_rows(kind, source)
+    except (ArithmeticError, KeyError, TypeError, ValueError):
+        return None  # Loading it says what is wrong.
+    return ("conflicting_rows", conflict_message(conflicts)) if conflicts else None
+
+
+def uncounted_reason(store: DuckDBStore, blob_store: Any, run: Any) -> str | None:
+    """Why a saved file of one of these kinds never gets to count, if so."""
+    kind = file_kind(run.header)
+    if kind is None or not run.passed or run.run_id in _loaded_run_ids(store):
+        return None
+    if is_imported(store, run.run_id):
+        return None
+    try:
+        source = kept_file_bytes(blob_store, run)
+    except Exception:  # noqa: BLE001 - any storage backend
+        return None
+    found = refusal(kind, source)
+    return found[1] if found else None
+
+
+def uncounted_outcome(reason: str) -> dict[str, Any]:
+    return {
+        "new": 0,
+        "same": 0,
+        "changed": 0,
+        "counts_nothing": True,
+        "messages": [f"None of this file's rows count. {reason}"],
+    }
+
+
 # -- the tables --------------------------------------------------------------
 
 
@@ -619,6 +678,9 @@ def read_imported_files(
         kind = file_kind(run.header)
         assert kind is not None
         try:
+            found = refusal(kind, kept_file_bytes(blob_store, run))
+            if found is not None and found[0] == "unstorable_number":
+                raise ValueError(found[1])
             rows = kept_rows_of(blob_store, run)
         except Exception:  # noqa: BLE001 - any storage backend; logged and retried
             _logger.warning(

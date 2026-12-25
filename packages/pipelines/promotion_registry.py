@@ -6,13 +6,12 @@ from typing import TYPE_CHECKING, Any, Callable, Generic, TypeVar, cast
 
 from packages.pipelines.imported_files import (
     FILE_KINDS,
-    conflict_message,
     file_outcome,
     is_imported,
     kept_file_bytes,
     load_imported_file,
     read_imported_files,
-    repeated_rows,
+    refusal,
 )
 from packages.pipelines.promotion_types import PromotionResult
 from packages.pipelines.runs_in_force import ImportTakenBack, taken_back_run_ids
@@ -171,19 +170,17 @@ def run_canonical_promotion(
             skip_reason="run already promoted",
         )
 
-    row_dicts = [
-        processor.serialize_row(row) for row in processor.get_canonical_rows(service, run_id)
-    ]
     if kind is not None:
-        conflicts, _ = repeated_rows(
-            kind, kept_file_bytes(cast(Any, service).blob_store, run)
-        )
-        if conflicts:
+        found = refusal(kind, kept_file_bytes(cast(Any, service).blob_store, run))
+        if found is not None:
             return _skipped_result(
                 run_id,
                 publication_keys=publication_keys,
-                skip_reason=conflict_message(conflicts),
+                skip_reason=found[1],
             )
+    row_dicts = [
+        processor.serialize_row(row) for row in processor.get_canonical_rows(service, run_id)
+    ]
     try:
         facts_loaded = (
             load_imported_file(

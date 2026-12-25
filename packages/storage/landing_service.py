@@ -119,13 +119,13 @@ class LandingService:
                 validation = _with_issue(validation, "unbookable_file", reason)
 
         # Here, because it loads the run store first.
-        from packages.pipelines.imported_files import file_kind
+        from packages.pipelines.imported_files import file_kind, refusal
 
         kind = None if books else file_kind(validation.header)
         if kind is not None and validation.passed:
-            conflict = _conflicting_rows(kind, booking_bytes)
-            if conflict is not None:
-                validation = _with_issue(validation, "conflicting_rows", conflict)
+            found = refusal(kind, booking_bytes)
+            if found is not None:
+                validation = _with_issue(validation, *found)
 
         # Checking and recording are one step for every process on this store.
         with self.blob_store.lock() if books or kind else nullcontext():
@@ -300,16 +300,6 @@ class LandingService:
             sha256=sha256,
             validation=validation,
         )
-
-
-def _conflicting_rows(kind: Any, source: bytes) -> str | None:
-    from packages.pipelines.imported_files import conflict_message, repeated_rows
-
-    try:
-        conflicts, _ = repeated_rows(kind, source)
-    except (ArithmeticError, KeyError, ValueError):
-        return None  # Loading it says what is wrong.
-    return conflict_message(conflicts) if conflicts else None
 
 
 def _already_imported(run: IngestionRunRecord, can_be_taken_back: bool) -> str:

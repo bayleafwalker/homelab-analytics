@@ -49,7 +49,7 @@ function errorCopy(error) {
     case "already-changed":
       return "This was already changed.";
     case "bring-back-refused":
-      return "It can't be brought back while another import counts instead.";
+      return "It can't be brought back. See why below.";
     case "change-failed":
       return "Nothing was changed. Try again.";
     case "retry-failed":

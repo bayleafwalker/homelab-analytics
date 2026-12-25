@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from packages.pipelines import imported_files, promotion_registry
 from packages.pipelines.reporting_snapshots import SNAPSHOT_TABLE, PublicationSnapshotStore
 from packages.pipelines.snapshot_history import SNAPSHOT_CAPTURE_TABLE
-from tests.take_back_files_support import imported, source
+from tests.take_back_files_support import imported, row, source, upload
 from tests.take_back_support import Household, _rows, csv
 from tests.test_attention_record_api import DuckPublicationStore
 
@@ -124,3 +125,78 @@ def test_a_capture_replaced_by_an_import_is_kept_first(home: Household) -> None:
 
     history = home.install.warehouse.fetchall(query.format(SNAPSHOT_CAPTURE_TABLE))
     assert (before,) in history
+
+
+def _left_by_an_earlier_release(
+    home: Household, monkeypatch: pytest.MonkeyPatch, kind: str, *rows: str
+) -> str:
+    """A file that passed the upload then, and failed every import with a 500."""
+    with monkeypatch.context() as earlier:
+        earlier.setattr(imported_files, "refusal", lambda *args: None)
+        earlier.setattr(promotion_registry, "refusal", lambda *args: None)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("500")
+
+        earlier.setattr(promotion_registry, "load_imported_file", fail)
+        assert upload(home, kind, source(kind, *rows)).status_code == 500
+    return str(home.client.get("/runs").json()["runs"][0]["run_id"])
+
+
+_BAD_ROWS = {
+    "contradiction": ((1, (1, 5)), "two different things"),
+    "nan": (("Food,food,monthly,nan,EUR,2026-12,",), "cannot be stored"),
+    "huge": (("Food,food,monthly,1e30,EUR,2026-12,",), "cannot be stored"),
+}
+
+
+@pytest.mark.parametrize("bad", _BAD_ROWS)
+def test_a_saved_file_that_can_never_count_says_so(
+    home: Household, monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    rows, why = _BAD_ROWS[bad]
+    run = _left_by_an_earlier_release(
+        home,
+        monkeypatch,
+        "budgets",
+        *(row("budgets", *((r,) if isinstance(r, int) else r)) if not isinstance(r, str) else r
+          for r in rows),
+    )
+
+    retried = home.client.post(f"/runs/{run}/retry")
+    assert retried.status_code == 201, retried.text
+    assert why in retried.json()["promotion"]["skip_reason"]
+
+    def says_so() -> None:
+        outcome = home.run(run)["file_outcome"]
+        assert outcome["counts_nothing"] and why in outcome["messages"][0]
+        [entry] = home.client.get("/runs/changes").json()["entries"]
+        assert "None of this file's rows count" in entry["note"] and why in entry["note"]
+
+    says_so()
+    home.restart()
+    says_so()
+    assert home.take_back(run).status_code == 200
+    for response in (home.client.get(f"/runs/{run}/bring-back"), home.bring_back(run)):
+        assert response.status_code == 400, response.text
+        assert why in response.text
+    imported(home, "budgets", source("budgets", 2), "next.csv")
+
+
+_HUGE = {
+    "subscriptions": "Service,Provider,monthly,1e30,EUR,2026-01-01,",
+    "contract_prices": "Contract,Provider,electricity,energy,monthly,nan,EUR,kWh,2026-01-01,",
+    "budgets": "Food,food,monthly,Infinity,EUR,2026-12,",
+    "loans": (
+        "loan-1,Loan,Bank,personal,1e30,0.03,48,2025-01-01,monthly,2026-01-01,200,150,50,,EUR"
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", _HUGE)
+def test_a_number_that_cannot_be_stored_is_refused_at_upload(home: Household, kind: str) -> None:
+    response = upload(home, kind, source(kind, _HUGE[kind]))
+
+    assert response.status_code == 400, response.text
+    assert "cannot be stored, on row 2" in response.text
+    assert home.warehouse() == Household(home.root / "empty").warehouse()

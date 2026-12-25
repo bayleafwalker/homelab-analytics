@@ -5750,6 +5750,11 @@ export interface components {
         FileOutcomeModel: {
             /** Changed */
             changed: number;
+            /**
+             * Counts Nothing
+             * @default false
+             */
+            counts_nothing: boolean;
             /** Messages */
             messages: string[];
             /** New */
@@ -6393,6 +6398,8 @@ export interface components {
             dataset_name: string;
             /** File Name */
             file_name: string;
+            /** Note */
+            note?: string | null;
             /** Reason */
             reason?: string | null;
             /** Run Id */

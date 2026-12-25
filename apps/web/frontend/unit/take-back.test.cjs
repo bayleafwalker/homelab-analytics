@@ -85,13 +85,15 @@ test("each History link names its file", async () => {
       getCurrentUser: async () => ({ role: "admin" }),
       getImportHistory: async () => [
         { ...entry, can_take_back: true },
-        { ...entry, run_id: "r2", file_name: "other.csv", can_bring_back: true }
+        { ...entry, run_id: "r2", file_name: "other.csv", can_bring_back: true },
+        { ...entry, run_id: "r3", note: "None of this file's rows count." }
       ]
     }
   });
   const html = renderToStaticMarkup(await page.default());
   assert.match(html, /aria-label="Take back export\.csv"/);
   assert.match(html, /aria-label="Bring back other\.csv"/);
+  assert.match(html, /None of this file&#x27;s rows count\./);
 });
 
 test("the preview says beforehand that a file can't be taken back", () => {

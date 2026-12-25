@@ -22,7 +22,13 @@ from packages.pipelines.import_changes import (
     preview_import_change,
     settle_import_changes,
 )
-from packages.pipelines.imported_files import file_kind, file_outcome, read_imported_files
+from packages.pipelines.imported_files import (
+    file_kind,
+    file_outcome,
+    read_imported_files,
+    uncounted_outcome,
+    uncounted_reason,
+)
 from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.reporting_snapshots import run_on_warehouse
 from packages.pipelines.run_context import read_run_manifest
@@ -140,7 +146,12 @@ class ImportChanges:
                 same.run_id,
             )
         if not books_accounts(run.header):
-            return  # Only account bookings can count twice; nothing else to read.
+            reason = self._uncounted(run)
+            if reason is not None:
+                raise UploadRefused(
+                    f"{run.file_name} can't be brought back: none of its rows can count. {reason}"
+                )
+            return  # Only account bookings can count twice.
         try:
             self._refuse_overlap(run)
         except UploadRefused as exc:
@@ -236,9 +247,25 @@ class ImportChanges:
             return None
         return str(found) if found else None
 
+    def _uncounted(self, run: IngestionRunRecord) -> str | None:
+        if self._transformation is None or file_kind(run.header) is None:
+            return None
+        try:
+            return run_on_warehouse(
+                self._transformation,
+                "imported_files.uncounted",
+                lambda store: uncounted_reason(store, self._service.blob_store, run),
+                write=False,
+            )
+        except WarehouseBusyError:
+            return None
+
     def outcome(self, run: IngestionRunRecord) -> dict[str, Any] | None:
         if self._transformation is None or file_kind(run.header) is None:
             return None
+        reason = self._uncounted(run)
+        if reason is not None:
+            return uncounted_outcome(reason)
         try:
             return run_on_warehouse(
                 self._transformation,
@@ -280,11 +307,13 @@ class ImportChanges:
                     },
                     *shown,
                 ]
+            reason = self._uncounted(run)
             for number, change in enumerate(shown):
                 entries.append(
                     {
                         **change,
                         "run_id": run.run_id,
+                        "note": uncounted_outcome(reason)["messages"][0] if reason else None,
                         "file_name": run.file_name,
                         "dataset_name": run.dataset_name,
                         # Only the newest line of an import offers a change.
