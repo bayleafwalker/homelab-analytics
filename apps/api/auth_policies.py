@@ -337,35 +337,39 @@ def _transformation_audit_permission(context: RouteContext) -> str | None:
     )(context)
 
 
+#: What an operator may do to an import. Each GET of the last two is a preview.
+_RUN_ACTIONS = ("/retry", "/take-back", "/bring-back")
+
+
 def _runs_retry_role(context: RouteContext) -> UserRole | None:
     suffix = context.path.removeprefix("/runs/").strip("/")
-    if not suffix.endswith("/retry"):
+    if not suffix.endswith(_RUN_ACTIONS):
         return None
     return UserRole.OPERATOR
 
 
 def _runs_retry_permission(context: RouteContext) -> str | None:
     suffix = context.path.removeprefix("/runs/").strip("/")
-    if not suffix.endswith("/retry"):
+    if not suffix.endswith(_RUN_ACTIONS):
         return None
-    run_id = suffix.removesuffix("/retry").strip("/")
+    run_id = suffix.rsplit("/", 1)[0].strip("/")
     return run_retry_permission(run_id) or PERMISSION_RUNS_RETRY
 
 
 def _runs_read_role(context: RouteContext) -> UserRole | None:
-    if context.path == "/runs":
+    if context.path in {"/runs", "/runs/changes"}:
         return UserRole.READER
     suffix = context.path.removeprefix("/runs/").strip("/")
-    if suffix.endswith("/retry"):
+    if suffix.endswith(_RUN_ACTIONS):
         return None
     return UserRole.READER
 
 
 def _runs_read_permission(context: RouteContext) -> str | None:
-    if context.path == "/runs":
+    if context.path in {"/runs", "/runs/changes"}:
         return PERMISSION_RUNS_READ
     suffix = context.path.removeprefix("/runs/").strip("/")
-    if suffix.endswith("/retry"):
+    if suffix.endswith(_RUN_ACTIONS):
         return None
     if not suffix:
         return PERMISSION_RUNS_READ
@@ -376,10 +380,10 @@ def _runs_read_permission(context: RouteContext) -> str | None:
 
 
 def _runs_read_scope(context: RouteContext) -> str | None:
-    if context.path == "/runs":
+    if context.path in {"/runs", "/runs/changes"}:
         return SERVICE_TOKEN_SCOPE_RUNS_READ
     suffix = context.path.removeprefix("/runs/").strip("/")
-    if suffix.endswith("/retry"):
+    if suffix.endswith(_RUN_ACTIONS):
         return None
     return SERVICE_TOKEN_SCOPE_RUNS_READ
 

@@ -11,6 +11,7 @@ from fastapi.responses import Response
 
 from apps.api.auth_policies import API_ROUTE_AUTHORIZATION_LOOKUP
 from apps.api.support import log_request
+from packages.pipelines.import_origin import ImportOrigin, importing_as
 from packages.platform.auth.audit_hooks import build_auth_event_recorder, build_lockout_checker
 from packages.platform.auth.break_glass import BreakGlassController
 from packages.platform.auth.credential_resolution import (
@@ -96,6 +97,23 @@ def build_auth_context(
 
 AUTH_REQUIRED_DETAIL = "Authentication required."
 CSRF_VALIDATION_FAILED_DETAIL = "CSRF validation failed."
+#: Recorded as the actor when sign-in is switched off.
+NOT_SIGNED_IN = "not signed in"
+#: Requests that can import a file.
+_IMPORTING_PATHS = ("/ingest", "/runs/")
+
+
+def _import_origin(request: Request) -> ImportOrigin:
+    """Who an import made by this request is recorded for."""
+    if not request.url.path.startswith(_IMPORTING_PATHS):
+        return ImportOrigin()
+    principal = request.state.principal
+    if principal is None:
+        return ImportOrigin(actor=NOT_SIGNED_IN)
+    return ImportOrigin(
+        actor=principal.username,
+        automatic=principal.auth_provider in {"service_token", "machine_jwt"},
+    )
 
 
 def register_auth_middleware(
@@ -196,7 +214,8 @@ def register_auth_middleware(
                     started,
                 )
                 return auth_error_response
-        response = await call_next(request)
+        with importing_as(_import_origin(request)):
+            response = await call_next(request)
         if request.url.path.startswith("/ingest"):
             record_ingestion_duration(started)
         log_request(
