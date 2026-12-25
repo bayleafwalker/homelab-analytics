@@ -32,7 +32,9 @@ def account_export(*rows: tuple[str, str, str, str] | tuple[str, str, str, str, 
 
 def card_export(*rows: tuple[str, str, str, str]) -> bytes:
     """Rows of (day, amount, shop or payer, archive reference)."""
-    lines = [f"{d};{d};{a};EUR;OSTO;{p};{p};{r}" for d, a, p, r in rows]
+    lines = [
+        f"{d};{d};{a.replace(chr(44), chr(46))};EUR;OSTO;{p};{p};{r}" for d, a, p, r in rows
+    ]
     return "\n".join([_CARD_HEADER, *lines, ""]).encode()
 
 

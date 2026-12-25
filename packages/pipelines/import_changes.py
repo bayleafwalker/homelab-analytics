@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import suppress
 from typing import Any, cast
 
+from packages.domains.finance.pipelines.own_numbers import answered_since, figures_seq
 from packages.domains.finance.pipelines.scenario_service import get_latest_transaction_run_id
 from packages.domains.finance.pipelines.subscription_models import (
     MART_SUBSCRIPTION_SUMMARY_TABLE,
@@ -99,9 +100,11 @@ def _kinds(runs: list[IngestionRunRecord]) -> list[str]:
     return [kind.name for run in runs if (kind := file_kind(run.header)) is not None]
 
 
-def _computed_from(runs: list[IngestionRunRecord]) -> tuple[list[str], list[str]]:
-    """(publications, marts) that imports of these runs' kinds change."""
-    accounts = any(books_accounts(run.header) for run in runs)
+def _computed_from(
+    runs: list[IngestionRunRecord], answered: bool
+) -> tuple[list[str], list[str]]:
+    """(publications, marts) that imports of these runs' kinds, or an answer, change."""
+    accounts = answered or any(books_accounts(run.header) for run in runs)
     return _computed_for(accounts, _kinds(runs))
 
 
@@ -161,13 +164,16 @@ def apply_import_changes(
 ) -> None:
     """Recompute rows and marts, as one transaction with the note that it is done."""
     with service.store.atomic():
-        touched = _touched(metadata_repository, read_import_mark(service.store, _WAREHOUSE))
+        since = read_import_mark(service.store, _WAREHOUSE)
+        upto = figures_seq(service.store, metadata_repository, state.seq)
+        touched = _touched(metadata_repository, since)
         recompute_transactions(
             service.store, read_taken_back(service.store) ^ state.taken_back, state.taken_back
         )
         rebuild_imported_files(service.store, _kinds(touched), state.taken_back)
-        service.refresh_publications(_computed_from(touched)[1])
-        write_import_mark(service.store, _WAREHOUSE, state.seq)
+        answered = answered_since(metadata_repository, since)
+        service.refresh_publications(_computed_from(touched, answered)[1])
+        write_import_mark(service.store, _WAREHOUSE, upto)
 
 
 def settle_import_changes(
@@ -233,7 +239,9 @@ def _publish(
         )
         publications, marts = _computed_for(True, kinds)
     else:
-        publications, marts = _computed_from(_touched(metadata_repository, since))
+        publications, marts = _computed_from(
+            _touched(metadata_repository, since), answered_since(metadata_repository, since)
+        )
     publish_account_figures(
         reporting_service,
         publications=publications,

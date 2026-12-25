@@ -215,7 +215,7 @@ class ImportChanges:
         try:
             # An import taken back before its references were read needs them now.
             read_bank_references(self._service, self._transformation)
-            read_own_number_payments(self._service, self._transformation, redo_figures=True)
+            read_own_number_payments(self._service, self._transformation)
             # Likewise the rows of files that an earlier release loaded.
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
             return settle_import_changes(self._transformation, self._reporting, self._runs)

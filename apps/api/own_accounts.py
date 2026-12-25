@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any, TypeVar, cast
+from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -13,6 +12,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
 )
 from packages.domains.finance.pipelines.own_numbers import (
+    BROUGHT_BACK,
     Answer,
     describe_answers,
     number_at,
@@ -20,10 +20,9 @@ from packages.domains.finance.pipelines.own_numbers import (
     preview_own_account,
     read_answers,
 )
+from packages.pipelines.imported_files import on_warehouse
 from packages.pipelines.runs_in_force import OWN_ACCOUNT
 from packages.storage.change_record import ChangeConflict, ChangeRequest
-
-T = TypeVar("T")
 
 ALREADY_ANSWERED = "This was already answered."
 NO_QUESTION = "There is no question about this payment any more."
@@ -42,12 +41,6 @@ class OwnAccounts:
         self._transformation = transformation_service
         self._changes = changes
 
-    def _on_warehouse(self, label: str, fn: Callable[[Any], T], *, write: bool) -> T:
-        sessions = getattr(self._transformation, "warehouse_sessions", None)
-        if sessions is not None:
-            return cast(T, sessions.call(label, fn, write=write))
-        return fn(self._transformation)
-
     def overview(self) -> dict[str, Any]:
         if self._transformation is None:
             return {"questions": [], "answers": []}
@@ -61,7 +54,7 @@ class OwnAccounts:
                 "answers": describe_answers(self._service, service),
             }
 
-        return self._on_warehouse("own_accounts.read", read, write=False)
+        return on_warehouse(self._transformation, "own_accounts.read", read, write=False)
 
     def preview(self, run_id: str, row_number: int, account_id: str) -> dict[str, Any]:
         """The months "yes" would change, by doing it and undoing it."""
@@ -69,7 +62,8 @@ class OwnAccounts:
         self._changes.settle()
         self._offered(number, account_id)
         return {
-            "months": self._on_warehouse(
+            "months": on_warehouse(
+                self._transformation,
                 "own_accounts.preview",
                 lambda service: preview_own_account(
                     self._service, service, number, account_id
@@ -95,7 +89,9 @@ class OwnAccounts:
         with self._service.blob_store.lock():
             existing = next((a for a in read_answers(self._runs) if a.number == number), None)
             if existing is not None and existing.value is not None:
-                if existing.records[-1].request_id != request_id:
+                repeat = existing.records[-1].request_id == request_id
+                said = (existing.value.get("own"), existing.value.get("account_id"))
+                if not repeat or said != (own, account_id if own else None):
                     raise HTTPException(status_code=409, detail=ALREADY_ANSWERED)
                 answer_id = existing.target_id
             else:
@@ -129,6 +125,7 @@ class OwnAccounts:
                     actor=actor,
                     request_id=request_id,
                     prior_seq=answer.records[-1].seq,
+                    reason=BROUGHT_BACK if in_force else None,
                 )
         return self._result(answer_id, "Brought back." if in_force else "Taken back.")
 
@@ -140,6 +137,7 @@ class OwnAccounts:
         actor: str,
         request_id: str,
         prior_seq: int,
+        reason: str | None = None,
     ) -> None:
         try:
             self._runs.record_change(
@@ -150,6 +148,7 @@ class OwnAccounts:
                     actor=actor,
                     request_id=request_id,
                     prior_seq=prior_seq,
+                    reason=reason,
                 )
             )
         except (ChangeConflict, ValueError) as exc:
@@ -177,7 +176,8 @@ class OwnAccounts:
 
     def _offered(self, number: str, account_id: str | None) -> str | None:
         """Only an open question can be answered, with an account it offers."""
-        questions = self._on_warehouse(
+        questions = on_warehouse(
+            self._transformation,
             "own_accounts.questions",
             lambda service: open_questions(self._service, service),
             write=False,

@@ -10,14 +10,13 @@ An answer is a ``change_record`` of kind ``own_account``; its value is
 
 from __future__ import annotations
 
-import json
 import logging
 from collections import defaultdict
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
@@ -41,18 +40,24 @@ from packages.domains.finance.pipelines.transaction_models import (
     FACT_TRANSACTION_CURRENT_TABLE,
     MART_MONTHLY_CASHFLOW_TABLE,
 )
-from packages.domains.finance.pipelines.transaction_recompute import write_import_mark
+from packages.domains.finance.pipelines.transaction_recompute import (
+    read_import_mark,
+    write_import_mark,
+)
+from packages.pipelines.account_overlap import books_accounts, read_stored_files
 from packages.pipelines.identity_strategy import resolve_entity_key
+from packages.pipelines.imported_files import on_warehouse
 from packages.pipelines.runs_in_force import OWN_ACCOUNT, ChangeReader, taken_back_run_ids
 from packages.storage.change_record import ChangeRecord
+from packages.storage.duckdb_store import DuckDBStore
 from packages.storage.run_metadata import IngestionRunRecord
-
-if TYPE_CHECKING:
-    from packages.pipelines.transformation_service import TransformationService
 
 _logger = logging.getLogger("homelab_analytics.own_numbers")
 
-_ACCOUNT_HEADER = {"booked_at", "account_id", "amount", "provider_transaction_ref"}
+#: The mark that says up to which answer the warehouse rows are written.
+_MARK = "own_accounts"
+#: ``change_record.reason`` of an answer that was brought back, not given again.
+BROUGHT_BACK = "brought_back"
 
 
 @dataclass(frozen=True)
@@ -111,17 +116,21 @@ _read: dict[str, list[RecipientPayment]] = {}
 def recipient_payments(
     service: AccountTransactionService, run: IngestionRunRecord
 ) -> list[RecipientPayment]:
-    """The money out of this file that names the recipient's account number."""
+    """The money out of this file that names the recipient's account number.
+
+    Raises unless the upload is there, whole.
+    """
     if run.run_id in _read:
         return _read[run.run_id]
-    manifest = json.loads(service.blob_store.read_bytes(run.manifest_path).decode("utf-8"))
-    original = service.blob_store.read_bytes(manifest.get("raw_path") or run.raw_path)
+    stored = read_stored_files(run, service.blob_store)
+    if stored.source is None:
+        raise FileNotFoundError(run.run_id)
     found = []
-    if is_op_export(original):
-        rows = service.get_canonical_transactions(run.run_id)
-        for number, (row, recipient) in enumerate(
-            zip(rows, recipient_numbers(original), strict=True)
-        ):
+    numbers = recipient_numbers(stored.source) if is_op_export(stored.source) else []
+    # A column mapping may have booked other rows than the file has: then
+    # which row went where is not known.
+    if len(numbers) == len(stored.rows):
+        for index, (row, recipient) in enumerate(zip(stored.rows, numbers, strict=True)):
             recipient = normalise_number(recipient)
             if not (recipient and row.amount < 0 and row.account_id):
                 continue
@@ -133,7 +142,7 @@ def recipient_payments(
                 BANK_TRANSACTION_IDENTITY_STRATEGY,
             ).entity_key
             found.append(
-                RecipientPayment(run.run_id, number, key, row.counterparty_name, recipient)
+                RecipientPayment(run.run_id, index, key, row.counterparty_name, recipient)
             )
     _read[run.run_id] = found
     return found
@@ -142,11 +151,11 @@ def recipient_payments(
 def _all_payments(
     service: AccountTransactionService,
 ) -> tuple[list[RecipientPayment], set[str]]:
-    """Of every passed run, taken back or not; and the runs that can't be read now."""
+    """Of every passed run, taken back or not; and the runs that can't be read."""
     payments: list[RecipientPayment] = []
     unreadable = set()
     for run in service.metadata_repository.list_runs():
-        if not (run.passed and _ACCOUNT_HEADER <= set(run.header)):
+        if not (run.passed and books_accounts(run.header)):
             continue
         try:
             payments += recipient_payments(service, run)
@@ -160,53 +169,46 @@ def _all_payments(
     return payments, unreadable
 
 
-def read_own_number_payments(
+def _write_payments(
+    store: DuckDBStore,
     service: AccountTransactionService,
-    transformation_service: TransformationService,
-    *,
     assume: Mapping[str, str] | None = None,
-    redo_figures: bool = False,
-) -> bool:
-    """Write which rows went to an own account; True if that changed.
-
-    ``assume`` maps numbers to accounts as if they were answered, for a preview.
-    ``redo_figures`` marks the figures as behind after a change, so that settling
-    works them out and publishes them even if it counted the answer already.
-    """
-    store = transformation_service.store
-    with store.atomic():
-        # Read inside the lock: an older answer must not win.
-        answered = {
-            answer.number: (answer.target_id, str(answer.value["account_id"]))
-            for answer in read_answers(service.metadata_repository)
-            if answer.value and answer.value.get("own")
-        }
-        for number, account_id in (assume or {}).items():
-            answered[number] = ("preview", account_id)
-        stored = {
-            (str(run_id), int(row)): (str(key), str(target))
-            for run_id, row, key, target in store.fetchall(
-                f"SELECT run_id, row_number, entity_key, target_id FROM {NUMBER_PAYMENT_TABLE}"
-            )
-        }
-        stored_accounts = dict(
-            store.fetchall(f"SELECT target_id, account_id FROM {NUMBER_ACCOUNT_TABLE}")
+) -> None:
+    """Write which rows went to an own account. Call inside a transaction."""
+    # Read inside the lock: an older answer must not win.
+    answers = read_answers(service.metadata_repository)
+    answered = {
+        answer.number: (answer.target_id, str(answer.value["account_id"]))
+        for answer in answers
+        if answer.value and answer.value.get("own")
+    }
+    for number, account_id in (assume or {}).items():
+        answered[number] = ("preview", account_id)
+    stored = {
+        (str(run_id), int(row)): (str(key), str(target))
+        for run_id, row, key, target in store.fetchall(
+            f"SELECT run_id, row_number, entity_key, target_id FROM {NUMBER_PAYMENT_TABLE}"
         )
-        accounts = {target: account for target, account in answered.values()}
-        wanted = {}
-        if answered:
-            payments, unreadable = _all_payments(service)
-            wanted = {
-                (p.run_id, p.row_number): (p.entity_key, answered[p.number][0])
-                for p in payments
-                if p.number in answered
-            }
-            # A file that can't be read right now keeps what was read from it.
-            wanted.update(
-                {key: row for key, row in stored.items() if key[0] in unreadable and row[1] in accounts}
-            )
-        if wanted == stored and accounts == stored_accounts:
-            return False
+    }
+    stored_accounts = dict(
+        store.fetchall(f"SELECT target_id, account_id FROM {NUMBER_ACCOUNT_TABLE}")
+    )
+    accounts = {target: account for target, account in answered.values()}
+    wanted: dict[tuple[str, int], tuple[str, str]] = {}
+    if answered:
+        payments, unreadable = _all_payments(service)
+        # A file that can't be read now keeps what was read from it before.
+        wanted = {
+            key: row
+            for key, row in stored.items()
+            if key[0] in unreadable and row[1] in accounts
+        }
+        wanted |= {
+            (p.run_id, p.row_number): (p.entity_key, answered[p.number][0])
+            for p in payments
+            if p.number in answered
+        }
+    if wanted != stored or accounts != stored_accounts:
         store.execute(f"DELETE FROM {NUMBER_PAYMENT_TABLE}")
         store.execute(f"DELETE FROM {NUMBER_ACCOUNT_TABLE}")
         store.insert_rows(
@@ -220,14 +222,46 @@ def read_own_number_payments(
             NUMBER_ACCOUNT_TABLE,
             [{"target_id": t, "account_id": a} for t, a in sorted(accounts.items())],
         )
-        if redo_figures:
-            write_import_mark(store, "warehouse", 0)
-            write_import_mark(store, "published", 0)
-    return True
+    newest = max((a.records[-1].seq for a in answers), default=0)
+    if not assume and read_import_mark(store, _MARK) != newest:
+        write_import_mark(store, _MARK, newest)
+
+
+def read_own_number_payments(
+    service: AccountTransactionService, transformation_service: Any
+) -> None:
+    """Bring the warehouse's rows up to the answers and the kept files."""
+    if read_answers(service.metadata_repository):
+        # Read the files before the warehouse is held.
+        _all_payments(service)
+
+    def write(owner: Any) -> None:
+        with owner.store.atomic():
+            _write_payments(owner.store, service)
+
+    on_warehouse(transformation_service, "own_accounts.payments", write, write=True)
+
+
+def figures_seq(store: DuckDBStore, metadata_repository: ChangeReader, seq: int) -> int:
+    """How far figures computed now can claim to be, of ``seq``.
+
+    Not past an answer whose rows are not written yet.
+    """
+    written = read_import_mark(store, _MARK)
+    waiting = [
+        record.seq
+        for record in metadata_repository.list_changes(OWN_ACCOUNT)
+        if record.seq > written
+    ]
+    return min(min(waiting, default=seq + 1) - 1, seq)
+
+
+def answered_since(metadata_repository: ChangeReader, seq: int) -> bool:
+    return any(r.seq > seq for r in metadata_repository.list_changes(OWN_ACCOUNT))
 
 
 def read_account_files(
-    service: AccountTransactionService, transformation_service: TransformationService
+    service: AccountTransactionService, transformation_service: Any
 ) -> None:
     """What an import's kept file says beyond its transactions."""
     read_bank_references(service, transformation_service)
@@ -240,12 +274,13 @@ def number_at(service: AccountTransactionService, run_id: str, row_number: int) 
         run = service.get_run(run_id)
     except KeyError:
         return None
-    if not (run.passed and _ACCOUNT_HEADER <= set(run.header)):
+    if not (run.passed and books_accounts(run.header)):
         return None
-    return next(
-        (p.number for p in recipient_payments(service, run) if p.row_number == row_number),
-        None,
-    )
+    try:
+        found = recipient_payments(service, run)
+    except Exception:  # noqa: BLE001 - a lost file asks no question
+        return None
+    return next((p.number for p in found if p.row_number == row_number), None)
 
 
 def _totals(amounts: list[tuple[str, Decimal]]) -> list[dict[str, str]]:
@@ -259,13 +294,13 @@ def _totals(amounts: list[tuple[str, Decimal]]) -> list[dict[str, str]]:
 
 
 def open_questions(
-    service: AccountTransactionService, transformation_service: TransformationService
+    service: AccountTransactionService, warehouse: Any
 ) -> list[dict[str, Any]]:
     """Numbers without an answer whose payments match money in on another account.
 
     ``number`` is for the caller's own use and must not be shown.
     """
-    store = transformation_service.store
+    store = warehouse.store
     answered = {a.number for a in read_answers(service.metadata_repository) if a.value}
     taken_back = taken_back_run_ids(service.metadata_repository)
     payments, _ = _all_payments(service)
@@ -355,7 +390,7 @@ def open_questions(
 
 
 def describe_answers(
-    service: AccountTransactionService, transformation_service: TransformationService
+    service: AccountTransactionService, warehouse: Any
 ) -> list[dict[str, Any]]:
     """Every answer, newest first, and what it does to the figures now."""
     answers = read_answers(service.metadata_repository)
@@ -365,7 +400,7 @@ def describe_answers(
     for payment in _all_payments(service)[0]:
         payees.setdefault(payment.number, payment.payee)
     moved: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in answered_payments(transformation_service.store):
+    for row in answered_payments(warehouse.store):
         moved[str(row["target_id"])].append(row)
     described = []
     for answer in sorted(answers, key=lambda a: a.records[-1].seq, reverse=True):
@@ -398,22 +433,19 @@ def describe_answers(
 
 
 def _history(records: list[ChangeRecord]) -> list[dict[str, Any]]:
-    history = []
-    ever = False
-    for record in records:
-        action = "taken_back" if record.value is None else "brought_back" if ever else "answered"
-        # Answering again after a take-back is a new answer, not a return.
-        if record.value is not None:
-            ever = True
-        history.append(
-            {
-                "seq": record.seq,
-                "action": action,
-                "actor": record.actor,
-                "at": record.recorded_at.isoformat(),
-            }
-        )
-    return history
+    return [
+        {
+            "seq": record.seq,
+            "action": "taken_back"
+            if record.value is None
+            else "brought_back"
+            if record.reason == BROUGHT_BACK
+            else "answered",
+            "actor": record.actor,
+            "at": record.recorded_at.isoformat(),
+        }
+        for record in records
+    ]
 
 
 class _Undo(Exception):
@@ -422,12 +454,15 @@ class _Undo(Exception):
 
 def preview_own_account(
     service: AccountTransactionService,
-    transformation_service: TransformationService,
+    warehouse: Any,
     number: str,
     account_id: str,
 ) -> list[dict[str, str]]:
-    """The months that "yes" would change: do it, read, and roll it back."""
-    store = transformation_service.store
+    """The months that "yes" would change: do it, read, and roll it back.
+
+    ``warehouse`` must be a real service held for the whole call.
+    """
+    store = warehouse.store
 
     def months() -> dict[tuple[str, str], tuple[Any, Any]]:
         return {
@@ -438,13 +473,9 @@ def preview_own_account(
     changed: list[dict[str, str]] = []
     with suppress(_Undo), store.atomic():
         before = months()
-        read_own_number_payments(
-            service, transformation_service, assume={number: account_id}
-        )
+        _write_payments(store, service, assume={number: account_id})
         # Not through the service: that would record confidence as well.
-        transformation_service.publication_refresh_registry.refresh(
-            transformation_service, (MART_MONTHLY_CASHFLOW_TABLE,)
-        )
+        warehouse.publication_refresh_registry.refresh(warehouse, (MART_MONTHLY_CASHFLOW_TABLE,))
         after = months()
         nothing = (0, 0)
         changed = [
