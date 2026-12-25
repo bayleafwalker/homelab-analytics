@@ -21,6 +21,7 @@ import asyncio
 import json
 import logging
 import uuid
+from collections import deque
 from datetime import UTC, datetime
 from typing import Any, Callable
 
@@ -28,11 +29,15 @@ import httpx
 import websockets
 
 from packages.platform.adapter_runtime_status import AdapterRuntimeStatus
+from packages.storage.duckdb_store import WarehouseBusyError
 
 logger = logging.getLogger("homelab_analytics.ha_bridge")
 
 _BACKOFF_BASE: float = 1.0
 _BACKOFF_MAX: float = 60.0
+# The worker's backups and assessments hold the warehouse for seconds.
+_BUSY_WAIT_MAX: float = 8.0
+_MAX_WAITING: int = 10_000
 _GAP_REPLAY_SECONDS: int = 300  # use history API for gaps < 5 min
 
 
@@ -73,6 +78,8 @@ class HaBridgeWorker:
 
         self._running: bool = False
         self._task: asyncio.Task | None = None
+        self._waiting: deque[tuple[str, str, list[dict[str, Any]]]] = deque()
+        self._storing: asyncio.Task | None = None
 
         # Status fields — read by get_status()
         self.connected: bool = False
@@ -98,6 +105,12 @@ class HaBridgeWorker:
                 await self._task
             except asyncio.CancelledError:
                 pass
+        if self._storing is not None:
+            self._storing.cancel()
+            while self._waiting and self._store_next():
+                pass
+            if self._waiting:
+                logger.warning("HA bridge events dropped", extra={"count": len(self._waiting)})
         self.connected = False
         logger.info("HA bridge worker stopped")
 
@@ -203,9 +216,46 @@ class HaBridgeWorker:
         if not new_state:
             return
 
-        run_id = uuid.uuid4().hex[:16]
-        self._ingest_fn([new_state], run_id=run_id, source_system="ha_websocket")
-        self.last_sync_at = datetime.now(UTC).isoformat()
+        self._store("ha_websocket", uuid.uuid4().hex[:16], [new_state])
+
+    # ------------------------------------------------------------------
+    # Storing
+    # ------------------------------------------------------------------
+
+    def _store(self, source: str, run_id: str, states: list[dict[str, Any]]) -> None:
+        """Store states in order. While the warehouse is in use they wait here, so
+        that the socket is still read: a connection that is not read breaks off."""
+        self._waiting.append((source, run_id, states))
+        if self._storing is not None:
+            if len(self._waiting) > _MAX_WAITING:
+                self._waiting.popleft()
+                logger.warning("HA bridge event dropped")
+        elif not self._store_next():
+            self._storing = asyncio.create_task(self._store_when_free(), name="ha_bridge_store")
+
+    async def _store_when_free(self) -> None:
+        wait = _BACKOFF_BASE
+        while self._waiting:
+            if self._store_next():
+                wait = _BACKOFF_BASE
+                await asyncio.sleep(0)  # Requests get their turn.
+            else:
+                await asyncio.sleep(wait)
+                wait = min(wait * 2, _BUSY_WAIT_MAX)
+        self._storing = None
+
+    def _store_next(self) -> bool:
+        """False if the warehouse is in use: nothing was written then."""
+        source, run_id, states = self._waiting[0]
+        try:
+            self._ingest_fn(states, run_id=run_id, source_system=source)
+            self.last_sync_at = datetime.now(UTC).isoformat()
+        except WarehouseBusyError:
+            return False
+        except Exception as exc:
+            logger.warning("HA bridge event error", extra={"error": str(exc)})
+        self._waiting.popleft()
+        return True
 
     # ------------------------------------------------------------------
     # Gap replay (REST backfill on reconnection)
@@ -242,8 +292,8 @@ class HaBridgeWorker:
             states = [s for entity_history in history for s in entity_history if s.get("entity_id")]
             if states:
                 run_id = f"gap-replay-{uuid.uuid4().hex[:8]}"
-                self._ingest_fn(states, run_id=run_id, source_system="ha_gap_replay")
-                logger.info("HA history replay ingested %d states", len(states))
+                self._store("ha_gap_replay", run_id, states)
+                logger.info("HA history replay received %d states", len(states))
         except Exception as exc:
             logger.warning("HA history replay error", extra={"error": str(exc)})
 
@@ -263,7 +313,7 @@ class HaBridgeWorker:
             states: list[dict] = resp.json()
             if states:
                 run_id = f"full-resync-{uuid.uuid4().hex[:8]}"
-                self._ingest_fn(states, run_id=run_id, source_system="ha_resync")
-                logger.info("HA full resync ingested %d states", len(states))
+                self._store("ha_resync", run_id, states)
+                logger.info("HA full resync received %d states", len(states))
         except Exception as exc:
             logger.warning("HA full resync error", extra={"error": str(exc)})

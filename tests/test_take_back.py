@@ -410,7 +410,7 @@ def _export(rng: random.Random) -> tuple[bytes, str]:
     return op_export(*days), "Bank"
 
 
-@pytest.mark.parametrize("chunk", range(4))
+@pytest.mark.parametrize("chunk", [0, *(pytest.param(n, marks=pytest.mark.slow) for n in (1, 2, 3))])
 def test_3_random_sequences_equal_only_what_counts(tmp_path: Path, chunk: int) -> None:
     for seed in range(chunk * 25, (chunk + 1) * 25):
         rng = random.Random(seed)

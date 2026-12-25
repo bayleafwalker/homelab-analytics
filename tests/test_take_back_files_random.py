@@ -43,7 +43,7 @@ def _upload(home: Household, kind: str, content: bytes, name: str):
     )
 
 
-@pytest.mark.parametrize("chunk", range(4))
+@pytest.mark.parametrize("chunk", [0, *(pytest.param(n, marks=pytest.mark.slow) for n in (1, 2, 3))])
 def test_random_sequences_of_all_kinds(tmp_path: Path, chunk: int) -> None:
     for seed in range(chunk * 25, (chunk + 1) * 25):
         rng = random.Random(seed)

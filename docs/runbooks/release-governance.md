@@ -85,6 +85,7 @@ Sprint tags do not create GitHub Releases.
 Before creating a semantic version tag or GitHub Release:
 - the target commit is already on `main`
 - `make verify-fast` passes
+- `make test-slow` passes; CI does not run it
 - docs and requirements reflect the shipped behavior
 - contract changes have a reviewed compatibility summary when applicable
 - Docker, Helm, or deployment verification is run when the release changes those surfaces
