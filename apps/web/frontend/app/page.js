@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { AttentionItems } from "@/components/attention-items";
 import { AsOfScrubber } from "@/components/as-of-scrubber";
-import { HistoryTag, NoHistory, currentRead, historyNote, isUnavailable } from "@/components/as-of-history";
+import { HistoryTag, NoHistory, TakenBackFigures, currentRead, historyNote, isUnavailable } from "@/components/as-of-history";
 import { Explain } from "@/components/explain-server";
 import { ResponsiveTable } from "@/components/responsive-table";
 import { OnboardingChecklist } from "@/components/onboarding-checklist";
@@ -345,6 +345,8 @@ export default async function DashboardPage({ searchParams }) {
           )}
         </section>
       </section>
+
+      {viewingPast ? <TakenBackFigures reads={reads} /> : null}
 
       <AsOfScrubber
         months={publishedMonths}

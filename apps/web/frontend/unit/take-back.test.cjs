@@ -160,3 +160,22 @@ test("after taking back another kind, uploading goes to the upload page", () => 
   const run = { run_id: "r1", taken_back: true, can_bring_back: true, header: ["budget_name"] };
   assert.match(render(view.TakenBackNotice, { run, canChange: true }), /href="\/upload"/);
 });
+
+test("a past month says which taken-back file its figures were saved with", () => {
+  const { TakenBackFigures } = load("components/as-of-history.js", {
+    "@/components/state-panel": {
+      StatePanel: ({ title, children }) => React.createElement("div", null, title, children)
+    },
+    "@/lib/format": { formatDay: String, formatMonth: String }
+  });
+  const read = (...files) => ({ snapshot: { taken_back_files: files } });
+  assert.match(
+    render(TakenBackFigures, { reads: { a: read("x.csv"), b: read("x.csv") } }),
+    /saved while x\.csv counted\. It has since been taken back\./
+  );
+  assert.match(
+    render(TakenBackFigures, { reads: { a: read("x.csv"), b: read("y.csv") } }),
+    /x\.csv and y\.csv counted\. They have since been taken back\./
+  );
+  assert.equal(render(TakenBackFigures, { reads: { a: read(), b: { snapshot: null } } }), "");
+});

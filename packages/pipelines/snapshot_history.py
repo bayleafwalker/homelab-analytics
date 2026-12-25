@@ -103,6 +103,22 @@ class SnapshotHistory:
         return [{name: row[name] for name in self._names} for row in chosen if row is not None]
 
 
+def counted_then(
+    store: Any, publication_key: str, reference_month: str, captured_at: str
+) -> list[str]:
+    """The imports noted for one capture; empty if none were noted."""
+    if not store.fetchall(
+        "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [SNAPSHOT_CAPTURE_TABLE]
+    ):
+        return []
+    found = store.fetchall(
+        f"SELECT in_force FROM {SNAPSHOT_CAPTURE_TABLE} WHERE publication_key = ? "
+        "AND reference_month = ? AND captured_at = ? AND in_force IS NOT NULL",
+        [publication_key, reference_month, captured_at],
+    )
+    return json.loads(found[0][0]) if found else []
+
+
 def _loaded_runs(store: Any, *, taken_back: bool) -> list[tuple[str, str | None]]:
     """(run id, newest booking month) in the order the files were loaded."""
     return [

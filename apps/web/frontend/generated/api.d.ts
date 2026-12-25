@@ -7430,6 +7430,11 @@ export interface components {
             row_count: number;
             /** Run Id */
             run_id?: string | null;
+            /**
+             * Taken Back Files
+             * @default []
+             */
+            taken_back_files: string[];
         };
         /** PublicationTrustModel */
         PublicationTrustModel: {

@@ -200,3 +200,36 @@ def test_a_number_that_cannot_be_stored_is_refused_at_upload(home: Household, ki
     assert response.status_code == 400, response.text
     assert "cannot be stored, on row 2" in response.text
     assert home.warehouse() == Household(home.root / "empty").warehouse()
+
+
+_AS_OF = (
+    "affordability-ratios",
+    "recurring-cost-baseline",
+    "household-overview",
+)
+
+
+def _taken_back_files(home: Household, month: str) -> dict[str, list[str]]:
+    found = {}
+    for report in _AS_OF:
+        body = home.client.get(f"/reports/{report}", params={"as_of": month}).json()
+        assert body["as_of_status"] == "snapshot", body
+        found[report] = body["snapshot"]["taken_back_files"]
+    return found
+
+
+@pytest.mark.parametrize("retaken", ["brought back", "left out"])
+def test_a_month_that_keeps_a_taken_back_file_says_which(home: Household, retaken: str) -> None:
+    mistake = home.imported(
+        csv(("2026-01-05", "Joint", "Shop", "-99.00")), "mistake.csv"
+    )
+    _monthly(home, 2)
+    assert set(map(tuple, _taken_back_files(home, "2026-01").values())) == {()}
+
+    assert home.take_back(mistake).status_code == 200
+    # January was only ever the newest with the mistake in: it keeps its figures.
+    assert _taken_back_files(home, "2026-01") == {report: ["mistake.csv"] for report in _AS_OF}
+
+    if retaken == "brought back":
+        assert home.bring_back(mistake).status_code == 200
+        assert set(map(tuple, _taken_back_files(home, "2026-01").values())) == {()}

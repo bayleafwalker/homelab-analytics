@@ -11056,6 +11056,14 @@
               }
             ],
             "title": "Run Id"
+          },
+          "taken_back_files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Taken Back Files",
+            "type": "array"
           }
         },
         "required": [
