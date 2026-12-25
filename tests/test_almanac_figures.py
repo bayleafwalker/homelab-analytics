@@ -241,7 +241,7 @@ def test_the_periods_and_basis_of_every_account_are_told() -> None:
     }
 
 
-def test_the_rows_of_a_day_largest_first() -> None:
+def test_the_rows_of_a_day_largest_first_own_moves_last() -> None:
     rows = [
         _row("2026-12-03", "-5", payee="B"),
         _row("2026-12-03", "-500", own=True, payee="Own"),
@@ -251,7 +251,7 @@ def test_the_rows_of_a_day_largest_first() -> None:
     view = day_view(_household({"Current": "2026-12-18"}, rows), rows, D("2026-12-03"), TODAY, {})
     assert (view["count"], view["state"]) == (3, "known")
     assert [(r["payee"], r["amount"], r["own_move"]) for r in view["rows"]] == [
-        ("Own", -500, True), ("A", 40, False), ("B", -5, False),
+        ("A", 40, False), ("B", -5, False), ("Own", -500, True),
     ]
 
 
