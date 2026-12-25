@@ -126,3 +126,35 @@ test("the proxy sends the id of the click and shows a refusal", async () => {
   answer = { response: { ok: false, status: 409 }, error: { detail: "x" } };
   assert.equal(await changeImport(request(), "r1", "take-back"), "/runs/r1?error=already-changed");
 });
+
+test("the take-back page describes the rows and totals of the other kinds", () => {
+  const { ImportChangeFigures } = load("components/import-change-figures.js", {
+    "@/lib/format": { formatMoney: (value, currency) => `${value} ${currency}` }
+  });
+  const preview = {
+    rows_changed: 1,
+    rows_replaced: 1,
+    rows_unchanged: 2,
+    months: [],
+    headline: [{ label: "Budget for 2026-12", before: "730", after: "640", currency: "EUR" }]
+  };
+  const html = render(ImportChangeFigures, { preview, takeBack: true });
+  assert.match(html, /1 row goes away\. 1 row changes to another file&#x27;s value\./);
+  assert.match(html, /2 rows stay as they are, because another file has them too\./);
+  assert.match(html, /Budget for 2026-12: 730 EUR → 640 EUR/);
+  assert.match(
+    render(ImportChangeFigures, { preview: { rows_changed: 2, months: [] } }),
+    /2 rows come back\.<\/p><p>The totals stay the same\./
+  );
+});
+
+test("a result says what its rows did to other files", () => {
+  const outcome = { messages: ["1 row replaces values from a.csv."] };
+  assert.match(render(view.FileOutcome, { outcome }), /replaces values from a\.csv/);
+  assert.equal(render(view.FileOutcome, { outcome: null }), "");
+});
+
+test("after taking back another kind, uploading goes to the upload page", () => {
+  const run = { run_id: "r1", taken_back: true, can_bring_back: true, header: ["budget_name"] };
+  assert.match(render(view.TakenBackNotice, { run, canChange: true }), /href="\/upload"/);
+});

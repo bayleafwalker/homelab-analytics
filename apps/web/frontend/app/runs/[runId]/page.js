@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
 import {
   BlockedByNotice,
+  FileOutcome,
   ImportChangeButton,
   ImportChangeList,
   TakenBackNotice
@@ -30,12 +31,10 @@ function noticeCopy(notice) {
       return "Import finished. The rows are in your reports.";
     case "retry-created":
       return "Retry landed successfully. Review the new run context and source freshness signals below.";
-    case "taken-back":
-      return "Taken back.";
     case "brought-back":
       return "Brought back. Its rows are in your figures again.";
     case "taken-back-later":
-      return "Taken back. The figures will follow in a moment.";
+      return "The figures will follow in a moment.";
     case "brought-back-later":
       return "Brought back. The figures will follow in a moment.";
     default:
@@ -50,7 +49,7 @@ function errorCopy(error) {
     case "already-changed":
       return "This was already changed.";
     case "bring-back-refused":
-      return "It can't be brought back now, because its bookings would count twice.";
+      return "It can't be brought back while another import counts instead.";
     case "change-failed":
       return "Nothing was changed. Try again.";
     case "retry-failed":
@@ -101,7 +100,12 @@ export default async function RunDetailPage({ params, searchParams }) {
         {error ? <div className="errorBanner">{error}</div> : null}
         <AwaitingReportsNotice run={run} canRetry={canRetry} />
         <TakenBackNotice run={run} canChange={canChange} />
-        <BlockedByNotice blockedBy={blockedBy} canChange={canChange} />
+        <BlockedByNotice
+          blockedBy={blockedBy}
+          canChange={canChange}
+          bringingBack={Boolean(run.taken_back)}
+        />
+        <FileOutcome outcome={run.file_outcome} />
         <div className="buttonRow">
           <Link className="ghostButton" href="/runs">
             Back to runs

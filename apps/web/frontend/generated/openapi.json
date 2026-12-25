@@ -5830,6 +5830,39 @@
         "title": "ExtensionReportResponse",
         "type": "object"
       },
+      "FileOutcomeModel": {
+        "additionalProperties": false,
+        "description": "What a loan, budget, subscription or price file did, row by row.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "messages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "same": {
+            "title": "Same",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "same",
+          "changed",
+          "messages"
+        ],
+        "title": "FileOutcomeModel",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -7502,6 +7535,35 @@
         "title": "HouseholdOverviewSnapshotRow",
         "type": "object"
       },
+      "ImportChangeHeadlineModel": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "currency",
+          "before",
+          "after"
+        ],
+        "title": "ImportChangeHeadlineModel",
+        "type": "object"
+      },
       "ImportChangeModel": {
         "additionalProperties": false,
         "properties": {
@@ -7605,6 +7667,13 @@
             "title": "File Name",
             "type": "string"
           },
+          "headline": {
+            "items": {
+              "$ref": "#/components/schemas/ImportChangeHeadlineModel"
+            },
+            "title": "Headline",
+            "type": "array"
+          },
           "months": {
             "items": {
               "$ref": "#/components/schemas/ImportChangeMonthModel"
@@ -7614,6 +7683,11 @@
           },
           "rows_changed": {
             "title": "Rows Changed",
+            "type": "integer"
+          },
+          "rows_replaced": {
+            "default": 0,
+            "title": "Rows Replaced",
             "type": "integer"
           },
           "rows_unchanged": {
@@ -9872,6 +9946,16 @@
             "title": "Facts Loaded",
             "type": "integer"
           },
+          "file_outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileOutcomeModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "marts_refreshed": {
             "items": {
               "type": "string"
@@ -11651,6 +11735,16 @@
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "file_outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileOutcomeModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "header": {
             "items": {

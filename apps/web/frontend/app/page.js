@@ -323,7 +323,11 @@ export default async function DashboardPage({ searchParams }) {
         </article>
         <section className="panel heroMetric" aria-label="Data through">
           <div className="eyebrow">Data through</div>
-          <div className="value">{newest ? formatMonth(newest.booking_month, { short: true }) : "No imports yet"}</div>
+          <div className="value">{newest
+              ? formatMonth(newest.booking_month, { short: true })
+              : runs.length
+                ? "No statements"
+                : "No imports yet"}</div>
           {newest && dataLagMonths > 1 ? (
             <StatePanel tone="stale" compact title={`${dataLagMonths} months behind`}>
               <p>Figures stop at {formatMonth(newest.booking_month)}. Upload newer statements to catch up.</p>
@@ -331,8 +335,12 @@ export default async function DashboardPage({ searchParams }) {
           ) : (
             <div className="muted">
               {newest
-                ? `${newest.transaction_count} transactions in the latest month.`
-                : "Import a statement to populate the reporting layer."}
+                ? `${newest.transaction_count} ${
+                    Number(newest.transaction_count) === 1 ? "transaction" : "transactions"
+                  } in the latest month.`
+                : runs.length
+                  ? "No account statement counts in your figures now."
+                  : "Import a statement to populate the reporting layer."}
             </div>
           )}
         </section>

@@ -5743,6 +5743,20 @@ export interface components {
             /** Result */
             result: unknown;
         };
+        /**
+         * FileOutcomeModel
+         * @description What a loan, budget, subscription or price file did, row by row.
+         */
+        FileOutcomeModel: {
+            /** Changed */
+            changed: number;
+            /** Messages */
+            messages: string[];
+            /** New */
+            new: number;
+            /** Same */
+            same: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -6285,6 +6299,17 @@ export interface components {
             /** Utility Cost Total */
             utility_cost_total: string | null;
         };
+        /** ImportChangeHeadlineModel */
+        ImportChangeHeadlineModel: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Currency */
+            currency: string;
+            /** Label */
+            label: string;
+        };
         /** ImportChangeModel */
         ImportChangeModel: {
             /**
@@ -6320,10 +6345,17 @@ export interface components {
         ImportChangePreviewModel: {
             /** File Name */
             file_name: string;
+            /** Headline */
+            headline?: components["schemas"]["ImportChangeHeadlineModel"][];
             /** Months */
             months: components["schemas"]["ImportChangeMonthModel"][];
             /** Rows Changed */
             rows_changed: number;
+            /**
+             * Rows Replaced
+             * @default 0
+             */
+            rows_replaced: number;
             /** Rows Unchanged */
             rows_unchanged: number;
         };
@@ -7053,6 +7085,7 @@ export interface components {
         PromotionResultModel: {
             /** Facts Loaded */
             facts_loaded: number;
+            file_outcome?: components["schemas"]["FileOutcomeModel"] | null;
             /** Marts Refreshed */
             marts_refreshed: string[];
             /** Publication Keys */
@@ -7591,6 +7624,7 @@ export interface components {
             dataset_name: string;
             /** File Name */
             file_name: string;
+            file_outcome?: components["schemas"]["FileOutcomeModel"] | null;
             /** Header */
             header: string[];
             /** Issues */

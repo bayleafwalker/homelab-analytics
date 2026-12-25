@@ -199,10 +199,15 @@ itself is wrong. Delete the copy once the upgraded install is confirmed.
 
 ### Taking back an import
 
-An account import can be taken back from its result page, its run page or Runs > History of
-files, and brought back the same way. Imports made by earlier releases can be taken back too.
-Loan, budget, subscription and contract-price imports can't be yet; the upload page says so
-before the file is loaded.
+An account, loan, budget, subscription or contract-price import can be taken back from its
+result page, its run page or Runs > History of files, and brought back the same way. Imports
+made by earlier releases can be taken back too.
+
+For the four kinds other than accounts, the warehouse keeps the rows of each import and builds
+the kind again from the imports that count. Where two files have the same row, the one imported
+last decides it. An earlier release's import is read from its kept file. If that file can't be
+read, its rows stay, count as imported first, and can't be taken back; `upgrade-warehouse`
+reports them.
 
 Nothing is deleted. What each write is, and how it is undone:
 
@@ -210,7 +215,8 @@ Nothing is deleted. What each write is, and how it is undone:
 |---|---|
 | `change_record` (run metadata store): who, when, in force or not. Append-only | The opposite action, which adds a record |
 | `import_taken_back`, `import_change_mark` (warehouse): how far the figures have followed | Derived; they follow the newest records, also after a stop, on the next API start |
-| Current transactions and the marts, in the warehouse and published | Recomputed from the kept observations each time |
+| `imported_file_run`, `imported_file_row`, `imported_file_kept` (warehouse): the rows of each loan, budget, subscription and price import | Added to only; which of them count follows the change records |
+| Current transactions, those four kinds and the marts, in the warehouse and published | Recomputed from the kept observations each time |
 | `reporting_publication_snapshot`: months after the newest remaining one move to `reporting_publication_snapshot_closed` | Moved back when the import counts again. Snapshots of earlier months stay as they were shown |
 
 A schedule, a watched folder or a service token does not import a taken-back file again

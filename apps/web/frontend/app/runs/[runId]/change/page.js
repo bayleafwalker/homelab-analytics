@@ -2,17 +2,14 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
+import { ImportChangeFigures } from "@/components/import-change-figures";
 import { ImportChangeButton } from "@/components/take-back";
-import { formatMoney } from "@/lib/format";
-import { getCurrentUser, getImportChangePreview, getRun } from "@/lib/backend";
-
-function monthName(month) {
-  return new Date(`${month}-01T00:00:00Z`).toLocaleString("en-GB", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC"
-  });
-}
+import {
+  getBlockingRun,
+  getCurrentUser,
+  getImportChangePreview,
+  getRun
+} from "@/lib/backend";
 
 // What taking an older import back, or bringing it back, does to the figures.
 export default async function ImportChangePage({ params }) {
@@ -22,10 +19,11 @@ export default async function ImportChangePage({ params }) {
     redirect(`/runs/${params.runId}`);
   }
   const takeBack = run.can_take_back;
-  const { preview, refusal } = await getImportChangePreview(
+  const { preview, refusal, blockedByRunId } = await getImportChangePreview(
     params.runId,
     takeBack ? "take-back" : "bring-back"
   );
+  const blockedBy = await getBlockingRun(blockedByRunId);
   const verb = takeBack ? "Take back" : "Bring back";
   return (
     <AppShell
@@ -41,46 +39,26 @@ export default async function ImportChangePage({ params }) {
     >
       <section className="panel section stack">
         {refusal ? <div className="errorBanner">{refusal}</div> : null}
-        {preview ? (
-          <>
+        {blockedBy?.can_take_back ? (
+          <div className="stack compactStack" data-testid="blocked-by">
             <p>
-              {preview.rows_changed} {takeBack ? "rows go away." : "rows come back."}
-              {preview.rows_unchanged
-                ? ` ${preview.rows_unchanged} rows stay, because another file has them too.`
-                : ""}
+              Take back{" "}
+              <Link className="inlineLink" href={`/runs/${blockedBy.run_id}`}>
+                {blockedBy.file_name}
+              </Link>{" "}
+              first, then bring this one back.
             </p>
-            {preview.months.length ? (
-              <div className="tableWrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Month</th>
-                      <th>Money in</th>
-                      <th>Money out</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.months.map((row) => (
-                      <tr key={`${row.month}-${row.currency}`}>
-                        <td>{monthName(row.month)}</td>
-                        <td>
-                          {formatMoney(row.income_before, row.currency)} →{" "}
-                          {formatMoney(row.income_after, row.currency)}
-                        </td>
-                        <td>
-                          {formatMoney(row.expense_before, row.currency)} →{" "}
-                          {formatMoney(row.expense_after, row.currency)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p>No month changes.</p>
-            )}
-          </>
+            <div className="buttonRow">
+              <ImportChangeButton
+                runId={blockedBy.run_id}
+                action="take-back"
+                label={`Take back ${blockedBy.file_name}`}
+                primary
+              />
+            </div>
+          </div>
         ) : null}
+        {preview ? <ImportChangeFigures preview={preview} takeBack={takeBack} /> : null}
         <div className="buttonRow">
           {preview ? (
             <ImportChangeButton

@@ -18,6 +18,25 @@ export function ImportChangeButton({ runId, action, label, primary = false }) {
   );
 }
 
+function uploadHref(run) {
+  const header = run.header || [];
+  return header.length && !header.includes("booked_at")
+    ? "/upload"
+    : "/upload#upload-account-transactions";
+}
+
+/** What a loan, budget, subscription or price file did, row by row. */
+export function FileOutcome({ outcome }) {
+  if (!outcome?.messages?.length) return null;
+  return (
+    <div className="panel section" data-testid="file-outcome">
+      {outcome.messages.map((message) => (
+        <p key={message}>{message}</p>
+      ))}
+    </div>
+  );
+}
+
 /** Shown on a run that was taken back. */
 export function TakenBackNotice({ run, canChange }) {
   if (!run?.taken_back) return null;
@@ -26,7 +45,7 @@ export function TakenBackNotice({ run, canChange }) {
       <p>Taken back. Its rows are not in your figures. The file is kept.</p>
       {canChange && run.can_bring_back ? (
         <div className="buttonRow">
-          <Link className="ghostButton" href="/upload#upload-account-transactions">
+          <Link className="ghostButton" href={uploadHref(run)}>
             Upload a file again
           </Link>
           <ImportChangeButton runId={run.run_id} action="bring-back" label="Bring it back" />
@@ -37,16 +56,18 @@ export function TakenBackNotice({ run, canChange }) {
 }
 
 /** Shown on a refused run: the import in the way can be taken back. */
-export function BlockedByNotice({ blockedBy, canChange }) {
+export function BlockedByNotice({ blockedBy, canChange, bringingBack = false }) {
   if (!blockedBy || blockedBy.taken_back) return null;
   return (
     <div className="panel section" data-testid="blocked-by">
       <p>
-        Already imported in{" "}
+        {bringingBack ? "In the way: " : "Already imported in "}
         <Link className="inlineLink" href={`/runs/${blockedBy.run_id}`}>
           {blockedBy.file_name}
         </Link>
-        . If that import was the mistake, take it back and upload this file again.
+        {bringingBack
+          ? ". Take that one back first, then bring this one back."
+          : ". If that import was the mistake, take it back and upload this file again."}
       </p>
       {canChange && blockedBy.can_take_back ? (
         <ImportChangeButton
