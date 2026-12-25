@@ -210,10 +210,12 @@ itself is wrong. Delete the copy once the upgraded install is confirmed.
 
 ### Checking the stored files
 
-`homelab-analytics-worker check-stored-files` reads the stored file of every import that counts.
+`homelab-analytics-worker check-stored-files` reads the stored files of every import that counts.
 It prints yes or no per import id, nothing from the files, and exits with 1 if one is missing,
-changed or has rows that can't be booked. It changes no file and no import. Run it with the
-installed release before an upgrade, and after a restore. Restore a failed file from a backup; if it is gone for good, take that import back.
+changed or cut off, or has rows that can't be booked. It changes no file and no import. Run it
+with the installed release before an upgrade, and after a restore. Restore a failed file from a
+backup; if it is gone for good, take that import back. An import of which only the converted copy
+is left is listed too, but does not fail.
 
 ### Taking back an import
 
@@ -241,10 +243,10 @@ A schedule, a watched folder or a service token does not import a taken-back fil
 (`taken_back_file`). A person can upload it again, also under another account name.
 
 **Release note, going back.** An earlier release starts on the upgraded data and shows the same
-figures. No restore is needed. v0.2.6 and v0.2.7 can take back and bring back account imports only. v0.2.5
-and earlier know nothing of taken-back imports: they refuse a second upload of a taken-back file,
-and can't bring one back. `infra/smoke/take-back-releases.sh` checks this in CI with the
-published v0.2.3 to v0.2.7 images, going back to v0.2.7.
+figures. No restore is needed. v0.2.6 and v0.2.7 can take back and bring back account imports
+only. v0.2.5 and earlier know nothing of taken-back imports: they refuse a second upload of a
+taken-back file, and can't bring one back. `infra/smoke/take-back-releases.sh` checks this in CI
+with the published v0.2.3, v0.2.4, v0.2.5 and v0.2.7 images, going back to v0.2.7.
 
 **Long files.** One upload can have 10,000 rows. The API answers nothing else during an
 import, health checks included, so a longer one could be killed halfway. Split the file, for
