@@ -51,7 +51,7 @@ def install_warehouse_access(app: FastAPI, transformation_service: Any) -> None:
             status_code=503,
             content={
                 "error": (
-                    "The analytics warehouse is busy (another process is writing). "
+                    "The analytics warehouse is busy (something else is using it). "
                     "Retry shortly."
                 ),
                 "retry_after_seconds": RETRY_AFTER_SECONDS,

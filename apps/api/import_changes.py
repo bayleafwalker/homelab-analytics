@@ -31,6 +31,7 @@ from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.run_context import read_run_manifest
 from packages.pipelines.runs_in_force import IMPORT, find_run_in_force, import_state, is_in_force
 from packages.storage.change_record import ChangeConflict, ChangeRecord, ChangeRequest
+from packages.storage.duckdb_store import WarehouseInUseError
 from packages.storage.run_metadata import IngestionRunRecord
 
 logger = logging.getLogger("homelab_analytics.api")
@@ -38,6 +39,7 @@ logger = logging.getLogger("homelab_analytics.api")
 ALREADY_CHANGED = "This was already changed."
 NOT_YET = "This kind of import can't be taken back yet."
 _RETRY_SECONDS = (2, 5, 15, 60)
+_WAIT_SECONDS = 15.0
 _HISTORY_LIMIT = 200
 #: Files people import; readings and other telemetry are not listed.
 _FILE_DATASETS = frozenset(
@@ -62,6 +64,8 @@ class ImportChanges:
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        self._thread_lock = threading.Lock()
+        self._more_to_settle = False
 
     # -- changing ----------------------------------------------------------
 
@@ -159,10 +163,15 @@ class ImportChanges:
     def settle(self) -> bool:
         if self._transformation is None:
             return False
-        with self._lock:
+        # Not longer: this may run on the event loop, where health checks wait too.
+        if not self._lock.acquire(timeout=_WAIT_SECONDS):
+            raise WarehouseInUseError(_WAIT_SECONDS)
+        try:
             # An import taken back before its references were read needs them now.
             read_bank_references(self._service, self._transformation)
             return settle_import_changes(self._transformation, self._reporting, self._runs)
+        finally:
+            self._lock.release()
 
     def _settle_or_continue_later(self) -> bool:
         try:
@@ -175,21 +184,33 @@ class ImportChanges:
             return False
 
     def _continue_later(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
+        with self._thread_lock:
+            # A retry that is running may have read the changes before this one.
+            self._more_to_settle = True
+            if self._thread is None:
+                thread = threading.Thread(
+                    target=self._catch_up, name="import-changes", daemon=True
+                )
+                thread.start()
+                self._thread = thread
 
-        def run() -> None:
-            attempt = 0
-            while not self._stopped.wait(_RETRY_SECONDS[min(attempt, len(_RETRY_SECONDS) - 1)]):
-                attempt += 1
-                try:
-                    self.settle()
+    def _catch_up(self) -> None:
+        attempt = 0
+        while not self._stopped.wait(_RETRY_SECONDS[min(attempt, len(_RETRY_SECONDS) - 1)]):
+            attempt += 1
+            with self._thread_lock:
+                self._more_to_settle = False
+            try:
+                self.settle()
+            except Exception:
+                logger.warning("figures not updated yet; trying again", exc_info=True)
+                continue
+            with self._thread_lock:
+                if not self._more_to_settle:
+                    self._thread = None
                     return
-                except Exception:
-                    logger.warning("figures not updated yet; trying again", exc_info=True)
-
-        self._thread = threading.Thread(target=run, name="import-changes", daemon=True)
-        self._thread.start()
+        with self._thread_lock:
+            self._thread = None
 
     def start(self) -> None:
         """Finish what an earlier process was stopped in; never fails."""

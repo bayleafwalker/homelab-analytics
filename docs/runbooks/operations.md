@@ -230,7 +230,14 @@ A schedule, a watched folder or a service token does not import a taken-back fil
 **Release note, going back to v0.2.5 or earlier.** The earlier release starts on the upgraded
 data and shows the same figures. It does not know about taken-back imports, so it refuses a
 second upload of a taken-back file, and it can't bring one back. No restore is needed.
-`infra/smoke/take-back-releases.sh` checks this in CI with the published v0.2.3 to v0.2.5 images.
+This was checked for the release of v0.2.6. `infra/smoke/take-back-releases.sh` checks in CI
+that imports of the published v0.2.3 to v0.2.6 can be taken back, and the way back to v0.2.6.
+
+**Long files.** One upload can have 10,000 rows. The API answers nothing else during an
+import, health checks included, so a longer one could be killed halfway. Split the file, for
+example by year. If the API does stop in the middle of an import, the file is listed as saved,
+not yet in reports, and "Retry import" or the same upload finishes it, once. Rows are added all
+or none, but until then some reports may include them and others not.
 
 ### Upgrading an installed store to currency-separated reporting
 
