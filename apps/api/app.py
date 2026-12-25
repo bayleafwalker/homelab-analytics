@@ -28,6 +28,7 @@ from apps.api.routes.agent_routes import (
     publication_display_names,
     register_agent_routes,
 )
+from apps.api.routes.almanac_routes import register_almanac_routes
 from apps.api.routes.assistant_routes import register_assistant_routes
 from apps.api.routes.attention_record_routes import register_attention_record_routes
 from apps.api.routes.auth_routes import register_auth_routes
@@ -873,6 +874,13 @@ def create_app(
         ),
         record_auth_event=record_auth_event,
         to_jsonable=to_jsonable,
+    )
+    register_almanac_routes(
+        app,
+        reporting_service=reporting_service,
+        metadata_repository=resolved_service.metadata_repository,
+        household_timezone=household_zone(resolved_household_timezone),
+        holiday_country=container.settings.holiday_country,
     )
     register_report_routes(
         app,

@@ -18,6 +18,11 @@ from packages.shared.household_time import (
     HOUSEHOLD_TIMEZONE_ENV,
     household_zone,
 )
+from packages.shared.public_holidays import (
+    DEFAULT_HOLIDAY_COUNTRY,
+    HOLIDAY_COUNTRY_ENV,
+    holiday_country,
+)
 
 _DEPRECATED_ENV_ALIAS_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ("HOMELAB_ANALYTICS_CONFIG_BACKEND", "HOMELAB_ANALYTICS_CONTROL_PLANE_BACKEND"),
@@ -163,10 +168,13 @@ class AppSettings:
     # IANA zone for hour-of-day and calendar-date reporting (spend heatmap,
     # wallboard power buckets, morning brief dates). Storage stays UTC.
     household_timezone: str = DEFAULT_HOUSEHOLD_TIMEZONE
+    # Country whose public holidays the calendar marks.
+    holiday_country: str = DEFAULT_HOLIDAY_COUNTRY
 
     def __post_init__(self) -> None:
         # Fail at startup on a zone the host cannot load.
         household_zone(self.household_timezone)
+        object.__setattr__(self, "holiday_country", holiday_country(self.holiday_country))
 
     @property
     def resolved_household_timezone(self) -> ZoneInfo:
@@ -682,6 +690,7 @@ class AppSettings:
             warehouse_lock_retry_attempts=warehouse_lock_retry_attempts,
             warehouse_lock_retry_backoff_seconds=warehouse_lock_retry_backoff_seconds,
             household_timezone=household_timezone,
+            holiday_country=env.get(HOLIDAY_COUNTRY_ENV, ""),
         )
 
 

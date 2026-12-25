@@ -55,6 +55,27 @@
         "title": "AccountBalanceTrendRow",
         "type": "object"
       },
+      "AccountPeriods": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/Period"
+            },
+            "title": "Periods",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "periods"
+        ],
+        "title": "AccountPeriods",
+        "type": "object"
+      },
       "ActionProposalCreateModel": {
         "description": "A draft. Send the adapter-neutral names; the HA-era aliases still work.\n\nEach pair (``source_policy_id``/``policy_id``,\n``source_policy_name``/``policy_name``, ``delivery_ref``/``notification_id``)\nmay be given in either spelling; giving both with different values is a\n``422``.",
         "properties": {
@@ -1345,6 +1366,143 @@
           "path"
         ],
         "title": "AgentToolEndpointModel",
+        "type": "object"
+      },
+      "AlmanacDayResponse": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "holiday": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Holiday"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingAccount"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DayRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "known",
+              "some",
+              "none",
+              "later"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "state",
+          "missing",
+          "holiday",
+          "today",
+          "count",
+          "rows"
+        ],
+        "title": "AlmanacDayResponse",
+        "type": "object"
+      },
+      "AlmanacMonthResponse": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountPeriods"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "comparison": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Comparison"
+            },
+            "title": "Comparison",
+            "type": "object"
+          },
+          "currencies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Currencies",
+            "type": "array"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/Day"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "months": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/MonthTotals"
+              },
+              "type": "array"
+            },
+            "title": "Months",
+            "type": "object"
+          },
+          "scales": {
+            "$ref": "#/components/schemas/Scales"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "totals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Totals"
+            },
+            "title": "Totals",
+            "type": "object"
+          }
+        },
+        "required": [
+          "month",
+          "today",
+          "accounts",
+          "currencies",
+          "days",
+          "scales",
+          "months",
+          "totals",
+          "comparison"
+        ],
+        "title": "AlmanacMonthResponse",
         "type": "object"
       },
       "AnswerConfidenceSummary": {
@@ -3485,6 +3643,49 @@
         "title": "CommitmentStopRequest",
         "type": "object"
       },
+      "Comparison": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "all_accounts": {
+            "title": "All Accounts",
+            "type": "boolean"
+          },
+          "out": {
+            "title": "Out",
+            "type": "string"
+          },
+          "previous_out": {
+            "title": "Previous Out",
+            "type": "string"
+          },
+          "previous_to": {
+            "format": "date",
+            "title": "Previous To",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accounts",
+          "all_accounts",
+          "to",
+          "previous_to",
+          "out",
+          "previous_out"
+        ],
+        "title": "Comparison",
+        "type": "object"
+      },
       "ConfiguredIngestionProcessResponseModel": {
         "additionalProperties": false,
         "properties": {
@@ -4112,6 +4313,143 @@
           "columns"
         ],
         "title": "DatasetContractRequest",
+        "type": "object"
+      },
+      "Day": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "figures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayFigures"
+            },
+            "description": "Per currency; only currencies with rows. Read with the state.",
+            "title": "Figures",
+            "type": "object"
+          },
+          "holiday": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Holiday"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingAccount"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "known",
+              "some",
+              "none",
+              "later"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "state",
+          "missing",
+          "holiday",
+          "figures"
+        ],
+        "title": "Day",
+        "type": "object"
+      },
+      "DayFigures": {
+        "properties": {
+          "in": {
+            "title": "In",
+            "type": "string"
+          },
+          "moves": {
+            "description": "Rows moved between own accounts.",
+            "title": "Moves",
+            "type": "integer"
+          },
+          "moves_in": {
+            "title": "Moves In",
+            "type": "string"
+          },
+          "moves_out": {
+            "title": "Moves Out",
+            "type": "string"
+          },
+          "out": {
+            "title": "Out",
+            "type": "string"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "in",
+          "out",
+          "moves_in",
+          "moves_out",
+          "moves",
+          "rows"
+        ],
+        "title": "DayFigures",
+        "type": "object"
+      },
+      "DayRow": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "own_move": {
+            "title": "Own Move",
+            "type": "boolean"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payee",
+          "account",
+          "amount",
+          "currency",
+          "category",
+          "own_move"
+        ],
+        "title": "DayRow",
         "type": "object"
       },
       "DecisionCreateRequest": {
@@ -7118,6 +7456,24 @@
         "title": "HaStateObject",
         "type": "object"
       },
+      "Holiday": {
+        "properties": {
+          "en": {
+            "title": "En",
+            "type": "string"
+          },
+          "fi": {
+            "title": "Fi",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fi",
+          "en"
+        ],
+        "title": "Holiday",
+        "type": "object"
+      },
       "HomelabCostBenefitRequest": {
         "properties": {
           "label": {
@@ -8547,6 +8903,181 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "MissingAccount": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "known_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known From"
+          },
+          "known_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known To"
+          },
+          "known_to_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stated",
+                  "rows"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known To Basis"
+          }
+        },
+        "required": [
+          "account",
+          "known_to",
+          "known_to_basis",
+          "known_from"
+        ],
+        "title": "MissingAccount",
+        "type": "object"
+      },
+      "MonthTotals": {
+        "properties": {
+          "accounts_partly": {
+            "title": "Accounts Partly",
+            "type": "integer"
+          },
+          "accounts_total": {
+            "title": "Accounts Total",
+            "type": "integer"
+          },
+          "accounts_whole": {
+            "description": "Accounts known for every day so far.",
+            "title": "Accounts Whole",
+            "type": "integer"
+          },
+          "complete": {
+            "description": "The month is over and every account knows it.",
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None: not known.",
+            "title": "In"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "moves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moves"
+          },
+          "moves_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moves In"
+          },
+          "moves_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moves Out"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          }
+        },
+        "required": [
+          "in",
+          "out",
+          "net",
+          "moves_in",
+          "moves_out",
+          "moves",
+          "rows",
+          "accounts_whole",
+          "accounts_partly",
+          "accounts_total",
+          "complete",
+          "month"
+        ],
+        "title": "MonthTotals",
         "type": "object"
       },
       "MonthlyCashflowByCounterpartyResponse": {
@@ -10146,6 +10677,36 @@
           "entry_digest"
         ],
         "title": "PackVersionModel",
+        "type": "object"
+      },
+      "Period": {
+        "properties": {
+          "basis": {
+            "description": "rows: known up to the file's last row only.",
+            "enum": [
+              "stated",
+              "rows"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "basis"
+        ],
+        "title": "Period",
         "type": "object"
       },
       "PlatformPackModel": {
@@ -12248,6 +12809,30 @@
         "title": "RunMutationResponseModel",
         "type": "object"
       },
+      "Scales": {
+        "properties": {
+          "day": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Day",
+            "type": "object"
+          },
+          "month": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Month",
+            "type": "object"
+          }
+        },
+        "required": [
+          "day",
+          "month"
+        ],
+        "title": "Scales",
+        "type": "object"
+      },
       "ScenarioCompareSetRequest": {
         "properties": {
           "label": {
@@ -13439,6 +14024,121 @@
           "execution"
         ],
         "title": "TerminalExecutionResponseModel",
+        "type": "object"
+      },
+      "Totals": {
+        "properties": {
+          "accounts_partly": {
+            "title": "Accounts Partly",
+            "type": "integer"
+          },
+          "accounts_total": {
+            "title": "Accounts Total",
+            "type": "integer"
+          },
+          "accounts_whole": {
+            "description": "Accounts known for every day so far.",
+            "title": "Accounts Whole",
+            "type": "integer"
+          },
+          "complete": {
+            "description": "The month is over and every account knows it.",
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None: not known.",
+            "title": "In"
+          },
+          "moves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moves"
+          },
+          "moves_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moves In"
+          },
+          "moves_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moves Out"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          }
+        },
+        "required": [
+          "in",
+          "out",
+          "net",
+          "moves_in",
+          "moves_out",
+          "moves",
+          "rows",
+          "accounts_whole",
+          "accounts_partly",
+          "accounts_total",
+          "complete"
+        ],
+        "title": "Totals",
         "type": "object"
       },
       "TransactionAnomaliesRecordResponse": {
@@ -22850,6 +23550,92 @@
           }
         },
         "summary": "Get Affordability Ratios"
+      }
+    },
+    "/reports/almanac/day": {
+      "get": {
+        "operationId": "get_almanac_day_reports_almanac_day_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlmanacDayResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Almanac Day"
+      }
+    },
+    "/reports/almanac/month": {
+      "get": {
+        "operationId": "get_almanac_month_reports_almanac_month_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlmanacMonthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Almanac Month"
       }
     },
     "/reports/attention-items": {
