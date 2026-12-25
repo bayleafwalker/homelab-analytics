@@ -19,6 +19,7 @@ _SPEND_MARTS = [
     "mart_household_cost_model",
     "mart_cost_trend_12m",
     "mart_affordability_ratios",
+    "mart_almanac_transaction",
 ]
 #: Built from spend by category; refreshed only once there is a budget.
 _BUDGET_MARTS = [

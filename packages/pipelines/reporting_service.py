@@ -13,6 +13,12 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from psycopg.errors import InvalidTextRepresentation
 
+from packages.domains.finance.pipelines.almanac_marts import (
+    ACCOUNT_COVERAGE_ORDER,
+    ALMANAC_TRANSACTION_ORDER,
+    MART_ACCOUNT_COVERAGE_TABLE,
+    MART_ALMANAC_TRANSACTION_TABLE,
+)
 from packages.domains.finance.pipelines.budget_models import (
     MART_BUDGET_ENVELOPE_DRIFT_TABLE,
     MART_BUDGET_PROGRESS_CURRENT_TABLE,
@@ -162,6 +168,8 @@ _OVERVIEW_COMPOSITION_MARTS = frozenset({
     # What the published totals leave out goes out with them, also for a source
     # that is configured to publish a chosen list.
     MART_OWN_ACCOUNT_TRANSFERS_TABLE,
+    MART_ACCOUNT_COVERAGE_TABLE,
+    MART_ALMANAC_TRANSACTION_TABLE,
     # Categories change these; without a push here they would stay as they
     # were when a saved category first published them.
     MART_HOUSEHOLD_COST_MODEL_TABLE,
@@ -513,6 +521,28 @@ class ReportingService:
                 ("counterparty_name = %s", counterparty_name),
             ),
             "ORDER BY booking_month, counterparty_name, currency",
+        )
+
+    def get_account_coverage(self) -> list[dict[str, Any]]:
+        return self._fetch_published_or_fallback(
+            MART_ACCOUNT_COVERAGE_TABLE,
+            lambda: self._read_mart(MART_ACCOUNT_COVERAGE_TABLE),
+            ("", []),
+            f"ORDER BY {ACCOUNT_COVERAGE_ORDER}",
+        )
+
+    def get_almanac_transactions(
+        self, *, from_date: date, to_date: date
+    ) -> list[dict[str, Any]]:
+        return self._fetch_published_or_fallback(
+            MART_ALMANAC_TRANSACTION_TABLE,
+            lambda: self._read_mart(
+                MART_ALMANAC_TRANSACTION_TABLE, from_date=from_date, to_date=to_date
+            ),
+            _build_where_clause(
+                ("booked_at >= %s", from_date), ("booked_at <= %s", to_date)
+            ),
+            f"ORDER BY {ALMANAC_TRANSACTION_ORDER}",
         )
 
     def get_own_account_transfers(self, *, month: str | None = None) -> list[dict[str, Any]]:

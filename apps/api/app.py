@@ -107,6 +107,7 @@ from packages.domains.finance.pipelines.budget_service import BudgetService
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
 from packages.domains.finance.pipelines.loan_service import LoanService
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
+from packages.pipelines.almanac_reporting import catch_up_almanac
 from packages.pipelines.composition.builtin_packs import BUILTIN_CAPABILITY_PACKS
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
 from packages.pipelines.promotion import (
@@ -583,6 +584,11 @@ def create_app(
         if ha_mqtt_publisher is not None:
             ha_mqtt_publisher.start()
         import_changes.start()
+        if transformation_service is not None:
+            try:
+                catch_up_almanac(transformation_service, reporting_service)
+            except Exception:  # Never keeps the app from starting.
+                logger.warning("calendar not filled yet", exc_info=True)
         yield
         import_changes.stop()
         if ha_bridge is not None:

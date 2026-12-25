@@ -7,6 +7,10 @@ publication refresh registry.
 
 from __future__ import annotations
 
+from packages.domains.finance.pipelines.almanac_marts import (
+    refresh_account_coverage,
+    refresh_almanac_transactions,
+)
 from packages.domains.finance.pipelines.own_account_transfers import (
     refresh_own_account_transfers,
 )
@@ -50,6 +54,8 @@ from packages.pipelines.transformation_refresh_registry import (
 FINANCE_PUBLICATION_REFRESH_HANDLERS: dict[str, PublicationRefreshHandler] = {
     "mart_monthly_cashflow": StoreRefreshHandler(refresh_monthly_cashflow),
     "mart_own_account_transfers": StoreRefreshHandler(refresh_own_account_transfers),
+    "mart_account_coverage": StoreRefreshHandler(refresh_account_coverage),
+    "mart_almanac_transaction": StoreRefreshHandler(refresh_almanac_transactions),
     "mart_monthly_cashflow_by_counterparty": StoreRefreshHandler(refresh_monthly_cashflow_by_counterparty),
     "mart_spend_by_category_monthly": StoreRefreshHandler(refresh_spend_by_category_monthly),
     "mart_recent_large_transactions": StoreRefreshHandler(refresh_recent_large_transactions),
