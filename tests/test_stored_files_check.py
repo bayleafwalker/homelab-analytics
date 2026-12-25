@@ -1,0 +1,110 @@
+"""``check-stored-files``: yes or no per import that counts, and no contents."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from apps.worker.main import main
+from packages.storage.change_record import ChangeRequest
+from packages.storage.run_metadata import IngestionRunCreate, IngestionRunStatus
+from packages.storage.runtime import build_blob_store, build_run_metadata_store
+from tests.test_overlapping_file_kinds import op_export, plain
+from tests.test_worker_backup_restore import _settings
+
+HEADER = ("booked_at", "account_id", "counterparty_name", "amount", "currency", "description")
+
+
+def _check(settings) -> tuple[int, dict, str]:
+    out, err = io.StringIO(), io.StringIO()
+    code = main(["check-stored-files"], stdout=out, stderr=err, settings=settings)
+    return code, json.loads(out.getvalue()), out.getvalue() + err.getvalue()
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {str(p): p.read_bytes() for p in (root / "landing").rglob("*") if p.is_file()}
+
+
+def _store(settings, run_id: str, source: bytes, *, header=HEADER, canonical: bytes | None = None):
+    """As an earlier release stored it, with none of today's checks."""
+    blobs = build_blob_store(settings)
+    manifest: dict = {}
+    if canonical is not None:
+        manifest["canonical_path"] = blobs.write_bytes(f"x/{run_id}/canonical.csv", canonical)
+    runs = build_run_metadata_store(settings)
+    return runs.create_run(
+        IngestionRunCreate(
+            run_id=run_id,
+            source_name="test",
+            dataset_name="account_transactions",
+            file_name=f"{run_id}.csv",
+            raw_path=blobs.write_bytes(f"x/{run_id}/{run_id}.csv", source),
+            manifest_path=blobs.write_bytes(
+                f"x/{run_id}/manifest.json", json.dumps(manifest).encode()
+            ),
+            sha256=hashlib.sha256(source).hexdigest(),
+            row_count=1,
+            header=header,
+            status=IngestionRunStatus.LANDED,
+            passed=True,
+        )
+    )
+
+
+def test_intact_files_pass_and_nothing_is_written(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    _store(settings, "plain", plain("2026-01-05"))
+    _store(settings, "export", op_export("2026-02-05"), canonical=plain("2026-02-05"))
+    _store(settings, "loan", b"loan_id\nL1\n", header=("loan_id",))
+    before = _files(tmp_path)
+    code, result, _ = _check(settings)
+    assert (code, result["status"], result["imports_checked"]) == (0, "ok", 3)
+    assert _files(tmp_path) == before
+
+
+@pytest.mark.parametrize(
+    ("damage", "said"),
+    [
+        ("original gone", {"original_unchanged": False, "booked_rows_readable": False}),
+        ("original changed", {"original_unchanged": False, "booked_rows_readable": True}),
+        ("manifest gone", {"manifest_readable": False, "overlap_check_reads_it": False}),
+        ("nan", {"original_unchanged": True, "amounts_and_dates_valid": False}),
+        ("too large", {"original_unchanged": True, "amounts_and_dates_valid": False}),
+    ],
+)
+def test_a_damaged_import_is_named_without_its_contents(
+    tmp_path: Path, damage: str, said: dict[str, bool]
+) -> None:
+    settings = _settings(tmp_path)
+    _store(settings, "good", plain("2026-01-05"))
+    source = plain("2026-02-05")
+    if damage in ("nan", "too large"):
+        source = source.replace(b"-7.00", b"NaN" if damage == "nan" else b"1e30")
+    run = _store(settings, "bad", source)
+    if damage == "original gone":
+        Path(run.raw_path).unlink()
+    elif damage == "original changed":
+        Path(run.raw_path).write_bytes(source.replace(b"-7.00", b"-8.00"))
+    elif damage == "manifest gone":
+        Path(run.manifest_path).unlink()
+    code, result, printed = _check(settings)
+    assert (code, result["imports_failed"]) == (1, ["bad"])
+    entry = next(e for e in result["imports"] if e["run_id"] == "bad")
+    assert {key: entry[key] for key in said} == said
+    for secret in ("Plain Shop", "-7.00", "bad.csv", "2026-02-05"):
+        assert secret not in printed
+
+
+def test_an_import_taken_back_is_not_checked(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    run = _store(settings, "bad", plain("2026-01-05"))
+    Path(run.raw_path).unlink()
+    assert _check(settings)[0] == 1
+    build_run_metadata_store(settings).record_change(
+        ChangeRequest(target_kind="import", target_id="bad", value={"in_force": False}, actor="t", request_id="r1")
+    )
+    assert _check(settings)[0] == 0
