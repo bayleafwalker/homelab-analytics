@@ -136,6 +136,10 @@ class DuckDBStore:
     """Thin wrapper around a DuckDB connection providing SCD-2 helpers."""
 
     def __init__(self, connection: duckdb.DuckDBPyConnection) -> None:
+        # DuckDB 1.5.1 and 2.0.0 return no row for ORDER BY ... DESC LIMIT when
+        # the largest values of a table were deleted, as when the newest month
+        # is taken back. This is the optimizer rule that skips them wrongly.
+        connection.execute("SET disabled_optimizers = 'row_group_pruner'")
         self._con = connection
         self._transaction_owner: int | None = None
 
