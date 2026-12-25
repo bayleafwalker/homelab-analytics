@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,11 @@ from packages.domains.finance.pipelines.subscription_service import Subscription
 from packages.pipelines import promotion_registry
 from packages.pipelines.reporting_service import ReportingAccessMode, ReportingService
 from packages.pipelines.transformation_service import TransformationService
+from packages.pipelines.warehouse_session import (
+    MODE_READ_WRITE,
+    WarehouseSessionManager,
+    WarehouseSessionTransformationService,
+)
 from packages.storage.duckdb_store import DuckDBStore, WarehouseBusyError
 from packages.storage.ingestion_config import IngestionConfigRepository
 from packages.storage.run_metadata import RunMetadataRepository
@@ -36,6 +42,21 @@ UPLOADS = {
 }
 
 
+class _OneThreadAtATime(WarehouseSessionManager):
+    """The app's rule for its warehouse connection, over the install's own store."""
+
+    def __init__(self, install: Install, runs: RunMetadataRepository) -> None:
+        super().__init__(
+            install.root / "unused.duckdb",
+            lambda store, _: TransformationService(store, run_metadata_store=runs),
+        )
+        self._service = self._build_service(install.warehouse, False)
+        self._mode = MODE_READ_WRITE
+
+    def _close_locked(self) -> None:
+        """The store outlives the process, and reopening it per request takes long."""
+
+
 class Install:
     """One install; ``client()`` is a fresh API process over the same storage."""
 
@@ -48,7 +69,7 @@ class Install:
         landing = self.root / "landing"
         runs = RunMetadataRepository(self.root / "runs.db")
         control_plane = IngestionConfigRepository(self.root / "config.db")
-        transformation = TransformationService(self.warehouse, run_metadata_store=runs)
+        transformation: Any = WarehouseSessionTransformationService(_OneThreadAtATime(self, runs))
         app = create_app(
             AccountTransactionService(landing_root=landing, metadata_repository=runs),
             subscription_service=SubscriptionService(

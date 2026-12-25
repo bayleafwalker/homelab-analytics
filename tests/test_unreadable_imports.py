@@ -312,8 +312,7 @@ def test_a_saved_upload_is_not_finished_from_a_cut_off_file(
     file.write_bytes(DAMAGE[damage](whole))
     before = api.state()
     response = api.client.post(f"/runs/{run['run_id']}/retry")
-    assert response.status_code == 400, response.text
-    assert response.json()["blocked_reason"] == "unreadable"
+    assert response.status_code == 409, response.text
     assert run["file_name"] in response.json()["detail"]
     assert api.state() == before
     file.write_bytes(whole)

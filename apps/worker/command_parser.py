@@ -139,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     restore_parser.add_argument("backup_dir")
     restore_parser.add_argument("--force", action="store_true")
     subparsers.add_parser("copy-s3-files")
+    subparsers.add_parser("check-stored-files")
     upgrade_reporting_parser = subparsers.add_parser("upgrade-reporting")
     upgrade_reporting_parser.add_argument("--check", action="store_true")
     upgrade_warehouse_parser = subparsers.add_parser("upgrade-warehouse")

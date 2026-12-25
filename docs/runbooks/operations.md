@@ -208,6 +208,13 @@ holds the data as it was before the first attempt, so anything imported since is
 The previous release also runs on the upgraded file, so a restore is only needed if the file
 itself is wrong. Delete the copy once the upgraded install is confirmed.
 
+### Checking the stored files
+
+`homelab-analytics-worker check-stored-files` reads the stored file of every import that counts.
+It prints yes or no per import id, nothing from the files, and exits with 1 if one is missing,
+changed or has rows that can't be booked. It changes no file and no import. Run it with the
+installed release before an upgrade, and after a restore. Restore a failed file from a backup; if it is gone for good, take that import back.
+
 ### Taking back an import
 
 An account, loan, budget, subscription or contract-price import can be taken back from its
