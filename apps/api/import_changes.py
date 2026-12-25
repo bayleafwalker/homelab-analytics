@@ -15,16 +15,13 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
     UploadRefused,
 )
-from packages.domains.finance.pipelines.account_transactions import (
-    load_canonical_transactions_bytes,
-)
 from packages.domains.finance.pipelines.bank_references import read_bank_references
 from packages.pipelines.account_overlap import (
-    PUT_FILES_BACK,
     UNREADABLE,
     books_accounts,
-    describe_import,
     overlap_refusal,
+    own_file_refusal,
+    read_stored_files,
 )
 from packages.pipelines.import_changes import (
     can_be_taken_back,
@@ -179,18 +176,19 @@ class ImportChanges:
 
     def _unreadable(self, run: IngestionRunRecord) -> UploadRefused:
         return UploadRefused(
-            f"Nothing was changed: the stored file of {describe_import(run, [])}, "
-            f"can't be read, so it can't be brought back. {PUT_FILES_BACK}",
-            reason=UNREADABLE,
+            own_file_refusal(run, "it can't be brought back"), reason=UNREADABLE
         )
 
     def _refuse_overlap(self, run: IngestionRunRecord) -> None:
         try:
-            source, canonical, converted = self._stored_files(run)
+            stored = read_stored_files(run, self._service.blob_store)
+            if stored.source is None:
+                raise FileNotFoundError(run.run_id)
         except Exception as exc:  # Every store raises its own type.
             logger.warning("import cannot be brought back", exc_info=True)
             raise self._unreadable(run) from exc
-        if converted and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
+        source, canonical = stored.source, stored.canonical
+        if stored.converted and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
             self._service.refuse_conflicting_bookings(source, canonical)
             return
         refusal = overlap_refusal(
@@ -198,15 +196,6 @@ class ImportChanges:
         )
         if refusal is not None:
             raise UploadRefused(refusal.message, refusal.run_id, refusal.reason)
-
-    def _stored_files(self, run: IngestionRunRecord) -> tuple[bytes, bytes, bool]:
-        """The upload, what is booked from it, and whether they differ; raises if unreadable."""
-        store = self._service.blob_store
-        canonical_path = read_run_manifest(store, run.manifest_path).get("canonical_path")
-        source = store.read_bytes(run.raw_path)
-        canonical = store.read_bytes(canonical_path) if canonical_path else source
-        load_canonical_transactions_bytes(canonical)
-        return source, canonical, bool(canonical_path)
 
     # -- figures -----------------------------------------------------------
 
@@ -278,10 +267,9 @@ class ImportChanges:
                 and not self._kept_file_readable(run)
             )
         try:
-            self._stored_files(run)
+            return read_stored_files(run, self._service.blob_store).source is None
         except Exception:  # Every store raises its own type.
             return True
-        return False
 
     def blocked_by(self, run: IngestionRunRecord) -> str | None:
         """The import in the way of a refused one, to offer taking it back."""

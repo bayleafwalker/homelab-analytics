@@ -76,9 +76,10 @@ export function UnreadableFileNotice({ run }) {
   return (
     <div className="panel section" data-testid="file-unreadable">
       <p>
+        The stored file of this import can&apos;t be read.{" "}
         {isAccountFile(run)
-          ? "The stored file of this import can't be read. What it added is still in your figures, but new account imports may be refused until the file is back."
-          : "The stored file of this import can't be read, so none of its rows are in your figures."}
+          ? `${run.awaiting_reports ? "" : "What it added is still in your figures. "}New account imports may be refused until the file is back.`
+          : "None of its rows are in your figures."}
       </p>
       <WaysToPutFilesBack />
     </div>

@@ -23,6 +23,7 @@ from packages.domains.finance.pipelines.account_transactions import (
     load_canonical_transactions_bytes,
 )
 from packages.domains.finance.pipelines.op_account_export import is_op_export
+from packages.pipelines.stored_files import read_whole_files
 
 if TYPE_CHECKING:  # The landing service imports this module.
     from packages.storage.blob import BlobStore
@@ -98,6 +99,13 @@ def blocked_reason(run: IngestionRunRecord) -> str | None:
     return UNREADABLE if any(i.code == UNREADABLE_ISSUE for i in run.issues) else None
 
 
+def own_file_refusal(run: IngestionRunRecord, consequence: str) -> str:
+    return (
+        f"Nothing was changed: the stored file of {describe_import(run, [])}, "
+        f"can't be read, so {consequence}. {PUT_FILES_BACK}"
+    )
+
+
 def describe_import(run: IngestionRunRecord, rows: list[CanonicalTransaction]) -> str:
     """For example "export.csv, imported 24 Dec 2026 under Joint"."""
     day = f"{run.created_at.day} {run.created_at:%b %Y}"
@@ -129,6 +137,23 @@ def unbookable_reason(booking_bytes: bytes) -> str | None:
         "Nothing was imported: this file cannot be read as account transactions. "
         "Save it as a CSV with ISO dates and ordinary amounts and upload that."
     )
+
+
+@dataclass(frozen=True)
+class StoredFiles:
+    #: The upload, or None if it is gone and only its converted copy is left.
+    source: bytes | None
+    #: What is booked: the converted copy, or the upload itself.
+    canonical: bytes
+    converted: bool
+    rows: list[CanonicalTransaction]
+
+
+def read_stored_files(run: IngestionRunRecord, blob_store: BlobStore) -> StoredFiles:
+    """The files of an account import; raises unless they are whole."""
+    files = read_whole_files(run, blob_store)
+    rows = load_canonical_transactions_bytes(files.canonical)
+    return StoredFiles(files.source, files.canonical, files.converted, rows)
 
 
 def booked_rows(
@@ -277,19 +302,11 @@ def _export_over_plain(
 def _read_run(
     run: IngestionRunRecord, blob_store: BlobStore
 ) -> tuple[bool, list[CanonicalTransaction]]:
-    manifest = json.loads(blob_store.read_bytes(run.manifest_path).decode("utf-8"))
-    canonical_path = manifest.get("canonical_path")
-    rows = load_canonical_transactions_bytes(
-        blob_store.read_bytes(canonical_path or run.raw_path)
-    )
-    try:
-        export = is_op_export(blob_store.read_bytes(run.raw_path))
-    except Exception:
-        if not canonical_path:
-            raise
-        # The original is gone: only an export has a reference on every row.
-        export = all(row.provider_transaction_ref for row in rows)
-    return export, rows
+    stored = read_stored_files(run, blob_store)
+    if stored.source is not None:
+        return is_op_export(stored.source), stored.rows
+    # The original is gone: only an export has a reference on every row.
+    return all(row.provider_transaction_ref for row in stored.rows), stored.rows
 
 
 def _load_entry(

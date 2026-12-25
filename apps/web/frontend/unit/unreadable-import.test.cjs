@@ -249,6 +249,17 @@ test("the page of an import whose file is gone does not take it back in one clic
   assert.doesNotMatch(html, /action="\/runs\/lost\/take-back"/);
 });
 
+test("an unreadable import is not offered to be run again", async () => {
+  const recovery = { retry_supported: true, retry_kind: "account_transactions" };
+  const whole = { ...LOST, recovery, awaiting_reports: true, file_unreadable: false };
+  assert.match(await app({}, [whole]).run("lost"), /action="\/runs\/lost\/retry"/);
+  for (const awaiting_reports of [true, false]) {
+    const site = app({}, [{ ...LOST, recovery, awaiting_reports }]);
+    assert.doesNotMatch(await site.run("lost"), /\/lost\/retry"|Nothing is lost/);
+    assert.doesNotMatch(await site.summary("lost"), /\/lost\/retry"|Nothing is lost/);
+  }
+});
+
 test("the page before the change says it can't be undone", async () => {
   const preview = { rows_changed: 1, rows_unchanged: 0, months: [] };
   const site = app({ getImportChangePreview: async () => ({ preview, refusal: null }) });

@@ -207,3 +207,31 @@ def test_a_configured_upload_by_binding_is_shown_as_waiting(package: str | None)
     imports._recovery = lambda run, context: {"retry_kind": "configured_csv"}
     imports._config = SimpleNamespace(find_source_asset_by_binding=lambda **_: asset)
     assert imports._promotable(None) is (package is not None)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("kind", sorted(UPLOADS))
+def test_a_saved_file_that_was_cut_is_not_imported_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    target, loader = (
+        (TransformationService, "load_transactions")
+        if kind == "account"
+        else (promotion_registry, "load_imported_file")
+    )
+    _fail_once(monkeypatch, target, loader, WarehouseBusyError("w", 4, RuntimeError("locked")))
+    run_id = _upload(client, kind).json()["run"]["run_id"]
+    stored = tmp_path / "landing" / _run(client, run_id)["raw_path"]
+    whole = stored.read_bytes()
+    stored.write_bytes(whole[: whole.rindex(b"\n", 0, -1) + 1])
+
+    refused = client.post(f"/runs/{run_id}/retry")
+    assert refused.status_code == 409, refused.text
+    assert "can't be read" in refused.text
+    assert len(client.get("/runs").json()["runs"]) == 1
+    assert _run(client, run_id)["awaiting_reports"] is True
+
+    stored.write_bytes(whole)
+    assert client.post(f"/runs/{run_id}/retry").status_code < 300
+    assert _run(client, run_id)["awaiting_reports"] is False

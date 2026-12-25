@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -18,10 +17,13 @@ from packages.domains.finance.pipelines.op_account_export import (
     is_op_export,
 )
 from packages.pipelines.account_overlap import (
+    UNREADABLE,
     UnreadableImports,
     booked_rows,
     next_step,
     overlap_refusal,
+    own_file_refusal,
+    read_stored_files,
 )
 from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
 from packages.pipelines.run_context import RunControlContext
@@ -196,14 +198,12 @@ class AccountTransactionService:
         if not run.passed:
             return []
 
-        source_locator = run.raw_path
-        manifest = json.loads(self.blob_store.read_bytes(run.manifest_path).decode("utf-8"))
-        canonical_path = manifest.get("canonical_path")
-        if canonical_path:
-            source_locator = canonical_path
-
-        source_bytes = self.blob_store.read_bytes(source_locator)
-        return load_canonical_transactions_bytes(source_bytes)
+        try:
+            return read_stored_files(run, self.blob_store).rows
+        except Exception as exc:  # Every store raises its own type.
+            raise UploadRefused(
+                own_file_refusal(run, "its rows can't be imported"), reason=UNREADABLE
+            ) from exc
 
     def get_monthly_cashflow(self, run_id: str) -> list[MonthlyCashflowSummary]:
         return summarize_monthly_cashflow(self.get_canonical_transactions(run_id))

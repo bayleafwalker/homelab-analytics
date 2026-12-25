@@ -87,7 +87,7 @@ export default async function RunDetailPage({ params, searchParams }) {
   const contextRows = contextEntries(run.context);
   const retrySupported = Boolean(run.recovery?.retry_supported);
   const canChange = user.role !== "reader";
-  const canRetry = retrySupported && canChange && !run.taken_back;
+  const canRetry = retrySupported && canChange && !run.taken_back && !run.file_unreadable;
   const blockedBy = await getBlockingRun(run.blocked_by_run_id || searchParams?.blocked_by);
   const blockedReason = run.blocked_by_run_id
     ? run.blocked_reason
