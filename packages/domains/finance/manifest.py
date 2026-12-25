@@ -68,7 +68,10 @@ FINANCE_PACK = CapabilityPack(
             schema_name="monthly_cashflow",
             schema_version="2.0.0",
             display_name="Monthly Cashflow",
-            description="Aggregated monthly income and expense summary from account transactions.",
+            description=(
+                "Aggregated monthly income and expense summary from account transactions, "
+                "leaving out moves between two imported accounts of the household."
+            ),
             visibility="public",
             lineage_required=True,
             retention_policy="indefinite",

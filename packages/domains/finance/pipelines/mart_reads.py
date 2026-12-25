@@ -16,6 +16,10 @@ from packages.domains.finance.pipelines.loan_models import (
     MART_LOAN_REPAYMENT_VARIANCE_TABLE,
     MART_LOAN_SCHEDULE_PROJECTED_TABLE,
 )
+from packages.domains.finance.pipelines.own_account_transfers import (
+    MART_OWN_ACCOUNT_TRANSFERS_TABLE,
+    get_own_account_transfers,
+)
 from packages.domains.finance.pipelines.subscription_models import (
     MART_SUBSCRIPTION_SUMMARY_TABLE,
     MART_UPCOMING_FIXED_COSTS_30D_TABLE,
@@ -67,6 +71,7 @@ FINANCE_MART_READERS: dict[str, MartReader] = {
     MART_RECENT_LARGE_TRANSACTIONS_TABLE: get_recent_large_transactions,
     MART_ACCOUNT_BALANCE_TREND_TABLE: get_account_balance_trend,
     MART_SPEND_BY_WEEKDAY_HOUR_TABLE: get_spend_by_weekday_hour,
+    MART_OWN_ACCOUNT_TRANSFERS_TABLE: get_own_account_transfers,
     MART_TRANSACTION_ANOMALIES_CURRENT_TABLE: get_transaction_anomalies_current,
     TRANSFORMATION_AUDIT_TABLE: get_transformation_audit,
     MART_SUBSCRIPTION_SUMMARY_TABLE: get_subscription_summary,

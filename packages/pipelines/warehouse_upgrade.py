@@ -15,6 +15,12 @@ installed warehouse. This step:
    republishes them;
 4. leaves a marker while it works, so an interrupted run is repeated.
 
+After that, and also on a current warehouse, it reads the bank references of
+imports that were loaded without them from the kept files, and rebuilds and
+republishes the totals. This part never keeps the app from starting: until it
+succeeds, transfers between own accounts stay counted. It adds rows to two tables
+of its own (``bank_references``), so it needs no copy.
+
 Only derived marts are rebuilt. Fact and dimension rows are never rewritten.
 """
 
@@ -28,6 +34,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from packages.domains.finance.pipelines.account_transaction_service import (
+    AccountTransactionService,
+)
+from packages.domains.finance.pipelines.bank_references import (
+    BANK_REFERENCE_RUN_TABLE,
+    read_bank_references,
+    unread_runs,
+)
+from packages.pipelines.household_packages import get_builtin_transformation_package_spec
 from packages.pipelines.reporting_service import ReportingAccessMode, ReportingService
 from packages.pipelines.reporting_upgrade import legacy_published_relations, run_upgrade
 from packages.pipelines.transformation_service import TransformationService
@@ -35,6 +50,7 @@ from packages.shared.settings import AppSettings
 from packages.storage.duckdb_store import DuckDBStore
 from packages.storage.postgres_reporting import PostgresReportingStore
 from packages.storage.postgres_support import connect_with_retry
+from packages.storage.runtime import build_blob_store, build_run_metadata_store
 
 CHARGE_MARTS = ("mart_subscription_summary", "mart_upcoming_fixed_costs_30d")
 #: Columns added after the first deployed release. Anything else missing is drift.
@@ -190,6 +206,20 @@ def _copy_warehouse(warehouse: Path) -> Path:
     return copy
 
 
+def _published_tables(target: tuple[str, str], names: list[str]) -> list[str]:
+    dsn, schema = target
+    with connect_with_retry(dsn) as connection:
+        found = {
+            row[0]
+            for row in connection.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = %s AND table_name = ANY(%s)",
+                (schema, names),
+            ).fetchall()
+        }
+    return [name for name in names if name in found]
+
+
 def _rebuild_charge_marts(warehouse: Path, target: tuple[str, str] | None) -> None:
     store = DuckDBStore.open(str(warehouse))
     try:
@@ -199,15 +229,7 @@ def _rebuild_charge_marts(warehouse: Path, target: tuple[str, str] | None) -> No
             return
         dsn, schema = target
         publisher = PostgresReportingStore(dsn, schema=schema)
-        with connect_with_retry(dsn) as connection:
-            published = [
-                row[0]
-                for row in connection.execute(
-                    "SELECT table_name FROM information_schema.tables "
-                    "WHERE table_schema = %s AND table_name = ANY(%s)",
-                    (schema, list(CHARGE_MARTS)),
-                ).fetchall()
-            ]
+        published = _published_tables(target, list(CHARGE_MARTS))
         ReportingService(
             service,
             publication_store=publisher,
@@ -278,6 +300,88 @@ def _upgrade(settings: AppSettings, check_only: bool, receipt: dict[str, Any]) -
     receipt["status"] = "upgraded"
 
 
+def _account_service(settings: AppSettings) -> AccountTransactionService | None:
+    if (
+        settings.resolved_control_plane_backend == "sqlite"
+        and not settings.resolved_config_database_path.is_file()
+    ):
+        return None  # Nothing was ever imported; do not create the file here.
+    return AccountTransactionService(
+        landing_root=settings.landing_root,
+        metadata_repository=build_run_metadata_store(settings),
+        blob_store=build_blob_store(settings),
+    )
+
+
+def _read_run_ids(warehouse: Path) -> set[str]:
+    store = DuckDBStore.open(str(warehouse))
+    try:
+        if BANK_REFERENCE_RUN_TABLE not in _columns(store):
+            return set()
+        rows = store.fetchall(f"SELECT run_id FROM {BANK_REFERENCE_RUN_TABLE}")
+        return {str(row[0]) for row in rows}
+    finally:
+        store.close()
+
+
+def _link_earlier_imports(
+    settings: AppSettings, check_only: bool, receipt: dict[str, Any]
+) -> None:
+    """Give imports loaded by an earlier release the same transfer links."""
+    warehouse = Path(settings.resolved_analytics_database_path)
+    service = _account_service(settings)
+    if service is None:
+        return
+    pending = unread_runs(service, _read_run_ids(warehouse))
+    marker = warehouse.with_name(warehouse.name + ".transfer-links-in-progress")
+    if not (pending or marker.exists()):
+        return
+    if check_only:
+        receipt["imports_to_read"] = len(pending)
+        return
+    # Reading is saved per import; the marker makes an interrupted rebuild or
+    # publication happen again although every import is then already read.
+    repeat = marker.exists()
+    marker.touch()
+    target = _postgres_target(settings)
+    store = DuckDBStore.open(str(warehouse))
+    try:
+        transformation = TransformationService(store)
+        read, unreadable = read_bank_references(service, transformation)
+        receipt["imports_read"] = len(read)
+        if unreadable:
+            receipt["imports_unreadable"] = unreadable
+        if not (read or repeat):
+            marker.unlink()
+            return
+        accounts, budgets = (
+            get_builtin_transformation_package_spec(package)
+            for package in ("builtin_account_transactions", "builtin_budgets")
+        )
+        refreshed = transformation.refresh_publications(
+            (*accounts.refresh_publication_keys, *budgets.refresh_publication_keys)
+        )
+        reporting = ReportingService(
+            transformation,
+            publication_store=(
+                PostgresReportingStore(target[0], schema=target[1]) if target else None
+            ),
+            access_mode=(
+                ReportingAccessMode.PUBLISHED if target else ReportingAccessMode.WAREHOUSE
+            ),
+        )
+        if target is not None:
+            published = _published_tables(target, refreshed)
+            if "mart_monthly_cashflow" in published:
+                published = list(dict.fromkeys(("mart_own_account_transfers", *published)))
+            reporting.publish_publications(published)
+        # As after an import: the newest month's snapshot shows the same totals.
+        reporting.capture_publication_snapshots(refreshed)
+    finally:
+        store.close()
+    marker.unlink()
+
+
 def run_warehouse_upgrade(
     settings: AppSettings, *, check_only: bool = False
 ) -> tuple[int, dict[str, Any]]:
@@ -291,4 +395,9 @@ def run_warehouse_upgrade(
     except Exception as exc:  # noqa: BLE001 - reported in the receipt
         receipt.update(status="incomplete", error=f"{type(exc).__name__}: {exc}")
         return 1, receipt
+    if receipt["status"] in ("current", "upgraded"):
+        try:
+            _link_earlier_imports(settings, check_only, receipt)
+        except Exception as exc:  # noqa: BLE001 - the app works without the links
+            receipt["transfer_links_error"] = f"{type(exc).__name__}: {exc}"
     return 0, receipt

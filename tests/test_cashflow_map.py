@@ -12,7 +12,6 @@ from packages.domains.finance.pipelines.account_transaction_service import Accou
 from packages.domains.finance.pipelines.cashflow_map import (
     build_cashflow_map,
     cashflow_map_window,
-    match_internal_transfers,
 )
 from packages.domains.finance.pipelines.transformation_transactions import (
     refresh_monthly_cashflow,
@@ -59,23 +58,36 @@ def _cat(month: str, name: str, amount: str, category: str | None = None) -> dic
 
 
 def _fixture() -> tuple[list[dict[str, object]], list[dict[str, object]], list[dict[str, object]]]:
-    monthly = [_monthly(m, "3500.00", "1300.00") for m in MONTHS]
+    # Published totals already leave out moves between own accounts.
+    monthly = [_monthly(m, "3000.00", "800.00") for m in MONTHS]
     counterparty = []
     category = []
     for month in MONTHS:
         counterparty += [
             _cp(month, "Employer", income="3000.00"),
-            _cp(month, "Own savings account", income="500.00"),
-            _cp(month, "Transfer to savings", expense="500.00"),
             _cp(month, "Grocer", expense="600.00"),
             _cp(month, "Power Co", expense="200.00"),
         ]
         category += [
-            _cat(month, "Transfer to savings", "500.00"),
             _cat(month, "Grocer", "600.00"),
             _cat(month, "Power Co", "200.00"),
         ]
     return monthly, counterparty, category
+
+
+def _transfers() -> list[dict[str, object]]:
+    return [
+        {
+            "income_booking_month": month,
+            "expense_booking_month": month,
+            "income_account_id": "Savings",
+            "expense_account_id": "Daily",
+            "income_booked_at": f"{month}-05",
+            "expense_booked_at": f"{month}-05",
+            "amount": "500.00",
+        }
+        for month in MONTHS
+    ]
 
 
 def _node(payload: dict, node_id: str) -> dict:
@@ -86,17 +98,34 @@ def test_window_covers_trend_months() -> None:
     assert cashflow_map_window("2026-03") == ("2025-10", "2026-03")
 
 
-def test_matched_transfers_are_paired_once_and_by_amount() -> None:
-    rows = [
-        _cp("2026-01", "Own savings", income="500.00"),
-        _cp("2026-01", "To savings", expense="500.00"),
-        _cp("2026-01", "Grocer", expense="500.00"),
-        _cp("2026-01", "Employer", income="3000.00"),
-    ]
-    pairs = match_internal_transfers(rows)
-    assert len(pairs) == 1
-    assert pairs[0]["income_counterparty"] == "Own savings"
-    assert pairs[0]["amount"] == Decimal("500.00")
+def test_equal_sums_are_drawn_as_they_are() -> None:
+    payload = build_cashflow_map(
+        monthly_rows=[_monthly("2026-01", "42.50", "42.50")],
+        counterparty_rows=[
+            _cp("2026-01", "A friend", income="42.50"),
+            _cp("2026-01", "A shop", expense="42.50"),
+        ],
+        category_rows=[_cat("2026-01", "A shop", "42.50")],
+        today=date(2026, 2, 3),
+    )
+    assert payload["totals"]["transfers"] == "0.00"
+    assert payload["totals"]["mapped_income"] == payload["totals"]["mapped_expense"] == "42.50"
+    assert not payload["transfers"]
+
+
+def test_a_transfer_with_one_imported_side_counts_on_that_side_only() -> None:
+    monthly, counterparty, category = _fixture()
+    payload = build_cashflow_map(
+        monthly_rows=monthly,
+        counterparty_rows=counterparty,
+        category_rows=category,
+        transfer_rows=[
+            {"expense_booking_month": "2026-04", "income_booking_month": None, "amount": "30.00"}
+        ],
+        today=date(2026, 5, 3),
+    )
+    totals = payload["totals"]
+    assert (totals["transfers_in"], totals["transfers_out"]) == ("0.00", "30.00")
 
 
 def test_map_excludes_transfers_and_balances_flows() -> None:
@@ -105,6 +134,7 @@ def test_map_excludes_transfers_and_balances_flows() -> None:
         monthly_rows=monthly,
         counterparty_rows=counterparty,
         category_rows=category,
+        transfer_rows=_transfers(),
         currency="EUR",
         today=date(2026, 5, 3),
     )
@@ -112,7 +142,7 @@ def test_map_excludes_transfers_and_balances_flows() -> None:
     assert payload["previous_month"] == "2026-03"
     assert payload["next_month"] is None
     totals = payload["totals"]
-    assert totals["income"] == "3500.00"
+    assert totals["income"] == "3000.00"
     assert totals["mapped_income"] == "3000.00"
     assert totals["mapped_expense"] == "800.00"
     assert totals["kept"] == "2200.00"
@@ -135,7 +165,7 @@ def test_map_excludes_transfers_and_balances_flows() -> None:
     grocer = _node(payload, "out:grocer")
     assert grocer["column"] == 3
     assert [point["month"] for point in grocer["trend"]] == MONTHS
-    assert "Transfer to savings" not in {node["label"] for node in payload["nodes"]}
+    assert "Between own accounts" not in {node["label"] for node in payload["nodes"]}
 
 
 def test_map_can_include_transfers() -> None:
@@ -144,11 +174,15 @@ def test_map_can_include_transfers() -> None:
         monthly_rows=monthly,
         counterparty_rows=counterparty,
         category_rows=category,
+        transfer_rows=_transfers(),
         include_transfers=True,
         today=date(2026, 5, 3),
     )
     assert payload["totals"]["mapped_income"] == "3500.00"
     assert payload["totals"]["mapped_expense"] == "1300.00"
+    assert payload["totals"]["income"] == "3000.00"
+    assert _node(payload, "bucket:transfers")["amount"] == "500.00"
+    assert _node(payload, "in:transfers")["amount"] == "500.00"
     assert "transfers_excluded" not in {item["code"] for item in payload["disclosures"]}
 
 

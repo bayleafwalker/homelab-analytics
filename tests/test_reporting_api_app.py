@@ -548,6 +548,7 @@ class ReportingApiAppTests(unittest.TestCase):
                     "mart_household_cost_model",
                     "mart_household_overview",
                     "mart_open_attention_items",
+                    "mart_own_account_transfers",
                     "mart_recent_significant_changes",
                 ],
             ],

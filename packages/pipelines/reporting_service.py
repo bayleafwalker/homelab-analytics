@@ -27,6 +27,10 @@ from packages.domains.finance.pipelines.loan_models import (
     MART_LOAN_REPAYMENT_VARIANCE_TABLE,
     MART_LOAN_SCHEDULE_PROJECTED_TABLE,
 )
+from packages.domains.finance.pipelines.own_account_transfers import (
+    MART_OWN_ACCOUNT_TRANSFERS_TABLE,
+    OWN_ACCOUNT_TRANSFERS_ORDER,
+)
 from packages.domains.finance.pipelines.subscription_models import (
     MART_SUBSCRIPTION_SUMMARY_TABLE,
     MART_UPCOMING_FIXED_COSTS_30D_TABLE,
@@ -152,6 +156,9 @@ _OVERVIEW_COMPOSITION_MARTS = frozenset({
     MART_OPEN_ATTENTION_ITEMS_TABLE,
     MART_RECENT_SIGNIFICANT_CHANGES_TABLE,
     MART_CURRENT_OPERATING_BASELINE_TABLE,
+    # What the published totals leave out goes out with them, also for a source
+    # that is configured to publish a chosen list.
+    MART_OWN_ACCOUNT_TRANSFERS_TABLE,
     # Categories change these; without a push here they would stay as they
     # were when a saved category first published them.
     MART_HOUSEHOLD_COST_MODEL_TABLE,
@@ -162,13 +169,8 @@ _OVERVIEW_COMPOSITION_MARTS = frozenset({
     "mart_budget_envelope_drift",
 })
 
-# Published by the budget and loan imports, but account imports change them too.
-_TRANSACTION_DEPENDENT_MARTS = (
-    MART_BUDGET_VARIANCE_TABLE,
-    MART_BUDGET_ENVELOPE_DRIFT_TABLE,
-    MART_BUDGET_PROGRESS_CURRENT_TABLE,
-    MART_DEBT_OVERVIEW_TABLE,
-)
+# Published by the loan import, but account imports change it too.
+_TRANSACTION_DEPENDENT_MARTS = (MART_DEBT_OVERVIEW_TABLE,)
 
 
 class ReportingAccessMode(StrEnum):
@@ -507,6 +509,21 @@ class ReportingService:
             ),
             "ORDER BY booking_month, counterparty_name, currency",
         )
+
+    def get_own_account_transfers(self, *, month: str | None = None) -> list[dict[str, Any]]:
+        """Transfers with at least one side booked in ``month``; all without one."""
+        rows = self._fetch_published_or_fallback(
+            MART_OWN_ACCOUNT_TRANSFERS_TABLE,
+            lambda: self._read_mart(MART_OWN_ACCOUNT_TRANSFERS_TABLE, month=month),
+            ("", []),
+            f"ORDER BY {OWN_ACCOUNT_TRANSFERS_ORDER}",
+        )
+        return [
+            row
+            for row in rows
+            if month is None
+            or month in (row["income_booking_month"], row["expense_booking_month"])
+        ]
 
     def get_subscription_summary(
         self,

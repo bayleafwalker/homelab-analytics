@@ -8,6 +8,13 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
+from packages.domains.finance.pipelines.bank_references import (
+    ensure_bank_reference_storage,
+)
+from packages.domains.finance.pipelines.own_account_transfers import (
+    COUNTED_TRANSACTION_VIEW,
+    ensure_own_account_transfer_storage,
+)
 from packages.domains.finance.pipelines.reconciliation import ensure_entity_storage
 from packages.domains.finance.pipelines.transaction_models import (
     BANK_TRANSACTION_IDENTITY_STRATEGY,
@@ -91,6 +98,8 @@ def ensure_transaction_storage(store: DuckDBStore) -> None:
         MART_SPEND_BY_WEEKDAY_HOUR_TABLE,
         MART_SPEND_BY_WEEKDAY_HOUR_COLUMNS,
     )
+    ensure_bank_reference_storage(store)
+    ensure_own_account_transfer_storage(store)
     store.ensure_table(TRANSFORMATION_AUDIT_TABLE, TRANSFORMATION_AUDIT_COLUMNS)
 
 
@@ -263,16 +272,19 @@ def refresh_monthly_cashflow(store: DuckDBStore) -> int:
         f"""
         INSERT INTO {MART_MONTHLY_CASHFLOW_TABLE}
             (booking_month, income, expense, net, transaction_count, currency)
+        -- Moves between own accounts are neither income nor expense. A month
+        -- with nothing else keeps its row, with zero totals.
         SELECT
-            booking_month,
-            COALESCE(SUM(CASE WHEN amount >= 0 THEN amount ELSE 0 END), 0) AS income,
-            COALESCE(SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END), 0) AS expense,
-            COALESCE(SUM(amount), 0) AS net,
-            COUNT(*) AS transaction_count,
-            normalized_currency AS currency
-        FROM {FACT_TRANSACTION_CURRENT_TABLE}
-        GROUP BY booking_month, normalized_currency
-        ORDER BY booking_month, normalized_currency
+            t.booking_month,
+            COALESCE(SUM(CASE WHEN c.amount >= 0 THEN c.amount ELSE 0 END), 0) AS income,
+            COALESCE(SUM(CASE WHEN c.amount < 0 THEN ABS(c.amount) ELSE 0 END), 0) AS expense,
+            COALESCE(SUM(c.amount), 0) AS net,
+            COUNT(c.entity_key) AS transaction_count,
+            t.normalized_currency AS currency
+        FROM {FACT_TRANSACTION_CURRENT_TABLE} t
+        LEFT JOIN {COUNTED_TRANSACTION_VIEW} c ON c.entity_key = t.entity_key
+        GROUP BY t.booking_month, t.normalized_currency
+        ORDER BY t.booking_month, t.normalized_currency
         """
     )
     return store.fetchall(f"SELECT COUNT(*) FROM {MART_MONTHLY_CASHFLOW_TABLE}")[0][0]
@@ -334,7 +346,7 @@ def refresh_monthly_cashflow_by_counterparty(store: DuckDBStore) -> int:
             COALESCE(SUM(amount), 0) AS net,
             COUNT(*) AS transaction_count,
             normalized_currency AS currency
-        FROM {FACT_TRANSACTION_CURRENT_TABLE}
+        FROM {COUNTED_TRANSACTION_VIEW}
         GROUP BY booking_month, counterparty_name, normalized_currency
         ORDER BY booking_month, counterparty_name, normalized_currency
         """
@@ -384,7 +396,7 @@ def refresh_spend_by_category_monthly(store: DuckDBStore) -> int:
             COALESCE(SUM(ABS(ft.amount)), 0) AS total_expense,
             COUNT(*) AS transaction_count,
             ft.normalized_currency AS currency
-        FROM {FACT_TRANSACTION_CURRENT_TABLE} ft
+        FROM {COUNTED_TRANSACTION_VIEW} ft
         LEFT JOIN {CURRENT_DIM_COUNTERPARTY_VIEW} dc
             ON ft.counterparty_name = dc.counterparty_name
         WHERE ft.direction = 'expense'
@@ -467,8 +479,8 @@ def get_recent_large_transactions(
 def refresh_spend_by_weekday_hour(store: DuckDBStore) -> int:
     """Rebuild spend per booking date x UTC hour from the current transaction fact.
 
-    Amounts and membership come from ``fact_transaction_current`` (the
-    reconciled view every other spend mart uses). The current fact keeps only
+    Amounts and membership come from ``fact_transaction_counted`` (the
+    transactions every other spend mart uses). The current fact keeps only
     the booking date, so the time of day is borrowed from the append-only
     ``fact_transaction`` row with the same date, account, counterparty and
     amount. A booking whose source carried no time of day (stored as exactly
@@ -503,7 +515,7 @@ def refresh_spend_by_weekday_hour(store: DuckDBStore) -> int:
             SUM(-c.amount) AS total_expense,
             COUNT(*) AS transaction_count,
             c.normalized_currency AS currency
-        FROM {FACT_TRANSACTION_CURRENT_TABLE} c
+        FROM {COUNTED_TRANSACTION_VIEW} c
         LEFT JOIN timed t
           ON t.booked_at = c.booked_at
          AND t.account_id = c.account_id

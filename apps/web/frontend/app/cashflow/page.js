@@ -55,7 +55,17 @@ export default async function CashflowPage({ searchParams }) {
   const focus = nodes.find((node) => node.id === focusId && node.column === 3) || null;
   const focusBucketLink = focus ? payload.links.find((link) => link.target === focus.id) : null;
   const focusBucket = focusBucketLink ? nodes.find((node) => node.id === focusBucketLink.source) : null;
-  const spendingTotal = Number(totals.mapped_expense || 0);
+  // The published totals leave out moves between own accounts, here and on
+  // every other page. Showing them adds them back on both sides.
+  const transfersIn = Number(totals.transfers_in || 0);
+  const transfersOut = Number(totals.transfers_out || 0);
+  const moved = Number(totals.transfers || 0);
+  const withTransfers = {
+    income: Number(totals.income || 0) + transfersIn,
+    spending: Number(totals.expense || 0) + transfersOut,
+  };
+  const incomeTotal = includeTransfers ? withTransfers.income : Number(totals.income || 0);
+  const spendingTotal = includeTransfers ? withTransfers.spending : Number(totals.expense || 0);
   const kept = Number(totals.kept || 0);
   const drawn = Number(totals.drawn_from_savings || 0);
   const nodeHref = (node) =>
@@ -74,7 +84,7 @@ export default async function CashflowPage({ searchParams }) {
   const describeNote = (note) => {
     if (note.code === "transfers_excluded") {
       const count = payload.transfers.length;
-      return `${count} pair${count === 1 ? "" : "s"} of matching payments in and out, ${money(totals.transfers)} in total, look like moves between your own accounts. They're left out so income and spending aren't counted twice.`;
+      return `${count} transfer${count === 1 ? "" : "s"} between your own accounts, ${money(moved)} in total, left out of income and spending: the bank gave both bookings the same reference, and they are in two of your imported accounts. Payments without such a pair, for example to an account you have not imported, are still counted.`;
     }
     return note.message;
   };
@@ -102,7 +112,7 @@ export default async function CashflowPage({ searchParams }) {
         hrefFor={(value) => hrefFor({ month: value, transfers: includeTransfers })}
         label="Choose the month to map"
       />
-      {Number(totals.transfers || 0) > 0 || includeTransfers ? (
+      {moved > 0 || includeTransfers ? (
         <p className="cashflowBar">
           <Link
             className="inlineLink cashflowToggle"
@@ -127,12 +137,13 @@ export default async function CashflowPage({ searchParams }) {
         <section className="panel section">
           <StatePanel
             tone="empty"
-            title="No money flows to draw yet"
+            title={moved > 0 ? "Only moves between your own accounts" : "No money flows to draw yet"}
             action={user?.role === "reader" ? null : { href: "/upload", label: "Upload a statement" }}
           >
             <p>
-              The map needs at least one month of published account transactions. Once a statement
-              is imported, income and spending appear here as flows.
+              {moved > 0
+                ? `${money(moved)} moved between your own accounts in ${formatMonth(month)}. There is no other income or spending.`
+                : "The map needs at least one month of published account transactions. Once a statement is imported, income and spending appear here as flows."}
             </p>
           </StatePanel>
         </section>
@@ -142,16 +153,23 @@ export default async function CashflowPage({ searchParams }) {
             <h2 id="cashflow-map-title" className="cashflowSentence">
               {drawn > 0 ? (
                 <>
-                  {money(totals.mapped_income)} came in and {money(spendingTotal)} went out, so{" "}
+                  {money(incomeTotal)} came in and {money(spendingTotal)} went out, so{" "}
                   <span className="cashflowFigure" data-tone="warn">{money(drawn)}</span> came from savings.
                 </>
               ) : (
                 <>
-                  Of {money(totals.mapped_income)} that came in, {money(spendingTotal)} went to
+                  Of {money(incomeTotal)} that came in, {money(spendingTotal)} went to
                   spending and <span className="cashflowFigure" data-tone="kept">{money(kept)}</span> was kept.
                 </>
               )}
             </h2>
+            {moved > 0 ? (
+              <p className="muted">
+                {includeTransfers
+                  ? `This includes ${money(moved)} moved between your own accounts.`
+                  : `Left out: ${money(moved)} moved between your own accounts. With it, as the bank counts it: ${money(withTransfers.income)} in, ${money(withTransfers.spending)} out.`}
+              </p>
+            ) : null}
             {sentenceExplanation ? (
               <div className="cashflowExplain">
                 <ExplainBox
@@ -261,12 +279,14 @@ export default async function CashflowPage({ searchParams }) {
               {payload.transfers.length ? (
                 <details className="cashflowTransfers">
                   <summary>
-                    {payload.transfers.length} matched transfer{payload.transfers.length === 1 ? "" : "s"}
+                    {payload.transfers.length} own transfer{payload.transfers.length === 1 ? "" : "s"}
                   </summary>
                   <ul>
-                    {payload.transfers.map((transfer) => (
-                      <li key={`${transfer.expense_counterparty}>${transfer.income_counterparty}`}>
-                        {transfer.expense_counterparty} → {transfer.income_counterparty}{" "}
+                    {payload.transfers.map((transfer, index) => (
+                      <li key={index}>
+                        {transfer.expense_booked_at || transfer.income_booked_at}{" "}
+                        {transfer.expense_account || "Not imported"} →{" "}
+                        {transfer.income_account || "Not imported"}{" "}
                         <span className="numMono">{money(transfer.amount)}</span>
                       </li>
                     ))}

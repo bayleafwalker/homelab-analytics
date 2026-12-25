@@ -96,6 +96,7 @@ BUILTIN_TRANSFORMATION_PACKAGE_SPECS = (
         refresh_publication_keys=(
             "mart_monthly_cashflow",
             "mart_monthly_cashflow_by_counterparty",
+            "mart_own_account_transfers",
             "mart_spend_by_category_monthly",
             "mart_recent_large_transactions",
             "mart_account_balance_trend",
@@ -114,11 +115,7 @@ BUILTIN_TRANSFORMATION_PACKAGE_SPECS = (
             "mart_cost_trend_12m",
             "mart_affordability_ratios",
             "mart_recurring_cost_baseline",
-            # Budgets are compared with what was spent, and an overdrawn
-            # account is a debt
-            "mart_budget_variance",
-            "mart_budget_envelope_drift",
-            "mart_budget_progress_current",
+            # An overdrawn account is a debt
             "mart_debt_overview",
         ),
     ),

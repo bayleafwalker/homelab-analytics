@@ -60,6 +60,8 @@ class CanonicalPromotionProcessor(Generic[ServiceT, RowT]):
     ]
     required_header: set[str] | None = None
     contract_mismatch_reason: str | None = None
+    #: Runs after the rows are in and before the marts are rebuilt.
+    before_refresh: Callable[[ServiceT, "TransformationService"], object] | None = None
 
 
 def build_domain_canonical_promotion_processor(
@@ -71,6 +73,7 @@ def build_domain_canonical_promotion_processor(
     serialize_row: Callable[[RowT], dict[str, Any]],
     required_header: set[str] | None = None,
     contract_mismatch_reason: str | None = None,
+    before_refresh: Callable[[ServiceT, "TransformationService"], object] | None = None,
 ) -> CanonicalPromotionProcessor[ServiceT, RowT]:
     return CanonicalPromotionProcessor(
         build_runtime_service=build_runtime_service,
@@ -90,6 +93,7 @@ def build_domain_canonical_promotion_processor(
         ),
         required_header=required_header,
         contract_mismatch_reason=contract_mismatch_reason,
+        before_refresh=before_refresh,
     )
 
 
@@ -134,6 +138,8 @@ def run_canonical_promotion(
             or "run does not match the canonical contract",
         )
     if processor.count_existing(transformation_service, run_id) > 0:
+        if processor.before_refresh is not None:
+            processor.before_refresh(service, transformation_service)
         marts_refreshed = transformation_service.refresh_publications(refresh_publication_keys)
         return _skipped_result(
             run_id,
@@ -160,6 +166,8 @@ def run_canonical_promotion(
             skipped=True,
             skip_reason=TAKEN_BACK_REASON,
         )
+    if processor.before_refresh is not None:
+        processor.before_refresh(service, transformation_service)
     marts_refreshed = transformation_service.refresh_publications(refresh_publication_keys)
     return PromotionResult(
         run_id=run_id,

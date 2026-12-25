@@ -1,16 +1,17 @@
 """Cashflow map: a four-column money-flow graph for one booking month.
 
 The map is built only from already-published reporting rows
-(``mart_monthly_cashflow``, ``mart_monthly_cashflow_by_counterparty`` and
-``mart_spend_by_category_monthly``). It never reads landing or transformation
-state directly, so the web Cashflow Map stays on the reporting layer.
+(``mart_monthly_cashflow``, ``mart_monthly_cashflow_by_counterparty``,
+``mart_spend_by_category_monthly`` and ``mart_own_account_transfers``). It never
+reads landing or transformation state directly, so the web Cashflow Map stays on
+the reporting layer.
 
 Columns, left to right::
 
     income sources  ->  money in  ->  regular | occasional | kept  ->  destinations
 
 Every number is traceable to publication rows, and every modelling choice the
-map makes (excluding matched transfers, grouping small payees, classifying
+map makes (transfers between own accounts, grouping small payees, classifying
 payees as regular) is reported back as a disclosure so the UI can say so.
 """
 
@@ -20,12 +21,13 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 CASHFLOW_MAP_PUBLICATIONS = (
     "mart_monthly_cashflow",
     "mart_monthly_cashflow_by_counterparty",
     "mart_spend_by_category_monthly",
+    "mart_own_account_transfers",
 )
 
 ZERO = Decimal("0")
@@ -36,6 +38,7 @@ TREND_MONTHS = 6
 REGULARITY_WINDOW = 4
 REGULARITY_MIN_HITS = 3
 UNCATEGORISED_LABEL = "Uncategorised"
+TRANSFERS_LABEL = "Between own accounts"
 
 
 @dataclass(frozen=True)
@@ -81,49 +84,6 @@ def cashflow_map_window(month: str) -> tuple[str, str]:
     return _shift_month(month, -(TREND_MONTHS - 1)), month
 
 
-def match_internal_transfers(
-    counterparty_rows: Iterable[Mapping[str, Any]],
-) -> list[dict[str, Any]]:
-    """Pair same-month income and expense rows with identical amounts.
-
-    Money moved between the household's own accounts shows up twice: once as
-    an expense on the sending account and once as income on the receiving
-    one. Counting both inflates "money in" and "money out" equally. Rows are
-    paired greedily, largest first, and only when the amounts match to the
-    cent and the counterparties differ. This is a heuristic, which is why the
-    map reports every pair it excluded.
-    """
-    incomes: list[tuple[str, Decimal]] = []
-    expenses: list[tuple[str, Decimal]] = []
-    for row in counterparty_rows:
-        name = str(row.get("counterparty_name") or "")
-        income = _dec(row.get("income"))
-        expense = _dec(row.get("expense"))
-        if income > ZERO and expense == ZERO:
-            incomes.append((name, income))
-        elif expense > ZERO and income == ZERO:
-            expenses.append((name, expense))
-    incomes.sort(key=lambda item: item[1], reverse=True)
-    expenses.sort(key=lambda item: item[1], reverse=True)
-    used_expense: set[int] = set()
-    pairs: list[dict[str, Any]] = []
-    for income_name, income_amount in incomes:
-        for index, (expense_name, expense_amount) in enumerate(expenses):
-            if index in used_expense or expense_name == income_name:
-                continue
-            if expense_amount.quantize(CENT) == income_amount.quantize(CENT):
-                used_expense.add(index)
-                pairs.append(
-                    {
-                        "income_counterparty": income_name,
-                        "expense_counterparty": expense_name,
-                        "amount": income_amount,
-                    }
-                )
-                break
-    return pairs
-
-
 def _group_small(
     flows: list[_Flow], limit: int, other_label: str, other_key: str
 ) -> tuple[list[_Flow], list[str]]:
@@ -146,12 +106,18 @@ def build_cashflow_map(
     monthly_rows: Sequence[Mapping[str, Any]],
     counterparty_rows: Sequence[Mapping[str, Any]],
     category_rows: Sequence[Mapping[str, Any]],
+    transfer_rows: Sequence[Mapping[str, Any]] = (),
     month: str | None = None,
     currency: str | None = None,
     include_transfers: bool = False,
     today: date | None = None,
 ) -> dict[str, Any]:
-    """Build the cashflow map payload for ``month`` (defaults to the latest)."""
+    """Build the cashflow map payload for ``month`` (defaults to the latest).
+
+    The published totals already leave out transfers between own accounts, so
+    ``totals.income`` and ``totals.expense`` are the same as on every other
+    page. ``include_transfers`` adds them to the drawing as flows of their own.
+    """
     months_available = sorted(
         {str(row["booking_month"]) for row in monthly_rows if row.get("booking_month")}
     )
@@ -173,6 +139,8 @@ def build_cashflow_map(
             "kept": "0.00",
             "drawn_from_savings": "0.00",
             "transfers": "0.00",
+            "transfers_in": "0.00",
+            "transfers_out": "0.00",
         },
         "nodes": [],
         "links": [],
@@ -237,33 +205,44 @@ def build_cashflow_map(
     ]
     base["provenance"]["transaction_count"] = int(monthly.get("transaction_count") or 0)
 
-    pairs = match_internal_transfers(month_cp_rows)
-    transfer_total = sum((pair["amount"] for pair in pairs), ZERO)
-    excluded_income: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    excluded_expense: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    if pairs and not include_transfers:
-        for pair in pairs:
-            excluded_income[pair["income_counterparty"]] += pair["amount"]
-            excluded_expense[pair["expense_counterparty"]] += pair["amount"]
+    # The sides of one transfer can be booked in different months, and one side
+    # may not be an imported transaction at all.
+    transfers_in = transfers_out = transfer_total = ZERO
+    for row in transfer_rows:
+        amount = _dec(row.get("amount"))
+        arrived = str(row.get("income_booking_month")) == selected
+        left = str(row.get("expense_booking_month")) == selected
+        if not (arrived or left):
+            continue
+        transfers_in += amount if arrived else ZERO
+        transfers_out += amount if left else ZERO
+        transfer_total += amount
+        base["transfers"].append(
+            {
+                "expense_account": row.get("expense_account_id"),
+                "income_account": row.get("income_account_id"),
+                "expense_booked_at": row.get("expense_booked_at"),
+                "income_booked_at": row.get("income_booked_at"),
+                "amount": _money(amount),
+            }
+        )
+    if base["transfers"] and not include_transfers:
         disclosures.append(
             {
                 "code": "transfers_excluded",
                 "severity": "info",
                 "message": (
-                    f"{len(pairs)} matching in/out pair(s) totalling {_money(transfer_total)} "
-                    "look like moves between your own accounts and are left out of the map."
+                    f"{len(base['transfers'])} transfer(s) between your own accounts totalling "
+                    f"{_money(transfer_total)} are not counted as income or spending."
                 ),
             }
         )
-    base["transfers"] = [
-        {**pair, "amount": _money(pair["amount"])} for pair in pairs
-    ]
 
     # --- income sources -------------------------------------------------
     source_flows: list[_Flow] = []
     for row in month_cp_rows:
         name = str(row.get("counterparty_name") or "Unknown payer")
-        amount = _dec(row.get("income")) - excluded_income.get(name, ZERO)
+        amount = _dec(row.get("income"))
         if amount > ZERO:
             source_flows.append(
                 _Flow(f"in:{_slug(name)}", name, amount, int(row.get("transaction_count") or 0))
@@ -272,6 +251,9 @@ def build_cashflow_map(
     source_flows, other_sources = _group_small(
         source_flows, MAX_SOURCES, "Other income ({count})", "in:other"
     )
+    if include_transfers and transfers_in > ZERO:
+        source_flows.append(_Flow("in:transfers", TRANSFERS_LABEL, transfers_in, 0))
+        mapped_income += transfers_in
 
     # --- destinations ---------------------------------------------------
     has_categories = any(row.get("category") for row in category_rows)
@@ -283,17 +265,10 @@ def build_cashflow_map(
             return str(row.get("category") or UNCATEGORISED_LABEL)
         return str(row.get("counterparty_name") or "Unknown payee")
 
-    # Remove matched transfers from the category rows by counterparty.
-    remaining_exclusion = dict(excluded_expense)
     dest_amounts: dict[str, Decimal] = defaultdict(lambda: ZERO)
     dest_counts: dict[str, int] = defaultdict(int)
     for row in month_cat_rows:
         amount = _dec(row.get("total_expense"))
-        counterparty = str(row.get("counterparty_name") or "")
-        excluded = min(amount, remaining_exclusion.get(counterparty, ZERO))
-        if excluded > ZERO:
-            remaining_exclusion[counterparty] -= excluded
-            amount -= excluded
         if amount <= ZERO:
             continue
         name = destination_name(row)
@@ -358,8 +333,7 @@ def build_cashflow_map(
             _Flow(f"out:{_slug(name)}", name, amount, dest_counts[name])
         )
 
-    reconciled_expense = (total_expense - (transfer_total if pairs and not include_transfers else ZERO))
-    gap = (reconciled_expense - mapped_expense).copy_abs()
+    gap = (total_expense - mapped_expense).copy_abs()
     if gap > Decimal("0.05"):
         disclosures.append(
             {
@@ -371,6 +345,12 @@ def build_cashflow_map(
                 ),
             }
         )
+
+    if include_transfers and transfers_out > ZERO:
+        buckets["transfers"].append(
+            _Flow("out:transfers", TRANSFERS_LABEL, transfers_out, 0)
+        )
+        mapped_expense += transfers_out
 
     net = mapped_income - mapped_expense
     kept = net if net > ZERO else ZERO
@@ -438,8 +418,9 @@ def build_cashflow_map(
             "regular": "Regular spending",
             "occasional": "Occasional spending",
             "spending": "Spending",
+            "transfers": TRANSFERS_LABEL,
         }
-        for bucket_key in ("regular", "occasional", "spending"):
+        for bucket_key in ("regular", "occasional", "spending", "transfers"):
             flows = buckets.get(bucket_key)
             if not flows:
                 continue
@@ -475,5 +456,7 @@ def build_cashflow_map(
         "kept": _money(kept),
         "drawn_from_savings": _money(drawn),
         "transfers": _money(transfer_total),
+        "transfers_in": _money(transfers_in),
+        "transfers_out": _money(transfers_out),
     }
     return base

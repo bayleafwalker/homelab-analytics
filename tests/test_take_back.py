@@ -416,3 +416,33 @@ def test_3_random_sequences_equal_only_what_counts(tmp_path: Path, chunk: int) -
             if run not in out:
                 only.imported(source, account=account)
         assert_same_figures(home, only)
+
+
+def _transfer(reference: str, amount: str) -> bytes:
+    from tests.test_overlapping_file_kinds import SOURCE
+
+    header = SOURCE.split(b"\n", 1)[0] + b"\n"
+    day = "2026-01-10"
+    return header + (
+        f"{day};{day};{amount};162;TILISIIRTO;Own name;;;r;;{reference}\n".encode()
+    )
+
+
+def test_a_transfer_counts_again_while_one_side_is_out(tmp_path: Path) -> None:
+    sides = [(_transfer("20260110/SYN/T", "-50,00"), "Joint"), (_transfer("20260110/SYN/T", "50,00"), "Savings")]
+    home = Household(tmp_path / "home")
+    first, _ = [home.imported(source, account=account) for source, account in sides]
+    linked = home.published()
+    assert sum(linked["mart_own_account_transfers"].values()) == 1
+    assert home.take_back(first).status_code == 200
+    only = Household(tmp_path / "only")
+    only.imported(sides[1][0], account="Savings")
+    assert_same_figures(home, only)
+    assert _expenses_and_income(home) == [("0.0000", "50.0000")]
+    assert home.bring_back(first).status_code == 200
+    assert home.published() == linked
+
+
+def _expenses_and_income(home: Household) -> list[tuple[str, str]]:
+    rows = home.client.get("/reports/monthly-cashflow").json()["rows"]
+    return [(str(row["expense"]), str(row["income"])) for row in rows]

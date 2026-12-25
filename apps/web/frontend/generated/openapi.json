@@ -3087,6 +3087,14 @@
           "transfers": {
             "title": "Transfers",
             "type": "string"
+          },
+          "transfers_in": {
+            "title": "Transfers In",
+            "type": "string"
+          },
+          "transfers_out": {
+            "title": "Transfers Out",
+            "type": "string"
           }
         },
         "required": [
@@ -3097,7 +3105,9 @@
           "mapped_expense",
           "kept",
           "drawn_from_savings",
-          "transfers"
+          "transfers",
+          "transfers_in",
+          "transfers_out"
         ],
         "title": "CashflowMapTotals",
         "type": "object"
@@ -3108,18 +3118,58 @@
             "title": "Amount",
             "type": "string"
           },
-          "expense_counterparty": {
-            "title": "Expense Counterparty",
-            "type": "string"
+          "expense_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expense Account"
           },
-          "income_counterparty": {
-            "title": "Income Counterparty",
-            "type": "string"
+          "expense_booked_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expense Booked At"
+          },
+          "income_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Income Account"
+          },
+          "income_booked_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Income Booked At"
           }
         },
         "required": [
-          "income_counterparty",
-          "expense_counterparty",
+          "expense_account",
+          "income_account",
+          "expense_booked_at",
+          "income_booked_at",
           "amount"
         ],
         "title": "CashflowMapTransfer",

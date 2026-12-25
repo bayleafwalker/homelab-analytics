@@ -10,7 +10,7 @@ The platform derives household and homelab analytics from normalized canonical m
 
 ### ANA-01: Monthly household cash-flow
 
-**Description:** Produce monthly summaries of household income, expenses, and net cash flow from canonical transaction data. Breakdowns by category and counterparty. Totals are kept per currency: amounts of different currencies are never added, converted, or reduced to one chosen row, and every monetary row names its currency. Only like currencies are aggregated; every currency group is kept. Single-currency data reads as before.
+**Description:** Produce monthly summaries of household income, expenses, and net cash flow from canonical transaction data. Breakdowns by category and counterparty. Totals are kept per currency: amounts of different currencies are never added, converted, or reduced to one chosen row, and every monetary row names its currency. Only like currencies are aggregated; every currency group is kept. Single-currency data reads as before. Money moved between two imported accounts is neither income nor expense when it is certain: both bookings carry the same bank archive reference (OP exports), with opposite amounts, in two different accounts. Equal amounts are never enough; card bills and transfers to accounts that are not imported stay counted.
 
 **Rationale:** Cash-flow overview is the primary household financial dashboard.
 
@@ -19,6 +19,7 @@ The platform derives household and homelab analytics from normalized canonical m
 
 **Acceptance criteria:**
 - Mart contains: month, total income, total expense, net, transaction count.
+- The dashboard, cashflow map and reports give the same totals for a month, and the cashflow map says how much was moved between own accounts (`mart_own_account_transfers`).
 - Breakdowns by `dim_category` and `dim_counterparty` are available.
 - API endpoint returns monthly cash-flow data with date-range filtering.
 - Dashboard displays trend chart and summary cards.

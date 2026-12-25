@@ -194,8 +194,9 @@ export default async function DashboardPage({ searchParams }) {
     };
   });
 
-  // A past month's hero comes from that month's overview snapshot when one
-  // exists, and from the monthly cashflow mart otherwise.
+  // A past month's income and spending come from the monthly cashflow mart, as
+  // on every other page: a snapshot keeps the totals as they were counted then.
+  // Its subscription total comes from the snapshot when there is one.
   // One hero per currency: each currency keeps its own figures.
   const overviewHeroes = overviewRows
     .filter((r) => r.currency && r.cashflow_net != null && (!viewingPast || r.current_month === asOf))
@@ -222,14 +223,20 @@ export default async function DashboardPage({ searchParams }) {
     filter: { booking_month: r.booking_month, currency: r.currency },
   }));
   const pastOverview = viewingPast && overviewHeroes.length > 0;
-  const heroes = viewingPast && !pastOverview ? cashflowHeroes : overviewHeroes;
+  const heroes = viewingPast
+    ? cashflowHeroes.map((hero) => ({
+        ...hero,
+        subscriptions:
+          overviewHeroes.find((row) => row.currency === hero.currency)?.subscriptions ?? null,
+      }))
+    : overviewHeroes;
   const hero = heroes[0] || null;
   const overviewLegacy = viewingPast && reads.overview.status === "legacy_denomination_unavailable";
   const monthFilter = latest ? { booking_month: latest.booking_month } : null;
   const heroNote = !viewingPast
     ? null
     : pastOverview
-      ? historyNote(reads.overview)
+      ? `Income and spending are read from the monthly cashflow mart, as on every other page. The subscription total is from the snapshot: ${historyNote(reads.overview)}`
       : overviewLegacy
         ? "The household overview snapshot for this month predates per-currency totals and is unavailable; the figures are read from the monthly cashflow mart."
         : "No household overview snapshot for this month, so the figures are read from the monthly cashflow mart.";
