@@ -6,6 +6,7 @@ Only the bank's own reference decides. All files here are synthetic.
 from __future__ import annotations
 
 import dataclasses
+import json
 from decimal import Decimal
 from pathlib import Path
 
@@ -497,6 +498,44 @@ def test_an_unreadable_kept_file_is_reported_and_stays_counted(tmp_path: Path) -
     assert home.totals() == {"2026-10": (3500.0, 1230.0), "2026-11": (250.0, 60.0)}
     home.store.close()
     manifest.write_bytes(kept)
+    assert home.upgrade()["imports_read"] == 1
+    home.start()
+    assert home.totals() == LINKED
+
+
+@pytest.mark.parametrize("damage", ["emptied", "cut", "gone"])
+def test_own_transfers_stay_left_out_when_the_original_was_damaged(
+    tmp_path: Path, damage: str
+) -> None:
+    """The converted copy names the references; a damaged original proves nothing."""
+    home = Household(tmp_path)
+    home.upload(CURRENT, "Current")
+    run = home.service.get_run(home.upload(JOINT, "Joint")["run"]["run_id"])
+    home.leave_as_previous_release()
+    original = Path(home.settings.landing_root) / run.raw_path
+    if damage == "gone":
+        original.unlink()
+    else:
+        original.write_bytes(b"" if damage == "emptied" else JOINT[: len(JOINT) // 2])
+    receipt = home.upgrade()
+    assert (receipt["imports_read"], receipt.get("imports_unreadable")) == (2, None)
+    home.start()
+    assert home.totals() == LINKED
+
+
+def test_a_cut_converted_copy_is_read_again_once_it_is_whole(tmp_path: Path) -> None:
+    home = Household(tmp_path)
+    home.upload(CURRENT, "Current")
+    run = home.service.get_run(home.upload(JOINT, "Joint")["run"]["run_id"])
+    home.leave_as_previous_release()
+    landing = Path(home.settings.landing_root)
+    copy = landing / json.loads((landing / run.manifest_path).read_bytes())["canonical_path"]
+    whole = copy.read_bytes()
+    copy.write_bytes(b"\n".join(whole.split(b"\n")[:2]) + b"\n")
+    assert home.upgrade()["imports_unreadable"] == [run.run_id]
+    home.start()
+    home.store.close()
+    copy.write_bytes(whole)
     assert home.upgrade()["imports_read"] == 1
     home.start()
     assert home.totals() == LINKED

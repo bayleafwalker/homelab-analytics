@@ -7,11 +7,13 @@ It repeats safely, so whatever stopped it, calling it again finishes the work.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from contextlib import suppress
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 from packages.domains.finance.pipelines.scenario_service import get_latest_transaction_run_id
+from packages.domains.finance.pipelines.subscription_models import (
+    MART_SUBSCRIPTION_SUMMARY_TABLE,
+)
 from packages.domains.finance.pipelines.transaction_models import (
     FACT_TRANSACTION_CURRENT_TABLE,
     INGEST_BATCH_TABLE,
@@ -25,14 +27,31 @@ from packages.domains.finance.pipelines.transaction_recompute import (
     write_import_mark,
 )
 from packages.pipelines.account_overlap import books_accounts
-from packages.pipelines.household_packages import BUILTIN_TRANSFORMATION_PACKAGE_SPECS
+from packages.pipelines.household_packages import (
+    BUILTIN_TRANSFORMATION_PACKAGE_SPECS,
+    get_builtin_transformation_package_spec,
+)
+from packages.pipelines.imported_files import (
+    FILE_KINDS,
+    count_imported_files,
+    facts_in_force,
+    file_kind,
+    keys_of,
+    loaded_kinds,
+    on_warehouse,
+    rebuild_imported_files,
+)
 from packages.pipelines.reporting_service import ReportingService, publish_account_figures
-from packages.pipelines.reporting_snapshots import close_and_restore_snapshots
-from packages.pipelines.runs_in_force import ChangeReader, ImportState, import_state
+from packages.pipelines.reporting_snapshots import show_snapshots_in_force
+from packages.pipelines.runs_in_force import (
+    IMPORT,
+    ChangeReader,
+    ImportState,
+    import_state,
+    is_in_force,
+)
 from packages.pipelines.transformation_service import TransformationService
 from packages.storage.run_metadata import IngestionRunRecord
-
-T = TypeVar("T")
 
 _WAREHOUSE = "warehouse"
 _PUBLISHED = "published"
@@ -41,28 +60,62 @@ _ACCOUNT_PACKAGE = next(
     for spec in BUILTIN_TRANSFORMATION_PACKAGE_SPECS
     if spec.handler_key == "account_transactions"
 )
-#: Every table computed from account transactions. A new one belongs in that
-#: package: its imports and taking back an import then both refresh it.
-ACCOUNT_MARTS = _ACCOUNT_PACKAGE.refresh_publication_keys
-ACCOUNT_PUBLICATIONS = _ACCOUNT_PACKAGE.publication_keys
+
+
+#: Refreshed after every other mart they are composed from.
+_OVERVIEW_MARTS = (
+    "mart_household_overview",
+    "mart_open_attention_items",
+    "mart_recent_significant_changes",
+    "mart_current_operating_baseline",
+    "mart_household_cost_model",
+    "mart_cost_trend_12m",
+    "mart_affordability_ratios",
+    "mart_recurring_cost_baseline",
+)
 
 
 def can_be_taken_back(run: IngestionRunRecord) -> bool:
-    """Only imports of account transactions, whichever route they came by."""
-    return run.passed and books_accounts(run.header)
+    """Account and kept-file imports, whichever route they came by."""
+    return run.passed and (books_accounts(run.header) or file_kind(run.header) is not None)
 
 
-def _on_warehouse(
-    transformation_service: Any,
-    label: str,
-    fn: Callable[[TransformationService], T],
-    *,
-    write: bool,
-) -> T:
-    sessions = getattr(transformation_service, "warehouse_sessions", None)
-    if sessions is not None:
-        return cast(T, sessions.call(label, fn, write=write))
-    return fn(transformation_service)
+def _touched(metadata_repository: Any, since: int) -> list[IngestionRunRecord]:
+    """The runs taken back or brought back after ``since``."""
+    changed = dict.fromkeys(
+        record.target_id
+        for record in metadata_repository.list_changes(IMPORT)
+        # The record an import starts with changes nothing.
+        if record.seq > since and (record.prior_seq or not is_in_force(record))
+    )
+    runs = []
+    for run_id in changed:
+        with suppress(KeyError):
+            runs.append(metadata_repository.get_run(run_id))
+    return runs
+
+
+def _kinds(runs: list[IngestionRunRecord]) -> list[str]:
+    return [kind.name for run in runs if (kind := file_kind(run.header)) is not None]
+
+
+def _computed_from(runs: list[IngestionRunRecord]) -> tuple[list[str], list[str]]:
+    """(publications, marts) that imports of these runs' kinds change."""
+    accounts = any(books_accounts(run.header) for run in runs)
+    return _computed_for(accounts, _kinds(runs))
+
+
+def _computed_for(accounts: bool, kinds: list[str]) -> tuple[list[str], list[str]]:
+    specs = [_ACCOUNT_PACKAGE] if accounts else []
+    specs += [
+        get_builtin_transformation_package_spec(FILE_KINDS[name].package_id)
+        for name in dict.fromkeys(kinds)
+    ]
+    publications = dict.fromkeys(key for spec in specs for key in spec.publication_keys)
+    marts = dict.fromkeys(key for spec in specs for key in spec.refresh_publication_keys)
+    ordered = [key for key in marts if key not in _OVERVIEW_MARTS]
+    ordered += [key for key in _OVERVIEW_MARTS if key in marts]
+    return list(publications), ordered
 
 
 def _version(service: TransformationService) -> tuple[int, int, int]:
@@ -70,37 +123,50 @@ def _version(service: TransformationService) -> tuple[int, int, int]:
     return (
         read_import_mark(service.store, _WAREHOUSE),
         read_import_mark(service.store, _PUBLISHED),
-        int(batches[0][0]),
+        int(batches[0][0]) + count_imported_files(service.store),
     )
 
 
 def figures_version(transformation_service: Any) -> tuple[int, int, int]:
     """Differs whenever an import was loaded, taken back or brought back."""
-    return _on_warehouse(transformation_service, "import_changes.read", _version, write=False)
+    return on_warehouse(transformation_service, "import_changes.read", _version, write=False)
 
 
 def after_account_publish(
     reporting_service: ReportingService, started_at: tuple[int, int, int]
 ) -> None:
-    """Catch up with changes that arrived while an import was being published."""
+    """Catch up with what arrived while an import was being published.
+
+    Another import may have finished between reading rows here and writing
+    them, so every table an import can change is written again.
+    """
     service = reporting_service.transformation_service
-    repository = _on_warehouse(
+    repository = on_warehouse(
         service, "import_changes.runs", lambda owner: owner.run_metadata_store, write=False
     )
     if repository is None:
         return
-    if not settle_import_changes(service, reporting_service, repository):
-        if figures_version(service) != started_at:
-            _publish(service, reporting_service, repository)
+    settle_import_changes(service, reporting_service, repository)
+    for _ in range(5):
+        now = figures_version(service)
+        if now == started_at:
+            return
+        _publish(service, reporting_service, repository, since=None)
+        started_at = now
+    # Still changing: whoever changes them last publishes them too.
 
 
-def apply_import_changes(service: TransformationService, state: ImportState) -> None:
+def apply_import_changes(
+    service: TransformationService, state: ImportState, metadata_repository: ChangeReader
+) -> None:
     """Recompute rows and marts, as one transaction with the note that it is done."""
     with service.store.atomic():
+        touched = _touched(metadata_repository, read_import_mark(service.store, _WAREHOUSE))
         recompute_transactions(
             service.store, read_taken_back(service.store) ^ state.taken_back, state.taken_back
         )
-        service.refresh_publications(ACCOUNT_MARTS)
+        rebuild_imported_files(service.store, _kinds(touched), state.taken_back)
+        service.refresh_publications(_computed_from(touched)[1])
         write_import_mark(service.store, _WAREHOUSE, state.seq)
 
 
@@ -116,19 +182,19 @@ def settle_import_changes(
             # Read again while holding the lock: an older state must not win.
             state = import_state(metadata_repository)
             if read_import_mark(service.store, _WAREHOUSE) < state.seq:
-                apply_import_changes(service, state)
+                apply_import_changes(service, state, metadata_repository)
 
     target = import_state(metadata_repository).seq
     applied, published, _ = figures_version(transformation_service)
     if min(applied, published) >= target:
         return False
     if applied < target:
-        _on_warehouse(transformation_service, "import_changes.apply", apply, write=True)
+        on_warehouse(transformation_service, "import_changes.apply", apply, write=True)
     # Another process may load or change something between reading rows here
     # and writing them to the published store; the last one to write looks again.
     for _ in range(5):
         before = figures_version(transformation_service)
-        _publish(transformation_service, reporting_service, metadata_repository)
+        _publish(transformation_service, reporting_service, metadata_repository, since=published)
         if figures_version(transformation_service) == before:
             break
     else:
@@ -138,7 +204,7 @@ def settle_import_changes(
         if read_import_mark(service.store, _PUBLISHED) < before[0]:
             write_import_mark(service.store, _PUBLISHED, before[0])
 
-    _on_warehouse(transformation_service, "import_changes.published", finish, write=True)
+    on_warehouse(transformation_service, "import_changes.published", finish, write=True)
     return True
 
 
@@ -146,26 +212,53 @@ def _publish(
     transformation_service: Any,
     reporting_service: ReportingService | None,
     metadata_repository: ChangeReader,
+    *,
+    since: int | None,
 ) -> None:
+    """Publish what changes after ``since`` touched; everything if None."""
     if reporting_service is None:
         return
-    latest = _on_warehouse(
+    latest = on_warehouse(
         transformation_service,
         "import_changes.latest",
         lambda service: get_latest_transaction_run_id(service.store),
         write=False,
     )
+    if since is None:
+        kinds = on_warehouse(
+            transformation_service,
+            "import_changes.kinds",
+            lambda service: loaded_kinds(service.store),
+            write=False,
+        )
+        publications, marts = _computed_for(True, kinds)
+    else:
+        publications, marts = _computed_from(_touched(metadata_repository, since))
     publish_account_figures(
         reporting_service,
-        publications=ACCOUNT_PUBLICATIONS,
-        marts=ACCOUNT_MARTS,
+        publications=publications,
+        marts=marts,
         run_id=latest,
     )
-    close_and_restore_snapshots(
+    show_snapshots_in_force(
         transformation_service,
         reporting_service.publication_store,
-        import_state(metadata_repository).taken_back,
+        retention_months=reporting_service.snapshot_retention_months,
+        emptied=_emptied_snapshots(transformation_service),
     )
+
+
+def _emptied_snapshots(transformation_service: Any) -> list[str]:
+    """An install that never had a subscription has no snapshot of them."""
+    found = on_warehouse(
+        transformation_service,
+        "import_changes.subscriptions",
+        lambda service: service.store.fetchall(
+            f"SELECT count(*) FROM {MART_SUBSCRIPTION_SUMMARY_TABLE}"
+        ),
+        write=False,
+    )
+    return [] if found[0][0] else [MART_SUBSCRIPTION_SUMMARY_TABLE]
 
 
 class _Undo(Exception):
@@ -180,6 +273,11 @@ def preview_import_change(
     in_force: bool,
 ) -> dict[str, Any]:
     """Make the change in a transaction, read the result, and roll it back."""
+    run = cast(Any, metadata_repository).get_run(run_id)
+    if not books_accounts(run.header):
+        return _preview_kept_file(
+            transformation_service, metadata_repository, run, in_force=in_force
+        )
 
     def measure(service: TransformationService) -> dict[str, Any]:
         store = service.store
@@ -228,4 +326,110 @@ def preview_import_change(
             raise _Undo
         return result
 
-    return _on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
+    return on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
+
+
+#: The mart and the sum a person would look at first, for each kind.
+_HEADLINES: dict[str, tuple[str, str, str]] = {
+    "budgets": (
+        "mart_budget_variance",
+        "Budget for {month}",
+        "SELECT period_label, currency, sum(target_amount) FROM mart_budget_variance "
+        "GROUP BY period_label, currency",
+    ),
+    "subscriptions": (
+        "mart_subscription_summary",
+        "Subscriptions per month",
+        "SELECT '', currency, sum(monthly_equivalent) FROM mart_subscription_summary "
+        "WHERE status = 'active' GROUP BY currency",
+    ),
+    "contract_prices": (
+        "mart_contract_price_current",
+        "{month}",
+        # A price has more decimals than money, so it is written out here.
+        "SELECT contract_name || ', ' || price_component || ' from ' || valid_from, '', "
+        "string_agg(rtrim(rtrim(unit_price::VARCHAR, '0'), '.') || ' ' || currency, ', ' "
+        "ORDER BY unit_price) FROM mart_contract_price_current GROUP BY ALL",
+    ),
+    "loan_repayments": (
+        "mart_debt_overview",
+        "Left to pay on loans",
+        "SELECT '', currency, sum(outstanding_balance) FROM mart_debt_overview "
+        "WHERE debt_type <> 'account_credit' GROUP BY currency",
+    ),
+}
+
+
+def _preview_kept_file(
+    transformation_service: Any,
+    metadata_repository: ChangeReader,
+    run: IngestionRunRecord,
+    *,
+    in_force: bool,
+) -> dict[str, Any]:
+    kind = file_kind(run.header)
+    assert kind is not None
+    mart, label, query = _HEADLINES[kind.name]
+
+    def measure(service: TransformationService) -> dict[str, Any]:
+        store = service.store
+        result: dict[str, Any] = {}
+
+        def rows(taken_back: frozenset[str]) -> dict[str, dict[str, Any]]:
+            return {
+                key: {name: str(value) for name, value in fact.items() if name != "run_id"}
+                for key, (fact, _) in facts_in_force(store, kind, taken_back).items()
+            }
+
+        with suppress(_Undo), store.atomic():
+            taken_back = import_state(metadata_repository).taken_back
+            after_change = taken_back - {run.run_id} if in_force else taken_back | {run.run_id}
+            rows_before = rows(taken_back)
+
+            def headline() -> dict[tuple[str, str], str]:
+                service.publication_refresh_registry.refresh(service, (mart,))
+                return {
+                    (str(month), str(currency)): _amount(value)
+                    for month, currency, value in store.fetchall(query)
+                }
+
+            before = headline()
+            missing = "none" if kind.name == "contract_prices" else "0"
+            own = keys_of(store, kind, run.run_id)
+            rebuild_imported_files(store, {kind.name}, after_change)
+            rows_after, after = rows(after_change), headline()
+            gone = len(own & (rows_before.keys() - rows_after.keys()))
+            added = len(own & (rows_after.keys() - rows_before.keys()))
+            kept = own & rows_before.keys() & rows_after.keys()
+            replaced = sum(_differs(rows_before[key], rows_after[key]) for key in kept)
+            result = {
+                "rows_changed": added if in_force else gone,
+                "rows_replaced": replaced,
+                "rows_unchanged": len(kept) - replaced,
+                "months": [],
+                "headline": [
+                    {
+                        "label": label.format(month=line[0]),
+                        "currency": line[1],
+                        "before": before.get(line, missing),
+                        "after": after.get(line, missing),
+                    }
+                    for line in sorted(before.keys() | after.keys())
+                    if before.get(line) != after.get(line)
+                ],
+            }
+            raise _Undo
+        return result
+
+    return on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
+
+
+def _amount(value: Any) -> str:
+    return str(value) if isinstance(value, str) else f"{value:.2f}"
+
+
+def _differs(one: dict[str, str], two: dict[str, str]) -> bool:
+    def plain(value: str) -> str:
+        return value.rstrip("0").rstrip(".") if "." in value else value
+
+    return any(plain(one[name]) != plain(two.get(name, "")) for name in one)

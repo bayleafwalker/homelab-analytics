@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
 import {
   BlockedByNotice,
+  FileOutcome,
   ImportChangeList,
   TakeBackButton,
   TakenBackNotice,
@@ -31,12 +32,10 @@ function noticeCopy(notice) {
       return "Import finished. The rows are in your reports.";
     case "retry-created":
       return "Retry landed successfully. Review the new run context and source freshness signals below.";
-    case "taken-back":
-      return "Taken back.";
     case "brought-back":
       return "Brought back. Its rows are in your figures again.";
     case "taken-back-later":
-      return "Taken back. The figures will follow in a moment.";
+      return "The figures will follow in a moment.";
     case "brought-back-later":
       return "Brought back. The figures will follow in a moment.";
     default:
@@ -51,7 +50,7 @@ function errorCopy(error) {
     case "already-changed":
       return "This was already changed.";
     case "bring-back-refused":
-      return "It can't be brought back now, because its bookings would count twice.";
+      return "It can't be brought back. See why below.";
     case "bring-back-unreadable":
       return "It can't be brought back yet, because the stored file of another import can't be read.";
     case "file-unreadable":
@@ -112,7 +111,13 @@ export default async function RunDetailPage({ params, searchParams }) {
         <AwaitingReportsNotice run={run} canRetry={canRetry} />
         <TakenBackNotice run={run} canChange={canChange} />
         <UnreadableFileNotice run={run} />
-        <BlockedByNotice blockedBy={blockedBy} reason={blockedReason} canChange={canChange} />
+        <BlockedByNotice
+          blockedBy={blockedBy}
+          reason={blockedReason}
+          canChange={canChange}
+          bringingBack={Boolean(run.taken_back)}
+        />
+        <FileOutcome outcome={run.file_outcome} />
         <div className="buttonRow">
           <Link className="ghostButton" href="/runs">
             Back to runs
@@ -187,7 +192,9 @@ export default async function RunDetailPage({ params, searchParams }) {
             <div className="metaItem spanTwo">
               <div className="metricLabel">Recovery</div>
               <div className="muted">
-                {retrySupported
+                {run.file_unreadable
+                  ? "Not possible: its stored file can't be read."
+                  : retrySupported
                   ? `Retry supported via ${run.recovery.retry_kind}.`
                   : run.recovery?.reason || "Retry metadata is not available for this run."}
               </div>

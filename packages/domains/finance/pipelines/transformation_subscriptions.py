@@ -40,6 +40,28 @@ def ensure_subscription_storage(store: DuckDBStore) -> None:
     store.ensure_table(MART_SUBSCRIPTION_CHANGES_TABLE, MART_SUBSCRIPTION_CHANGES_COLUMNS)
 
 
+def subscription_facts(rows: list[dict[str, Any]], run_id: str | None) -> list[dict[str, Any]]:
+    return [
+        {
+            "charge_id": subscription_charge_id(
+                row["service_name"],
+                row.get("billing_cycle", "monthly"),
+                row.get("start_date"),
+            ),
+            "contract_id": row["contract_id"],
+            "contract_name": row["service_name"],
+            "provider": row.get("provider", ""),
+            "billing_cycle": row.get("billing_cycle", "monthly"),
+            "amount": row["amount"],
+            "currency": row.get("currency", ""),
+            "start_date": row["start_date"],
+            "end_date": row.get("end_date"),
+            "run_id": run_id,
+        }
+        for row in rows
+    ]
+
+
 def load_subscriptions(
     store: DuckDBStore,
     *,
@@ -65,28 +87,9 @@ def load_subscriptions(
             source_run_id=run_id,
         )
 
-        fact_rows = []
-        for row in rows:
-            fact_rows.append(
-                {
-                    "charge_id": subscription_charge_id(
-                        row["service_name"],
-                        row.get("billing_cycle", "monthly"),
-                        row.get("start_date"),
-                    ),
-                    "contract_id": row["contract_id"],
-                    "contract_name": row["service_name"],
-                    "provider": row.get("provider", ""),
-                    "billing_cycle": row.get("billing_cycle", "monthly"),
-                    "amount": row["amount"],
-                    "currency": row.get("currency", ""),
-                    "start_date": row["start_date"],
-                    "end_date": row.get("end_date"),
-                    "run_id": run_id,
-                }
-            )
-
-        inserted = store.insert_rows(FACT_SUBSCRIPTION_CHARGE_TABLE, fact_rows)
+        inserted = store.insert_rows(
+            FACT_SUBSCRIPTION_CHARGE_TABLE, subscription_facts(rows, run_id)
+        )
 
     record_lineage(
         run_id=run_id,

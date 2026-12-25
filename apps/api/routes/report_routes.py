@@ -66,6 +66,8 @@ class PublicationSnapshotModel(BaseModel):
     # as null, ``dropped_columns`` are left out, and ``incompatible_columns``
     # held values the current column type no longer accepts (now null).
     projected: bool = False
+    # Files that counted when it was made and have since been taken back.
+    taken_back_files: list[str] = []
     missing_columns: list[str] = []
     dropped_columns: list[str] = []
     incompatible_columns: list[str] = []
@@ -642,6 +644,9 @@ def register_report_routes(
             "as_of_status": "snapshot",
             "snapshot": {
                 **snapshot.metadata(),
+                "taken_back_files": resolved_reporting_service.snapshot_taken_back_files(
+                    snapshot
+                ),
                 "projected": projection.projected or bool(incompatible),
                 "missing_columns": list(projection.missing_columns),
                 "dropped_columns": list(projection.dropped_columns),

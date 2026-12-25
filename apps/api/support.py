@@ -302,6 +302,7 @@ def build_column_mapping_diff(
 def serialize_promotion(promotion: PromotionResult) -> dict[str, Any]:
     return {
         "facts_loaded": promotion.facts_loaded,
+        "file_outcome": promotion.file_outcome,
         "marts_refreshed": promotion.marts_refreshed,
         "publication_keys": promotion.publication_keys,
         "skipped": promotion.skipped,
@@ -436,7 +437,7 @@ def serialize_summary(summary: MonthlyCashflowSummary) -> dict[str, Any]:
 
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 # An import blocks the health checks until it is done, and a container that misses
-# them for a minute is restarted in the middle of it. With 2 CPUs 20,000 rows took
+# three in a row is restarted in the middle of it. With 2 CPUs 20,000 rows took
 # up to 45 s; half of that leaves room for a slower machine.
 _MAX_UPLOAD_ROWS = 10_000
 

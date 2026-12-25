@@ -18,6 +18,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
 from packages.domains.finance.pipelines.bank_references import read_bank_references
 from packages.pipelines.account_overlap import (
     UNREADABLE,
+    books_accounts,
     overlap_refusal,
     own_file_refusal,
     read_stored_files,
@@ -27,11 +28,28 @@ from packages.pipelines.import_changes import (
     preview_import_change,
     settle_import_changes,
 )
+from packages.pipelines.imported_files import (
+    file_kind,
+    file_outcome,
+    is_loaded,
+    kept_rows_of,
+    read_imported_files,
+    uncounted_outcome,
+    uncounted_reason,
+)
 from packages.pipelines.reporting_service import ReportingService
+from packages.pipelines.reporting_snapshots import run_on_warehouse
 from packages.pipelines.run_context import read_run_manifest
-from packages.pipelines.runs_in_force import IMPORT, find_run_in_force, import_state, is_in_force
+from packages.pipelines.runs_in_force import (
+    IMPORT,
+    find_run_in_force,
+    import_state,
+    is_in_force,
+    taken_back_run_ids,
+)
+from packages.pipelines.stored_files import OriginalUnreadable
 from packages.storage.change_record import ChangeConflict, ChangeRecord, ChangeRequest
-from packages.storage.duckdb_store import WarehouseInUseError
+from packages.storage.duckdb_store import WarehouseBusyError, WarehouseInUseError
 from packages.storage.run_metadata import IngestionRunRecord
 
 logger = logging.getLogger("homelab_analytics.api")
@@ -139,15 +157,42 @@ class ImportChanges:
                 "Take that one back first.",
                 same.run_id,
             )
+        if not books_accounts(run.header):
+            reason = self._uncounted(run)
+            if reason is not None:
+                raise UploadRefused(
+                    f"{run.file_name} can't be brought back: none of its rows can count. {reason}"
+                )
+            if self.file_unreadable(run):
+                raise self._unreadable(run)
+            return  # Only account bookings can count twice.
+        try:
+            self._refuse_overlap(run)
+        except UploadRefused as exc:
+            if exc.blocked_by_run_id is None or exc.reason == UNREADABLE:
+                raise
+            other = self._runs.get_run(exc.blocked_by_run_id)
+            raise UploadRefused(
+                f"{run.file_name} can't be brought back: {other.file_name} counts for the same "
+                "account and dates, so bookings would count twice. Take that one back first.",
+                other.run_id,
+            ) from exc
+
+    def _unreadable(
+        self, run: IngestionRunRecord, cause: Exception | None = None
+    ) -> UploadRefused:
+        return UploadRefused(
+            own_file_refusal(run, "it can't be brought back", cause), reason=UNREADABLE
+        )
+
+    def _refuse_overlap(self, run: IngestionRunRecord) -> None:
         try:
             stored = read_stored_files(run, self._service.blob_store)
             if stored.source is None:
-                raise FileNotFoundError(run.run_id)
+                raise OriginalUnreadable(run.run_id)
         except Exception as exc:  # Every store raises its own type.
             logger.warning("import cannot be brought back", exc_info=True)
-            raise UploadRefused(
-                own_file_refusal(run, "it can't be brought back"), reason=UNREADABLE
-            ) from exc
+            raise self._unreadable(run, exc) from exc
         source, canonical = stored.source, stored.canonical
         if stored.converted and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
             self._service.refuse_conflicting_bookings(source, canonical)
@@ -169,6 +214,8 @@ class ImportChanges:
         try:
             # An import taken back before its references were read needs them now.
             read_bank_references(self._service, self._transformation)
+            # Likewise the rows of files that an earlier release loaded.
+            read_imported_files(self._runs, self._service.blob_store, self._transformation)
             return settle_import_changes(self._transformation, self._reporting, self._runs)
         finally:
             self._lock.release()
@@ -235,6 +282,13 @@ class ImportChanges:
         """Whether the stored file is missing or damaged: it can't be brought back then."""
         if not can_be_taken_back(run):
             return False
+        if not books_accounts(run.header):
+            # The warehouse keeps the rows of these files once they are loaded.
+            return (
+                self._needs_file(run)
+                and self._uncounted(run) is None
+                and not self._kept_file_readable(run)
+            )
         try:
             return read_stored_files(run, self._service.blob_store).source is None
         except Exception:  # Every store raises its own type.
@@ -251,6 +305,61 @@ class ImportChanges:
         except (KeyError, OSError, ValueError):
             return None
         return str(found) if found else None
+
+    def _needs_file(self, run: IngestionRunRecord) -> bool:
+        """Whether a file of another kind than accounts was never loaded."""
+        if self._transformation is None or file_kind(run.header) is None:
+            return False
+        try:
+            return run_on_warehouse(
+                self._transformation,
+                "imported_files.needs_file",
+                lambda store: not is_loaded(store, run.run_id),
+                write=False,
+            )
+        except WarehouseBusyError:
+            return False
+
+    def _kept_file_readable(self, run: IngestionRunRecord) -> bool:
+        try:
+            kept_rows_of(self._service.blob_store, run)
+        except Exception:  # Whatever a store or a damaged file raises.
+            return False
+        return True
+
+    def _uncounted(self, run: IngestionRunRecord) -> str | None:
+        if self._transformation is None or file_kind(run.header) is None:
+            return None
+        try:
+            return run_on_warehouse(
+                self._transformation,
+                "imported_files.uncounted",
+                lambda store: uncounted_reason(store, self._service.blob_store, run),
+                write=False,
+            )
+        except WarehouseBusyError:
+            return None
+
+    def outcome(self, run: IngestionRunRecord) -> dict[str, Any] | None:
+        if self._transformation is None or file_kind(run.header) is None:
+            return None
+        reason = self._uncounted(run)
+        if reason is not None:
+            return uncounted_outcome(reason)
+        try:
+            return run_on_warehouse(
+                self._transformation,
+                "imported_files.outcome",
+                lambda store: file_outcome(
+                    store,
+                    run.run_id,
+                    taken_back_run_ids(self._runs),
+                    lambda other: self._runs.get_run(other).file_name,
+                ),
+                write=False,
+            )
+        except (KeyError, WarehouseBusyError):
+            return None  # The page is worth showing without it.
 
     def history(self) -> list[dict[str, Any]]:
         """What was done with files, newest first."""
@@ -278,11 +387,13 @@ class ImportChanges:
                     },
                     *shown,
                 ]
+            reason = self._uncounted(run)
             for number, change in enumerate(shown):
                 entries.append(
                     {
                         **change,
                         "run_id": run.run_id,
+                        "note": uncounted_outcome(reason)["messages"][0] if reason else None,
                         "file_name": run.file_name,
                         "dataset_name": run.dataset_name,
                         # Only the newest line of an import offers a change.

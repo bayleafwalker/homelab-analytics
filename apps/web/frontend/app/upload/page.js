@@ -215,24 +215,28 @@ export default async function UploadPage({ searchParams }) {
             eyebrow="Built-In Domain"
             title="Subscriptions"
             action="/upload/subscriptions"
+            takeBack="You can take this import back afterwards."
             description="Upload a subscription export and let the API validate and promote it."
           />
           <UploadCard
             eyebrow="Built-In Domain"
             title="Contract prices"
             action="/upload/contract-prices"
+            takeBack="You can take this import back afterwards."
             description="Upload current contract-price snapshots through the built-in price contract."
           />
           <UploadCard
             eyebrow="Built-In Domain"
             title="Budgets"
             action="/upload/budgets"
+            takeBack="You can take this import back afterwards."
             description="Upload budget targets (name, category, period type, target amount, currency)."
           />
           <UploadCard
             eyebrow="Built-In Domain"
             title="Loan repayments"
             action="/upload/loan-repayments"
+            takeBack="You can take this import back afterwards."
             description="Upload repayments with each loan's details: loan_id, loan_name, lender, principal, annual_rate, term_months, start_date, repayment_date, payment_amount, currency."
           />
           <UploadCard
@@ -253,7 +257,7 @@ export default async function UploadPage({ searchParams }) {
             eyebrow="Configured Asset"
             title="Configured CSV upload"
             action="/upload/configured-csv"
-            takeBack="Account transactions can be taken back afterwards; other kinds can't yet."
+            takeBack="Account, loan, budget, subscription and price files can be taken back afterwards; other kinds can't yet."
             description="Use a saved source asset binding so the browser upload lands with the same contract and mapping versions as your scheduled or file-drop ingestion path."
           >
             <div className="field">

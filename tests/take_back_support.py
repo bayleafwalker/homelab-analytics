@@ -5,6 +5,7 @@ All data here is synthetic.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,14 @@ def csv(*rows: tuple[str, str, str, str] | tuple[str, str, str, str, str]) -> by
         for row in rows
     ]
     return (HEADER + "".join(lines)).encode()
+
+
+_FILE_FACTS = (
+    "fact_budget_target",
+    "fact_contract_price",
+    "fact_loan_repayment",
+    "fact_subscription_charge",
+)
 
 
 class Household:
@@ -97,6 +106,14 @@ class Household:
                 f"SELECT * EXCLUDE (sk, valid_from, valid_to, source_system, source_run_id) "
                 f"FROM {view} WHERE is_current",
             )
+        for fact in _FILE_FACTS:
+            contents[fact] = _rows(store, f"SELECT * FROM {fact}")
+        for view in ("dim_budget", "dim_contract", "dim_loan"):
+            contents[view] = _rows(
+                store,
+                f"SELECT * EXCLUDE (sk, valid_from, valid_to, is_current, source_system, "
+                f"source_run_id) FROM {view} WHERE is_current",
+            )
         return contents
 
 
@@ -122,7 +139,7 @@ def _rows(store: Any, sql: str) -> Counter:
     return Counter(
         tuple(
             sorted(
-                (key, repr(value))
+                (key, _unordered(value) if key == "rows_json" else repr(value))
                 for key, value in row.items()
                 if key not in _VARIES and not key.endswith("_id") or key in _KEPT_IDS
             )
@@ -131,8 +148,13 @@ def _rows(store: Any, sql: str) -> Counter:
     )
 
 
+def _unordered(rows_json: str) -> str:
+    """A snapshot's rows; those that tie in the mart come in any order."""
+    return repr(sorted(json.dumps(row, sort_keys=True) for row in json.loads(rows_json)))
+
+
 #: Ids that a person gave, not ones the app makes up.
-_KEPT_IDS = {"account_id", "category_id", "counterparty_id", "budget_id"}
+_KEPT_IDS = {"account_id", "category_id", "counterparty_id", "budget_id", "contract_id", "loan_id"}
 
 
 def assert_same_figures(left: Household, right: Household) -> None:

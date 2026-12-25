@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,8 +17,14 @@ from packages.domains.finance.pipelines.account_transaction_service import (
 )
 from packages.domains.finance.pipelines.contract_price_service import ContractPriceService
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
+from packages.pipelines import promotion_registry
 from packages.pipelines.reporting_service import ReportingAccessMode, ReportingService
 from packages.pipelines.transformation_service import TransformationService
+from packages.pipelines.warehouse_session import (
+    MODE_READ_WRITE,
+    WarehouseSessionManager,
+    WarehouseSessionTransformationService,
+)
 from packages.storage.duckdb_store import DuckDBStore, WarehouseBusyError
 from packages.storage.ingestion_config import IngestionConfigRepository
 from packages.storage.run_metadata import RunMetadataRepository
@@ -35,6 +42,21 @@ UPLOADS = {
 }
 
 
+class _OneThreadAtATime(WarehouseSessionManager):
+    """The app's rule for its warehouse connection, over the install's own store."""
+
+    def __init__(self, install: Install, runs: RunMetadataRepository) -> None:
+        super().__init__(
+            install.root / "unused.duckdb",
+            lambda store, _: TransformationService(store, run_metadata_store=runs),
+        )
+        self._service = self._build_service(install.warehouse, False)
+        self._mode = MODE_READ_WRITE
+
+    def _close_locked(self) -> None:
+        """The store outlives the process, and reopening it per request takes long."""
+
+
 class Install:
     """One install; ``client()`` is a fresh API process over the same storage."""
 
@@ -47,7 +69,7 @@ class Install:
         landing = self.root / "landing"
         runs = RunMetadataRepository(self.root / "runs.db")
         control_plane = IngestionConfigRepository(self.root / "config.db")
-        transformation = TransformationService(self.warehouse, run_metadata_store=runs)
+        transformation: Any = WarehouseSessionTransformationService(_OneThreadAtATime(self, runs))
         app = create_app(
             AccountTransactionService(landing_root=landing, metadata_repository=runs),
             subscription_service=SubscriptionService(
@@ -105,12 +127,12 @@ def test_busy_warehouse_keeps_the_run_and_a_repeat_finishes_it(
 ) -> None:
     install = Install(tmp_path)
     client = install.client()
-    loader = {
-        "account": "load_transactions",
-        "subscriptions": "load_subscriptions",
-        "contract_prices": "load_contract_prices",
-    }[kind]
-    _fail_once(monkeypatch, TransformationService, loader, WarehouseBusyError("warehouse.duckdb", 4, RuntimeError("locked")))
+    target, loader = (
+        (TransformationService, "load_transactions")
+        if kind == "account"
+        else (promotion_registry, "load_imported_file")
+    )
+    _fail_once(monkeypatch, target, loader, WarehouseBusyError("warehouse.duckdb", 4, RuntimeError("locked")))
 
     saved = _upload(client, kind)
     assert saved.status_code == 201, saved.text
@@ -206,3 +228,31 @@ def test_a_configured_upload_by_binding_is_shown_as_waiting(package: str | None)
     imports._recovery = lambda run, context: {"retry_kind": "configured_csv"}
     imports._config = SimpleNamespace(find_source_asset_by_binding=lambda **_: asset)
     assert imports._promotable(None) is (package is not None)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("kind", sorted(UPLOADS))
+def test_a_saved_file_that_was_cut_is_not_imported_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    target, loader = (
+        (TransformationService, "load_transactions")
+        if kind == "account"
+        else (promotion_registry, "load_imported_file")
+    )
+    _fail_once(monkeypatch, target, loader, WarehouseBusyError("w", 4, RuntimeError("locked")))
+    run_id = _upload(client, kind).json()["run"]["run_id"]
+    stored = tmp_path / "landing" / _run(client, run_id)["raw_path"]
+    whole = stored.read_bytes()
+    stored.write_bytes(whole[: whole.rindex(b"\n", 0, -1) + 1])
+
+    refused = client.post(f"/runs/{run_id}/retry")
+    assert refused.status_code == 409, refused.text
+    assert "can't be read" in refused.text
+    assert len(client.get("/runs").json()["runs"]) == 1
+    assert _run(client, run_id)["awaiting_reports"] is True
+
+    stored.write_bytes(whole)
+    assert client.post(f"/runs/{run_id}/retry").status_code < 300
+    assert _run(client, run_id)["awaiting_reports"] is False

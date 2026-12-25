@@ -25,12 +25,13 @@ from packages.domains.finance.pipelines.contract_price_service import ContractPr
 from packages.domains.finance.pipelines.loan_service import LoanService
 from packages.domains.finance.pipelines.op_account_export import is_op_export
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
-from packages.pipelines.account_overlap import blocked_reason
+from packages.pipelines.account_overlap import blocked_reason, own_file_refusal
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
 from packages.pipelines.promotion import PromotionResult
 from packages.pipelines.promotion_registry import PromotionHandlerRegistry
 from packages.pipelines.run_context import merge_run_context
 from packages.pipelines.runs_in_force import taken_back_run_ids
+from packages.pipelines.stored_files import read_whole_upload
 from packages.pipelines.transformation_service import TransformationService
 from packages.shared.extensions import ExtensionRegistry
 from packages.storage.control_plane import ConfigCatalogStore
@@ -146,6 +147,7 @@ def register_run_routes(
                 "awaiting_reports": run.run_id in unfinished_imports.awaiting([run]),
                 **import_changes.describe(run),
                 "blocked_by_run_id": import_changes.blocked_by(run),
+                "file_outcome": import_changes.outcome(run),
                 "blocked_reason": blocked_reason(run),
                 "file_unreadable": import_changes.file_unreadable(run),
             }
@@ -158,6 +160,11 @@ def register_run_routes(
             raise HTTPException(
                 status_code=409,
                 detail="This import was taken back. Bring it back instead of running it again.",
+            )
+        if original_run.passed and import_changes.file_unreadable(original_run):
+            raise HTTPException(
+                status_code=409,
+                detail=own_file_refusal(original_run, "it can't be imported again"),
             )
         if unfinished_imports.awaiting([original_run]):
             # Finish this run; landing the file again would leave it behind.
@@ -172,11 +179,11 @@ def register_run_routes(
                 detail=str(recovery["reason"] or "Run retry is not supported."),
             )
         try:
-            source_bytes = service.blob_store.read_bytes(original_run.raw_path)
-        except (KeyError, OSError) as exc:
+            source_bytes = read_whole_upload(original_run, service.blob_store)
+        except (KeyError, OSError, ValueError) as exc:
             raise HTTPException(
                 status_code=409,
-                detail="Run payload is no longer available for retry.",
+                detail=own_file_refusal(original_run, "it can't be imported again", exc),
             ) from exc
 
         retry_context = merge_run_context(context, retry_of_run_id=original_run.run_id)

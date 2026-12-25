@@ -14,20 +14,26 @@ import or start reads the files again.
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from packages.domains.finance.pipelines.account_transaction_service import (
+    ACCOUNT_TRANSACTION_CONTRACT,
     AccountTransactionService,
+)
+from packages.domains.finance.pipelines.account_transactions import (
+    load_canonical_transactions_bytes,
 )
 from packages.domains.finance.pipelines.op_account_export import is_op_export
 from packages.domains.finance.pipelines.transaction_models import (
     BANK_TRANSACTION_IDENTITY_STRATEGY,
 )
+from packages.pipelines.account_overlap import read_stored_files
 from packages.pipelines.identity_strategy import resolve_entity_key
+from packages.pipelines.run_context import read_run_manifest
 from packages.pipelines.runs_in_force import runs_in_force
+from packages.pipelines.stored_files import read_whole_copy
 from packages.storage.duckdb_store import DuckDBStore
 from packages.storage.run_metadata import IngestionRunRecord
 
@@ -100,10 +106,25 @@ def references_of(
     service: AccountTransactionService, run: IngestionRunRecord
 ) -> list[dict[str, Any]]:
     """What the kept file says; empty when it is not an export of a known bank."""
-    manifest = json.loads(service.blob_store.read_bytes(run.manifest_path).decode("utf-8"))
-    original = service.blob_store.read_bytes(manifest.get("raw_path") or run.raw_path)
-    if not is_op_export(original):
-        return []
+    manifest = read_run_manifest(service.blob_store, run.manifest_path)
+    copy = manifest.get("canonical_path")
+    if (
+        copy
+        and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name
+        and not (manifest.get("context") or {}).get("column_mapping_id")
+    ):
+        # Only the conversion of a bank export writes such a copy, so it tells the
+        # kind and the references even if the original was damaged since.
+        rows = load_canonical_transactions_bytes(
+            read_whole_copy(run, service.blob_store, copy)
+        )
+    else:
+        stored = read_stored_files(run, service.blob_store)
+        if stored.source is None:
+            raise FileNotFoundError(run.run_id)
+        if not is_op_export(stored.source):
+            return []
+        rows = stored.rows
     return [
         {
             "row_number": number,
@@ -117,7 +138,7 @@ def references_of(
                 BANK_TRANSACTION_IDENTITY_STRATEGY,
             ).entity_key,
         }
-        for number, row in enumerate(service.get_canonical_transactions(run.run_id))
+        for number, row in enumerate(rows)
         if row.provider_transaction_ref and row.account_id
     ]
 

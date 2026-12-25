@@ -73,6 +73,26 @@ export function NoHistory({ month, what, read }) {
   );
 }
 
+// A month keeps the figures it had when nothing without the file exists.
+export function TakenBackFigures({ reads }) {
+  const files = [
+    ...new Set(Object.values(reads).flatMap((read) => read?.snapshot?.taken_back_files || []))
+  ].sort();
+  if (!files.length) return null;
+  const named =
+    files.length === 1 ? files[0] : `${files.slice(0, -1).join(", ")} and ${files.at(-1)}`;
+  return (
+    <div style={{ marginBottom: "12px" }}>
+      <StatePanel tone="stale" compact title="Includes a file that was taken back">
+        <p>
+          These figures were saved while {named} counted.{" "}
+          {files.length === 1 ? "It has" : "They have"} since been taken back.
+        </p>
+      </StatePanel>
+    </div>
+  );
+}
+
 export function historyNote(read) {
   if (read?.status !== "snapshot" || !read.snapshot) return null;
   return `As published on ${formatDay(read.snapshot.captured_at)}, when ${formatMonth(

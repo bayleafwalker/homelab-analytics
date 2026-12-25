@@ -255,7 +255,7 @@ test("an unreadable import is not offered to be run again", async () => {
   assert.match(await app({}, [whole]).run("lost"), /action="\/runs\/lost\/retry"/);
   for (const awaiting_reports of [true, false]) {
     const site = app({}, [{ ...LOST, recovery, awaiting_reports }]);
-    assert.doesNotMatch(await site.run("lost"), /\/lost\/retry"|Nothing is lost/);
+    assert.doesNotMatch(await site.run("lost"), /\/lost\/retry"|Nothing is lost|Retry supported/);
     assert.doesNotMatch(await site.summary("lost"), /\/lost\/retry"|Nothing is lost/);
   }
 });
@@ -310,4 +310,25 @@ test("the dialog on Sources names the reason and does not suggest taking back", 
   assert.match(shown, /m05\.csv/);
   assert.match(html, /href="\/runs\/lost">Open the import whose stored file can&#x27;t be read/);
   assert.doesNotMatch(shown, /to take it back/);
+});
+
+test("the page before bringing back names the unreadable import, without a one-click take-back", async () => {
+  const site = app({
+    getImportChangePreview: async () => ({
+      preview: null,
+      refusal: DETAIL,
+      blockedByRunId: "lost",
+      blockedReason: "unreadable"
+    })
+  });
+  const html = await site.change("out");
+  assert.match(text(html), /stored file of an earlier import, m05\.csv ?, can't be read/);
+  assert.doesNotMatch(html, /action="\/runs\/lost\/take-back"/);
+});
+
+test("a lost budget file that was never loaded is not said to be in the figures", async () => {
+  const budget = { ...LOST, header: ["budget_name", "category_id"] };
+  const shown = text(await app({}, [budget]).run("lost"));
+  assert.match(shown, /can't be read\. None of its rows are in your figures/);
+  assert.doesNotMatch(shown, /still in your figures|account imports may be refused/);
 });

@@ -110,6 +110,7 @@ from packages.pipelines.current_dimension_registry import (
     CurrentDimensionRegistry,
     get_default_current_dimension_registry,
 )
+from packages.pipelines.imported_files import ensure_imported_file_storage
 from packages.pipelines.publication_confidence_service import (
     compute_and_record_publication_confidence,
 )
@@ -200,6 +201,7 @@ class TransformationService(
             CURRENT_DIM_COUNTERPARTY_VIEW,
         )
         ensure_transaction_storage(self._store)
+        ensure_imported_file_storage(self._store)
 
         self._store.ensure_dimension(DIM_CATEGORY)
         self._store.ensure_dimension(DIM_CONTRACT)

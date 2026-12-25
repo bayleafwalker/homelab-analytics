@@ -3,7 +3,8 @@
 - A pure ASGI hook marks request boundaries so the warehouse handle is
   released when the last in-flight request finishes.
 - :class:`WarehouseBusyError` (another process held the DuckDB lock for the
-  whole retry window) becomes ``503 Service Unavailable`` with ``Retry-After``.
+  whole retry window, or another thread of this one kept the handle) becomes
+  ``503 Service Unavailable`` with ``Retry-After``.
 """
 
 from __future__ import annotations

@@ -39,6 +39,7 @@ export default async function ImportHistoryPage() {
                     <td>
                       {actionLabel(entry.action)}
                       {entry.reason ? `: ${entry.reason}` : ""}
+                      {entry.note ? <div className="muted">{entry.note}</div> : null}
                     </td>
                     <td>
                       <Link className="inlineLink" href={`/runs/${entry.run_id}`}>

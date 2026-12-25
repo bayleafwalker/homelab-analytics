@@ -28,9 +28,11 @@ from packages.pipelines.csv_validation import (
     ColumnType,
     DatasetContract,
     ValidationIssue,
+    ValidationResult,
     validate_csv_text,
 )
 from packages.pipelines.file_format import normalize_to_csv_bytes
+from packages.pipelines.imported_files import file_kind, refusal
 from packages.pipelines.upload_detection import detect_upload_target
 from packages.storage.ingestion_config import (
     ColumnMappingRecord,
@@ -175,7 +177,9 @@ def take_back_notice(
     else:
         contract = dataset_contracts_by_id.get(str(candidate.get("contract_id") or ""))
         columns = [column.name for column in contract.columns] if contract else []
-    return None if books_accounts(columns) else CANNOT_BE_TAKEN_BACK
+    if books_accounts(columns) or file_kind(columns) is not None:
+        return None
+    return CANNOT_BE_TAKEN_BACK
 
 
 def _resolve_candidate(
@@ -432,7 +436,7 @@ def _preview_configured_csv(
         csv_text=mapped_bytes.decode("utf-8"),
         date_columns=_contract_date_columns(contract),
     )
-    return validation.row_count, date_range, list(validation.issues)
+    return validation.row_count, date_range, _with_conflicts(validation, mapped_bytes)
 
 
 def _preview_csv_contract(
@@ -456,7 +460,15 @@ def _preview_csv_contract(
         csv_text=csv_text,
         date_columns=_contract_date_columns(contract),
     )
-    return validation.row_count, date_range, list(validation.issues)
+    return validation.row_count, date_range, _with_conflicts(validation, csv_bytes)
+
+
+def _with_conflicts(validation: ValidationResult, csv_bytes: bytes) -> list[ValidationIssue]:
+    kind = file_kind(validation.header)
+    if kind is None or validation.issues:
+        return list(validation.issues)
+    found = refusal(kind, csv_bytes)
+    return [ValidationIssue(code=found[0], message=found[1])] if found else []
 
 
 def _preview_ha_states(

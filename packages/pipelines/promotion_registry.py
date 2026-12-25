@@ -2,10 +2,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Generic, TypeVar, cast
 
+from packages.pipelines.imported_files import (
+    FILE_KINDS,
+    file_outcome,
+    is_imported,
+    kept_file_bytes,
+    load_imported_file,
+    read_imported_files,
+    refusal,
+)
 from packages.pipelines.promotion_types import PromotionResult
-from packages.pipelines.runs_in_force import ImportTakenBack
+from packages.pipelines.runs_in_force import ImportTakenBack, taken_back_run_ids
 from packages.pipelines.transformation_domain_registry import (
     TransformationCountHandler,
     TransformationDomainHandler,
@@ -62,6 +71,8 @@ class CanonicalPromotionProcessor(Generic[ServiceT, RowT]):
     contract_mismatch_reason: str | None = None
     #: Runs after the rows are in and before the marts are rebuilt.
     before_refresh: Callable[[ServiceT, "TransformationService"], object] | None = None
+    #: Set for files whose rows are kept per import and rebuilt.
+    file_kind: str | None = None
 
 
 def build_domain_canonical_promotion_processor(
@@ -74,6 +85,7 @@ def build_domain_canonical_promotion_processor(
     required_header: set[str] | None = None,
     contract_mismatch_reason: str | None = None,
     before_refresh: Callable[[ServiceT, "TransformationService"], object] | None = None,
+    file_kind: str | None = None,
 ) -> CanonicalPromotionProcessor[ServiceT, RowT]:
     return CanonicalPromotionProcessor(
         build_runtime_service=build_runtime_service,
@@ -94,6 +106,7 @@ def build_domain_canonical_promotion_processor(
         required_header=required_header,
         contract_mismatch_reason=contract_mismatch_reason,
         before_refresh=before_refresh,
+        file_kind=file_kind,
     )
 
 
@@ -137,7 +150,16 @@ def run_canonical_promotion(
             skip_reason=processor.contract_mismatch_reason
             or "run does not match the canonical contract",
         )
-    if processor.count_existing(transformation_service, run_id) > 0:
+    kind = FILE_KINDS.get(processor.file_kind or "")
+    if kind is not None:
+        # Before loading, so that what an earlier release loaded is known.
+        _read_files(service, transformation_service)
+    loaded = (
+        is_imported(transformation_service.store, run_id)
+        if kind is not None
+        else processor.count_existing(transformation_service, run_id) > 0
+    )
+    if loaded:
         if processor.before_refresh is not None:
             processor.before_refresh(service, transformation_service)
         marts_refreshed = transformation_service.refresh_publications(refresh_publication_keys)
@@ -148,15 +170,25 @@ def run_canonical_promotion(
             skip_reason="run already promoted",
         )
 
+    if kind is not None:
+        found = refusal(kind, kept_file_bytes(cast(Any, service).blob_store, run))
+        if found is not None:
+            return _skipped_result(
+                run_id,
+                publication_keys=publication_keys,
+                skip_reason=found[1],
+            )
     row_dicts = [
         processor.serialize_row(row) for row in processor.get_canonical_rows(service, run_id)
     ]
     try:
-        facts_loaded = processor.load_rows(
-            transformation_service,
-            row_dicts,
-            run_id,
-            run.source_name,
+        facts_loaded = (
+            load_imported_file(
+                transformation_service, row_dicts, run=run, kind=kind)
+            if kind is not None
+            else processor.load_rows(
+                transformation_service, row_dicts, run_id, run.source_name
+            )
         )
     except ImportTakenBack:
         return PromotionResult(
@@ -174,6 +206,26 @@ def run_canonical_promotion(
         facts_loaded=facts_loaded,
         marts_refreshed=marts_refreshed,
         publication_keys=list(publication_keys),
+        file_outcome=(
+            _outcome(service, transformation_service, run_id) if kind is not None else None
+        ),
+    )
+
+
+def _read_files(service: Any, transformation_service: "TransformationService") -> None:
+    read_imported_files(
+        service.metadata_repository, service.blob_store, transformation_service
+    )
+
+
+def _outcome(
+    service: Any, transformation_service: "TransformationService", run_id: str
+) -> dict[str, Any] | None:
+    return file_outcome(
+        cast(Any, transformation_service).store,
+        run_id,
+        taken_back_run_ids(service.metadata_repository),
+        lambda other: service.metadata_repository.get_run(other).file_name,
     )
 
 

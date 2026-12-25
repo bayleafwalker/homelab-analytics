@@ -4,6 +4,7 @@ import logging
 import time
 import uuid
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -45,6 +46,7 @@ from packages.domains.finance.pipelines.transaction_models import (
     MART_TRANSACTION_ANOMALIES_CURRENT_TABLE,
     TRANSFORMATION_AUDIT_TABLE,
 )
+from packages.domains.finance.pipelines.transaction_recompute import read_taken_back
 from packages.domains.homelab.pipelines.ha_models import (
     DIM_HA_ENTITY_TABLE,
     FACT_HA_STATE_CHANGE_TABLE,
@@ -119,6 +121,7 @@ from packages.pipelines.reporting_snapshots import (
     warehouse_reference_month,
     warehouse_snapshot_months,
 )
+from packages.pipelines.snapshot_history import counted_then
 from packages.pipelines.transformation_service import TransformationService
 
 if TYPE_CHECKING:
@@ -225,9 +228,7 @@ def publish_promotion_reporting(
 def _publish_and_catch_up(
     reporting_service: "ReportingService", promotion: PromotionResult
 ) -> list[str]:
-    if MART_MONTHLY_CASHFLOW_TABLE not in promotion.marts_refreshed or not isinstance(
-        reporting_service, ReportingService
-    ):
+    if not promotion.marts_refreshed or not isinstance(reporting_service, ReportingService):
         return _publish_promotion_reporting(reporting_service, promotion)
     # Here, because it publishes through this module.
     from packages.pipelines.import_changes import after_account_publish, figures_version
@@ -396,6 +397,10 @@ class ReportingService:
     @property
     def publication_store(self) -> PostgresReportingStore | None:
         return self._publication_store
+
+    @property
+    def snapshot_retention_months(self) -> int:
+        return self._snapshot_retention_months
 
     def extension_relation_names(self) -> list[str]:
         if self._extension_registry is None:
@@ -1389,8 +1394,11 @@ class ReportingService:
             else None
         )
         captured: list[str] = []
+        known: list[dict[str, Any]] | None = None
         for relation_name in targets:
             try:
+                if known is None:
+                    known = [] if published_store is None else published_store.captures()
                 rows = self._rows_from_relation_source(
                     self._get_publication_relation(relation_name)
                 )
@@ -1405,6 +1413,7 @@ class ReportingService:
                     self._transformation_service,
                     snapshot,
                     retention_months=self._snapshot_retention_months,
+                    published=known,
                 )
                 if published_store is not None:
                     published_store.write(
@@ -1446,6 +1455,30 @@ class ReportingService:
         return read_warehouse_snapshot(
             self._transformation_service, relation_name, reference_month
         )
+
+    def snapshot_taken_back_files(self, snapshot: PublicationSnapshot) -> list[str]:
+        """Files that counted when the snapshot was made and are now taken back."""
+
+        def read(service: Any) -> list[str]:
+            counted = counted_then(
+                service.store,
+                snapshot.publication_key,
+                snapshot.reference_month,
+                snapshot.captured_at,
+            ) or ([snapshot.run_id] if snapshot.run_id else [])
+            out = read_taken_back(service.store)
+            runs = service.run_metadata_store
+            names = []
+            for run_id in counted:
+                if run_id in out and runs is not None:
+                    with suppress(KeyError):
+                        names.append(runs.get_run(run_id).file_name)
+            return sorted(names)
+
+        sessions = getattr(self._transformation_service, "warehouse_sessions", None)
+        if sessions is not None:
+            return sessions.call("reporting.snapshot_taken_back", read, write=False)
+        return read(self._transformation_service)
 
     def list_publication_snapshot_months(self, relation_name: str) -> list[str]:
         published_store = self._published_snapshot_store()
