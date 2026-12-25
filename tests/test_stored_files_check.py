@@ -59,7 +59,9 @@ def _store(settings, run_id: str, source: bytes, *, header=HEADER, canonical: by
 def test_intact_files_pass_and_nothing_is_written(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     _store(settings, "plain", plain("2026-01-05"))
-    _store(settings, "export", op_export("2026-02-05"), canonical=plain("2026-02-05"))
+    export = op_export("2026-02-05")
+    copy = convert_op_export(export, account_id="Demo").canonical_bytes
+    _store(settings, "export", export, canonical=copy)
     _store(settings, "loan", b"loan_id\nL1\n", header=("loan_id",))
     before = _files(tmp_path)
     code, result, _ = _check(settings)
