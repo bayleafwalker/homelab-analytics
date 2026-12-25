@@ -123,10 +123,11 @@ def get_account_coverage(store: DuckDBStore) -> list[dict[str, Any]]:
 
 
 def get_almanac_transactions(
-    store: DuckDBStore, *, from_date: date, to_date: date
+    store: DuckDBStore, *, from_date: date | None = None, to_date: date | None = None
 ) -> list[dict[str, Any]]:
     return store.fetchall_dicts(
         f"SELECT * FROM {MART_ALMANAC_TRANSACTION_TABLE} "
-        f"WHERE booked_at >= ? AND booked_at <= ? ORDER BY {ALMANAC_TRANSACTION_ORDER}",
-        [from_date, to_date],
+        "WHERE (? IS NULL OR booked_at >= ?) AND (? IS NULL OR booked_at <= ?) "
+        f"ORDER BY {ALMANAC_TRANSACTION_ORDER}",
+        [from_date, from_date, to_date, to_date],
     )
