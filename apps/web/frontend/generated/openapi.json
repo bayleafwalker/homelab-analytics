@@ -11610,6 +11610,17 @@
             ],
             "title": "Blocked By Run Id"
           },
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
           "can_bring_back": {
             "default": false,
             "title": "Can Bring Back",
@@ -11651,6 +11662,11 @@
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "file_unreadable": {
+            "default": false,
+            "title": "File Unreadable",
+            "type": "boolean"
           },
           "header": {
             "items": {

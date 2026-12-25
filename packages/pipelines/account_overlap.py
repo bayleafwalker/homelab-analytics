@@ -3,10 +3,14 @@
 Nothing can tell whether their rows are the same bookings. The kind is that of
 the uploaded file, not of its columns: a plain CSV may carry references of its
 own. An OP export covers its first to its last booking date, per account.
+
+A stored run whose files cannot be read stops the check, and with it every
+account import: leaving it out would let its bookings be counted twice.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import unicodedata
@@ -30,10 +34,20 @@ _ACCOUNT_COLUMNS = frozenset(
     {"booked_at", "account_id", "counterparty_name", "amount", "currency"}
 )
 #: Derived from the runs, so that each is read once; safe to delete.
-_INDEX_PATH = "account_transactions/booked-rows.json"
+INDEX_PATH = "account_transactions/booked-rows.json"
 #: The warehouse stores amounts as DECIMAL(18,4).
 _AMOUNT_LIMIT = Decimal(10) ** 14
 _UNREADABLE = (ValueError, ArithmeticError, KeyError, TypeError, AttributeError)
+
+#: Why an import is refused when a stored file cannot be read, as opposed to a
+#: duplicate or an overlap. Nothing says that the other import is a mistake.
+UNREADABLE = "unreadable"
+UNREADABLE_ISSUE = "unreadable_import"
+PUT_FILES_BACK = (
+    "Put the stored files back and try again: run copy-s3-files if they are still in "
+    "the S3 or MinIO storage used before (\"Coming from the MinIO example\" in "
+    "infra/examples/README.md), or restore them from a backup."
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +64,46 @@ class BookedImport:
 @dataclass(frozen=True)
 class Refusal:
     message: str
-    #: The import in the way; taking it back is the next step.
+    #: The import in the way; taking it back is the next step, unless unreadable.
     run_id: str
+    reason: str | None = None
+
+    @property
+    def issue_code(self) -> str:
+        return UNREADABLE_ISSUE if self.reason == UNREADABLE else "overlapping_account_period"
+
+
+class UnreadableImports(Exception):
+    """Stored runs in force whose files are missing or damaged."""
+
+    def __init__(self, runs: list[IngestionRunRecord]) -> None:
+        super().__init__(", ".join(run.run_id for run in runs))
+        self.runs = runs
+
+    def refusal(self) -> Refusal:
+        """Also shown when an import is brought back, so not only about uploads."""
+        first = describe_import(self.runs[0], [])
+        more = f" (and {len(self.runs) - 1} more)" if len(self.runs) > 1 else ""
+        return Refusal(
+            f"Nothing was changed: the stored file of {first}{more}, can't be read, so "
+            f"nobody can tell whether bookings would be counted twice. {PUT_FILES_BACK} "
+            "If the file is gone for good, or was wrong from the start, the last resort is "
+            "to take that import back; without a readable file that can't be undone.",
+            self.runs[0].run_id,
+            UNREADABLE,
+        )
+
+
+def blocked_reason(run: IngestionRunRecord) -> str | None:
+    """UNREADABLE if a landed run was refused for that, else None."""
+    return UNREADABLE if any(i.code == UNREADABLE_ISSUE for i in run.issues) else None
+
+
+def own_file_refusal(run: IngestionRunRecord, consequence: str) -> str:
+    return (
+        f"Nothing was changed: the stored file of {describe_import(run, [])}, "
+        f"can't be read, so {consequence}. {PUT_FILES_BACK}"
+    )
 
 
 def describe_import(run: IngestionRunRecord, rows: list[CanonicalTransaction]) -> str:
@@ -87,14 +139,52 @@ def unbookable_reason(booking_bytes: bytes) -> str | None:
     )
 
 
+@dataclass(frozen=True)
+class StoredFiles:
+    #: The upload, or None if it is gone and only its converted copy is left.
+    source: bytes | None
+    #: What is booked: the converted copy, or the upload itself.
+    canonical: bytes
+    converted: bool
+    rows: list[CanonicalTransaction]
+
+
+def read_stored_files(run: IngestionRunRecord, blob_store: BlobStore) -> StoredFiles:
+    """The files of an account import; raises unless they are whole.
+
+    An emptied or cut-off CSV still parses, only with fewer rows, so parsing
+    proves nothing. Every release recorded the checksum and the row count.
+    """
+    manifest = json.loads(blob_store.read_bytes(run.manifest_path).decode("utf-8"))
+    canonical_path = manifest.get("canonical_path")
+    source = None
+    try:
+        source = blob_store.read_bytes(run.raw_path)
+    except Exception:
+        # A mapped file may carry references without being an export, so the
+        # copy alone does not tell its kind; a converted export's does.
+        if not canonical_path or (manifest.get("context") or {}).get("column_mapping_id"):
+            raise
+    # Without a recorded checksum there is nothing to compare; no release did that.
+    if source is not None and run.sha256 and hashlib.sha256(source).hexdigest() != run.sha256:
+        raise ValueError("the upload is not as it was recorded")
+    if not canonical_path:
+        assert source is not None
+        return StoredFiles(source, source, False, load_canonical_transactions_bytes(source))
+    canonical = blob_store.read_bytes(canonical_path)
+    rows = load_canonical_transactions_bytes(canonical)
+    # It has no checksum of its own. Every converter ends the last line and
+    # closes its quotes, so a file cut inside its last row shows too.
+    cut = not canonical.endswith(b"\n") or canonical.count(b'"') % 2
+    if cut or len(rows) != run.row_count:
+        raise ValueError("the converted copy is not whole")
+    return StoredFiles(source, canonical, True, rows)
+
+
 def booked_rows(
     metadata_repository: RunMetadataStore, blob_store: BlobStore
 ) -> list[BookedImport]:
-    """Every readable account run in force.
-
-    A run that cannot be read is left out with a warning, so that it never stops
-    another upload; it is read again next time.
-    """
+    """Every account run in force; raises UnreadableImports unless all can be read."""
     # Here, because the landing service imports this module.
     from packages.pipelines.runs_in_force import runs_in_force
 
@@ -103,7 +193,7 @@ def booked_rows(
         for run in runs_in_force(metadata_repository)
         if books_accounts(run.header)
     ]
-    index_locator = blob_store.locate(_INDEX_PATH)
+    index_locator = blob_store.locate(INDEX_PATH)
     try:
         index = json.loads(blob_store.read_bytes(index_locator))
     except Exception:  # Missing or damaged: every store raises its own type.
@@ -112,6 +202,7 @@ def booked_rows(
         index = {}
     changed = False
     result = []
+    unreadable = []
     for run in runs:
         entry = _load_entry(index.get(run.run_id), run.row_count)
         if entry is None:
@@ -119,16 +210,19 @@ def booked_rows(
                 entry = _read_run(run, blob_store)
             except Exception:  # As above, and whatever a damaged file raises.
                 logger.warning(
-                    "stored run cannot be read; left out of the overlap check",
+                    "stored run cannot be read; account imports are refused",
                     extra={"run_id": run.run_id},
                     exc_info=True,
                 )
+                unreadable.append(run)
                 continue
             index[run.run_id] = {"op": entry[0], "rows": [_serialize(r) for r in entry[1]]}
             changed = True
         result.append(BookedImport(run, *entry))
     if changed:
-        blob_store.write_bytes(_INDEX_PATH, json.dumps(index).encode("utf-8"))
+        blob_store.write_bytes(INDEX_PATH, json.dumps(index).encode("utf-8"))
+    if unreadable:
+        raise UnreadableImports(unreadable)
     return result
 
 
@@ -150,7 +244,10 @@ def overlap_refusal(
     except _UNREADABLE:
         return None  # It cannot be booked either.
     export = is_op_export(source)
-    stored = booked_rows(metadata_repository, blob_store)
+    try:
+        stored = booked_rows(metadata_repository, blob_store)
+    except UnreadableImports as exc:
+        return exc.refusal()
     if any(entry.is_export == export and entry.rows == incoming for entry in stored):
         return None  # A repeat books nothing new; duplicate handling takes it.
     other = [entry for entry in stored if entry.is_export != export]
@@ -230,19 +327,11 @@ def _export_over_plain(
 def _read_run(
     run: IngestionRunRecord, blob_store: BlobStore
 ) -> tuple[bool, list[CanonicalTransaction]]:
-    manifest = json.loads(blob_store.read_bytes(run.manifest_path).decode("utf-8"))
-    canonical_path = manifest.get("canonical_path")
-    rows = load_canonical_transactions_bytes(
-        blob_store.read_bytes(canonical_path or run.raw_path)
-    )
-    try:
-        export = is_op_export(blob_store.read_bytes(run.raw_path))
-    except Exception:
-        if not canonical_path:
-            raise
-        # The original is gone: only an export has a reference on every row.
-        export = all(row.provider_transaction_ref for row in rows)
-    return export, rows
+    stored = read_stored_files(run, blob_store)
+    if stored.source is not None:
+        return is_op_export(stored.source), stored.rows
+    # The original is gone: only an export has a reference on every row.
+    return all(row.provider_transaction_ref for row in stored.rows), stored.rows
 
 
 def _load_entry(

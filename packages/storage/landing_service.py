@@ -215,7 +215,7 @@ class LandingService:
                 self.blob_store,
             )
             if refusal is not None:
-                validation = _with_issue(validation, "overlapping_account_period", refusal.message)
+                validation = _with_issue(validation, refusal.issue_code, refusal.message)
                 blocked_by = refusal.run_id
 
         manifest: dict[str, Any] = {

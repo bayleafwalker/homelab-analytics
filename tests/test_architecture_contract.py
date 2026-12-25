@@ -229,7 +229,7 @@ def test_blessed_deployment_profiles_are_consistent_across_operator_docs() -> No
         assert profile in freshness
 
     assert "SQLite control plane, DuckDB warehouse, filesystem landing" in config
-    assert "Postgres control plane/reporting, DuckDB warehouse, S3 or MinIO landing" in config
+    assert "Postgres control plane/reporting, DuckDB warehouse, filesystem landing" in config
     assert "Postgres control plane/reporting, DuckDB warehouse, S3 landing" in config
     assert "Profile choice determines how the operator authenticates, where landing payloads live" in freshness
 

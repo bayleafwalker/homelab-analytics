@@ -16,7 +16,12 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     UploadRefused,
 )
 from packages.domains.finance.pipelines.bank_references import read_bank_references
-from packages.pipelines.account_overlap import overlap_refusal
+from packages.pipelines.account_overlap import (
+    UNREADABLE,
+    overlap_refusal,
+    own_file_refusal,
+    read_stored_files,
+)
 from packages.pipelines.import_changes import (
     can_be_taken_back,
     preview_import_change,
@@ -134,17 +139,24 @@ class ImportChanges:
                 "Take that one back first.",
                 same.run_id,
             )
-        store = self._service.blob_store
-        manifest = read_run_manifest(store, run.manifest_path)
-        source = store.read_bytes(run.raw_path)
-        canonical_path = manifest.get("canonical_path")
-        canonical = store.read_bytes(canonical_path) if canonical_path else source
-        if canonical_path and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
+        try:
+            stored = read_stored_files(run, self._service.blob_store)
+            if stored.source is None:
+                raise FileNotFoundError(run.run_id)
+        except Exception as exc:  # Every store raises its own type.
+            logger.warning("import cannot be brought back", exc_info=True)
+            raise UploadRefused(
+                own_file_refusal(run, "it can't be brought back"), reason=UNREADABLE
+            ) from exc
+        source, canonical = stored.source, stored.canonical
+        if stored.converted and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
             self._service.refuse_conflicting_bookings(source, canonical)
             return
-        refusal = overlap_refusal(source, canonical, list(run.header), self._runs, store)
+        refusal = overlap_refusal(
+            source, canonical, list(run.header), self._runs, self._service.blob_store
+        )
         if refusal is not None:
-            raise UploadRefused(refusal.message, refusal.run_id)
+            raise UploadRefused(refusal.message, refusal.run_id, refusal.reason)
 
     # -- figures -----------------------------------------------------------
 
@@ -218,6 +230,15 @@ class ImportChanges:
     def describe(self, run: IngestionRunRecord) -> dict[str, Any]:
         changes = self._runs.list_changes(IMPORT, run.run_id)
         return _describe(run, changes)
+
+    def file_unreadable(self, run: IngestionRunRecord) -> bool:
+        """Whether the stored file is missing or damaged: it can't be brought back then."""
+        if not can_be_taken_back(run):
+            return False
+        try:
+            return read_stored_files(run, self._service.blob_store).source is None
+        except Exception:  # Every store raises its own type.
+            return True
 
     def blocked_by(self, run: IngestionRunRecord) -> str | None:
         """The import in the way of a refused one, to offer taking it back."""

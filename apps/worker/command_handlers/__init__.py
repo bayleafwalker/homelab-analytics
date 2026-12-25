@@ -67,6 +67,7 @@ from .registry_commands import (
     handle_list_transformation_packages,
     handle_sync_extension_registry_source,
 )
+from .s3_file_commands import handle_copy_s3_files
 from .schedule_commands import (
     handle_enqueue_due_schedules,
     handle_list_schedule_dispatches,
@@ -90,6 +91,7 @@ def build_settings_command_handlers() -> dict[str, SettingsCommandHandler]:
         "verify-backup": handle_verify_backup,
         "scheduled-backup": handle_scheduled_backup,
         "restore-drill": handle_restore_drill,
+        "copy-s3-files": handle_copy_s3_files,
         "upgrade-reporting": handle_upgrade_reporting,
         "upgrade-warehouse": handle_upgrade_warehouse,
     }

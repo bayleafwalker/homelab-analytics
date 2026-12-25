@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
-import { BlockedByNotice, ImportChangeButton, TakenBackNotice } from "@/components/take-back";
+import { BlockedByNotice, TakeBackButton, TakenBackNotice } from "@/components/take-back";
 import { AppShell } from "@/components/app-shell";
 import { AttentionItems } from "@/components/attention-items";
 import { latestMonthRows, splitByCurrency, sumField } from "@/lib/currency-groups";
@@ -74,7 +74,7 @@ export default async function IngestSummaryPage({ params }) {
       <section className="stack">
         <AwaitingReportsNotice run={run} canRetry={user.role !== "reader"} />
         <TakenBackNotice run={run} canChange={canChange} />
-        <BlockedByNotice blockedBy={blockedBy} canChange={canChange} />
+        <BlockedByNotice blockedBy={blockedBy} reason={run.blocked_reason} canChange={canChange} />
         {/* Finance operator loop: a landed upload hands off to the monthly
             finance view; a failed one hands off to run remediation. */}
         <div className="buttonRow">
@@ -88,7 +88,7 @@ export default async function IngestSummaryPage({ params }) {
             </Link>
           )}
           {canChange && run.can_take_back ? (
-            <ImportChangeButton runId={run.run_id} action="take-back" label="Take back" />
+            <TakeBackButton run={run} label="Take back" />
           ) : null}
           <Link className="ghostButton" href="/sources">
             Source freshness
