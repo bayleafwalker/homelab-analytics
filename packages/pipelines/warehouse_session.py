@@ -9,6 +9,8 @@ with handles that are:
   reads (``fetchall*``/``query_*``) run on a read-only connection, which
   coexists with read-only openers in other processes (the backup guard);
 - **read-write only for writes**, for the duration of the call(s) that need it;
+- **used by one thread at a time**: others wait, for ``wait_timeout_seconds`` at
+  most, then :class:`WarehouseInUseError` is raised; a thread may nest leases;
 - **closed when idle**: at the end of the last in-flight request (the API
   installs a request hook) or after ``idle_timeout_seconds`` without use;
 - **retried on lock conflicts**: opening while another process holds the write
@@ -34,7 +36,11 @@ import duckdb
 
 from packages.pipelines.transformation_service import TransformationService
 from packages.shared.metrics import MetricsRegistry, metrics_registry
-from packages.storage.duckdb_store import DuckDBStore, WarehouseBusyError
+from packages.storage.duckdb_store import (
+    DuckDBStore,
+    WarehouseBusyError,
+    WarehouseInUseError,
+)
 
 __all__ = [
     "READ_METHOD_PREFIXES",
@@ -98,6 +104,8 @@ class WarehouseSessionManager:
         build_service: ServiceFactory,
         *,
         idle_timeout_seconds: float = 5.0,
+        # Requests wait on the server's event loop, and so do its health checks.
+        wait_timeout_seconds: float = 15.0,
         lock_retry_attempts: int = 4,
         lock_retry_backoff_seconds: float = 0.1,
         registry: MetricsRegistry = metrics_registry,
@@ -106,6 +114,7 @@ class WarehouseSessionManager:
         self._path = database_path
         self._build_service = build_service
         self.idle_timeout_seconds = idle_timeout_seconds
+        self.wait_timeout_seconds = wait_timeout_seconds
         self._lock_retry_attempts = lock_retry_attempts
         self._lock_retry_backoff_seconds = lock_retry_backoff_seconds
         self._registry = registry
@@ -223,20 +232,21 @@ class WarehouseSessionManager:
         wanted = MODE_READ_WRITE if write else MODE_READ_ONLY
         held = getattr(self._holders, "depth", 0)
         with self._cond:
-            while True:
-                if self._service is not None and (
-                    self._mode == MODE_READ_WRITE or wanted == MODE_READ_ONLY
-                ):
-                    break
-                if self._inflight == 0:
-                    self._close_locked()
-                    self._open(wanted)
-                    break
+            # A DuckDB connection holds one transaction and is not thread-safe: shared,
+            # calls fail, or one thread's writes mix into another's transaction.
+            if not held and not self._cond.wait_for(
+                lambda: self._inflight == 0, self.wait_timeout_seconds
+            ):
+                raise WarehouseInUseError(self.wait_timeout_seconds)
+            if self._service is None or (
+                self._mode == MODE_READ_ONLY and wanted == MODE_READ_WRITE
+            ):
                 if held:
                     raise RuntimeError(
                         "Nested warehouse write inside a read-only lease on the same thread."
                     )
-                self._cond.wait()
+                self._close_locked()
+                self._open(wanted)
             self._inflight += 1
             service = self._service
             assert service is not None
