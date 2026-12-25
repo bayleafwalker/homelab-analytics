@@ -31,11 +31,14 @@ CARD_HEADER = (
 )
 
 
-def account_file(*rows: tuple[str, str, str, str]) -> bytes:
-    """Rows of (day, amount, payee, bank reference)."""
+def account_file(*rows: tuple[str, ...]) -> bytes:
+    """Rows of (day, amount, payee, bank reference), and the payee's account number if known."""
     return (
         ACCOUNT_HEADER
-        + "".join(f"{day};{day};{amount};162;X;{payee};;;r;;{ref}\n" for day, amount, payee, ref in rows)
+        + "".join(
+            f"{day};{day};{amount};162;X;{payee};{''.join(number)};;r;;{ref}\n"
+            for day, amount, payee, ref, *number in rows
+        )
     ).encode()
 
 
@@ -47,6 +50,8 @@ FILES = {
         ("2026-01-05", "-12,50", "Example Cafe", "20260105/SYN/A003"),
         ("2026-01-10", "-300,00", "Example Holder", "20260110/SYN/MOVE1"),
         ("2026-02-02", "2500,00", "Example Employer", "20260202/SYN/0004"),
+        # Pays the card, which the card's own file shows as money in.
+        ("2026-02-10", "-9,00", "Example Card Company", "20260210/SYN/0005", "FI0000000000007741"),
     ),
     "Joint household": account_file(
         ("2026-01-10", "300,00", "Example Holder", "20260110/SYN/MOVE1"),
@@ -62,6 +67,7 @@ FILES = {
         CARD_HEADER
         + "2026-01-03;2026-01-02;-9;EUR;OSTO;;Example Cafe;20260103000001\n"
         + "2026-02-05;2026-02-04;-29.9;EUR;OSTO;Example Holder;Example Books;20260205000002\n"
+        + "2026-02-11;2026-02-11;9;EUR;SUORITUS;Example Holder;;20260211000004\n"
         + "2026-03-05;2026-03-04;-19.9;EUR;OSTO;;Example Books;20260305000003\n"
     ).encode("utf-8-sig"),
 }
@@ -197,6 +203,18 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         assert figures() != state["figures"], "the later budget does not count"
         change(later, "take-back")
         same(state["figures"], figures(), "a later budget loaded and undone")
+        # Say that the card is one's own: its payment no longer counts twice.
+        _, own = call("GET", "/own-accounts")
+        (question,) = own["questions"]
+        status, answer = call(
+            "POST",
+            f"/own-accounts/questions/{question['run_id']}/{question['row_number']}",
+            json.dumps({"own": True, "account_id": "Card"}).encode(),
+        )
+        assert status == 200 and answer["figures_updated"], (status, answer)
+        state["answer"] = answer["answer_id"]
+        state["own_card"] = figures()
+        assert state["own_card"] != state["figures"], "the card payment still counts twice"
         # Leave one out, for the release before this one to read.
         change(state["runs"]["Card"], "take-back")
         state["without_card"] = figures()
@@ -210,13 +228,17 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         )
         state["with_late"] = figures()
     elif name == "again":
-        same(state["with_late"], figures(), "after going forward again")
+        # The previous release counted the card payment twice; starting this one mends that.
+        assert figures() != state["with_late"], "the answer is not worked in again"
         change(state["late"], "take-back")
-        same(state["figures"], figures(), "the previous release's late import undone")
+        same(state["own_card"], figures(), "forward again, and the late import undone")
         change(state["card_again"], "take-back")
         same(state["without_card"], figures(), "the previous release's second load undone")
         change(state["runs"]["Card"], "bring-back")
-        same(state["figures"], figures(), "everything back as it was")
+        same(state["own_card"], figures(), "everything back as it was")
+        status, answer = call("POST", f"/own-accounts/{state['answer']}/take-back", b"{}")
+        assert status == 200 and answer["figures_updated"], (status, answer)
+        same(state["figures"], figures(), "the answer about the card undone")
     else:
         raise SystemExit(f"unknown step {name}")
 

@@ -247,10 +247,12 @@ figures, and "Bring back" does not load it. Take it back and upload the file aga
 are set aside at the next take-back and shown again once their files are loaded.
 
 **Release note, going back.** An earlier release starts on the upgraded data and shows the same
-figures. No restore is needed. v0.2.6 and v0.2.7 can take back and bring back account imports
-only. v0.2.5 and earlier know nothing of taken-back imports: they refuse a second upload of a
+figures, with one exception: v0.2.8 and earlier don't know the answers under "Payments between
+your own accounts". Once they load or take back a file, a card payment left out by an answer
+counts twice again, until a newer release starts; the answers are kept. No restore is needed.
+v0.2.6 and v0.2.7 can take back and bring back account imports only. v0.2.5 and earlier know nothing of taken-back imports: they refuse a second upload of a
 taken-back file, and can't bring one back. `infra/smoke/take-back-releases.sh` checks this in CI
-with the published v0.2.3, v0.2.4, v0.2.5 and v0.2.7 images, going back to v0.2.7.
+with the published v0.2.3, v0.2.4, v0.2.5 and v0.2.8 images, going back to v0.2.8.
 
 **Long files.** One upload can have 10,000 rows. The API answers nothing else during an
 import, health checks included, so a longer one could be killed halfway. Split the file, for
