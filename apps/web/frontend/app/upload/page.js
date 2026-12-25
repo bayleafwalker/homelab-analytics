@@ -2,8 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
+import { BlockedByNotice } from "@/components/take-back";
 import { UploadDetectionWizard } from "@/components/upload-detection-wizard";
-import { getCurrentUser, getKnownAccounts, getSourceAssets } from "@/lib/backend";
+import { getBlockingRun, getCurrentUser, getKnownAccounts, getSourceAssets } from "@/lib/backend";
 
 function errorCopy(error) {
   switch (error) {
@@ -56,7 +57,10 @@ function uploadCardAnchor(action) {
   return action.replace(/^\//, "").replace(/\//g, "-");
 }
 
-function UploadCard({ eyebrow, title, action, description, children }) {
+const CANNOT_BE_TAKEN_BACK =
+  "This kind of import can't be taken back yet. Check the file before you upload it.";
+
+function UploadCard({ eyebrow, title, action, description, takeBack = CANNOT_BE_TAKEN_BACK, children }) {
   return (
     <article className="panel section" id={uploadCardAnchor(action)}>
       <div className="sectionHeader">
@@ -66,6 +70,7 @@ function UploadCard({ eyebrow, title, action, description, children }) {
         </div>
       </div>
       <div className="muted">{description}</div>
+      <div className="muted">{takeBack}</div>
       <form className="formGrid threeCol" action={action} method="post" encType="multipart/form-data">
         <div className="field spanTwo">
           <label htmlFor={`${action}-source-name`}>Source name</label>
@@ -101,6 +106,7 @@ export default async function UploadPage({ searchParams }) {
   );
   const knownAccounts = await getKnownAccounts();
   const feedback = parseFeedback(searchParams?.feedback);
+  const blockedBy = await getBlockingRun(feedback?.blockedByRunId);
   const error = errorCopy(searchParams?.error || feedback?.errorCode);
 
   return (
@@ -122,6 +128,7 @@ export default async function UploadPage({ searchParams }) {
         {error ? (
           <article className="panel section">
             <div className="errorBanner">{error}</div>
+            <BlockedByNotice blockedBy={blockedBy} canChange />
             {feedback ? (
               <div className="stack compactStack">
                 {feedback.detail ? <div className="muted">{feedback.detail}</div> : null}
@@ -197,6 +204,7 @@ export default async function UploadPage({ searchParams }) {
             title="Account transactions"
             action="/upload/account-transactions"
             description="Direct browser upload into the household account-transactions landing contract."
+            takeBack="You can take this import back afterwards."
           >
             <div className="field">
               <label htmlFor="account-card-account">Account (needed for OP exports)</label>
@@ -245,6 +253,7 @@ export default async function UploadPage({ searchParams }) {
             eyebrow="Configured Asset"
             title="Configured CSV upload"
             action="/upload/configured-csv"
+            takeBack="Account transactions can be taken back afterwards; other kinds can't yet."
             description="Use a saved source asset binding so the browser upload lands with the same contract and mapping versions as your scheduled or file-drop ingestion path."
           >
             <div className="field">

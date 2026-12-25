@@ -446,3 +446,31 @@ def test_a_transfer_counts_again_while_one_side_is_out(tmp_path: Path) -> None:
 def _expenses_and_income(home: Household) -> list[tuple[str, str]]:
     rows = home.client.get("/reports/monthly-cashflow").json()["rows"]
     return [(str(row["expense"]), str(row["income"])) for row in rows]
+
+
+@pytest.mark.parametrize(
+    ("kind", "says_so"),
+    [("account", False), ("subscriptions", True), ("contract_prices", True), ("budgets", True), ("loans", True)],
+)
+def test_the_preview_says_beforehand_what_cannot_be_taken_back(
+    home: Household, kind: str, says_so: bool
+) -> None:
+    from tests.test_saved_uploads import FIXTURES, UPLOADS
+
+    path, fixture = {
+        "account": ("/upload/account-transactions", UPLOADS["account"][1]),
+        "subscriptions": ("/upload/subscriptions", UPLOADS["subscriptions"][1]),
+        "contract_prices": ("/upload/contract-prices", UPLOADS["contract_prices"][1]),
+        "budgets": ("/upload/budgets", "budgets_valid.csv"),
+        "loans": ("/upload/loan-repayments", "loan_repayments_valid.csv"),
+    }[kind]
+    source = (FIXTURES / fixture).read_bytes()
+    for route, key in (("/ingest/dry-run", "preview"), ("/ingest/detect-source", "detection")):
+        response = home.client.post(
+            route, data={"upload_path": path}, files={"file": (fixture, source, "text/csv")}
+        )
+        notice = response.json()[key]["take_back_notice"]
+        assert bool(notice) is says_so, (route, notice)
+        if says_so:
+            assert "can't be taken back yet" in notice
+    assert home.client.get("/runs").json()["runs"] == []  # Nothing was loaded.

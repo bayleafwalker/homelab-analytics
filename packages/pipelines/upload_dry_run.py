@@ -22,6 +22,7 @@ from packages.domains.finance.pipelines.op_account_export import (
 from packages.domains.finance.pipelines.subscription_service import (
     SUBSCRIPTION_CONTRACT,
 )
+from packages.pipelines.account_overlap import books_accounts
 from packages.pipelines.configured_csv_ingestion import map_csv_columns
 from packages.pipelines.csv_validation import (
     ColumnType,
@@ -36,6 +37,10 @@ from packages.storage.ingestion_config import (
     DatasetContractConfigRecord,
     SourceAssetRecord,
     resolve_dataset_contract,
+)
+
+CANNOT_BE_TAKEN_BACK = (
+    "This kind of import can't be taken back yet. Check the file before you import it."
 )
 
 _BUILTIN_UPLOAD_TARGETS: dict[str, tuple[str, str, DatasetContract]] = {
@@ -148,12 +153,29 @@ def preview_upload_dry_run(
         "date_range": date_range,
         "issues": [asdict(issue) for issue in issues[:8]],
         "issue_count": len(issues),
+        "take_back_notice": take_back_notice(candidate, dataset_contracts_by_id),
         "ready": len(issues) == 0,
         "detection": {
             "format": str(detection.get("format") or "unknown"),
             "file_name": str(detection.get("file_name") or file_name),
         },
     }
+
+
+def take_back_notice(
+    candidate: dict[str, object] | None,
+    dataset_contracts_by_id: dict[str, DatasetContractConfigRecord],
+) -> str | None:
+    """What to say before loading a file that can't be taken back afterwards."""
+    if candidate is None:
+        return None
+    path = str(candidate.get("upload_path") or "")
+    if path in _BUILTIN_UPLOAD_TARGETS:
+        columns = [column.name for column in _BUILTIN_UPLOAD_TARGETS[path][2].columns]
+    else:
+        contract = dataset_contracts_by_id.get(str(candidate.get("contract_id") or ""))
+        columns = [column.name for column in contract.columns] if contract else []
+    return None if books_accounts(columns) else CANNOT_BE_TAKEN_BACK
 
 
 def _resolve_candidate(

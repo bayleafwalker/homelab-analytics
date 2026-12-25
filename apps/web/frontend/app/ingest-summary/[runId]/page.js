@@ -2,11 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
+import { BlockedByNotice, ImportChangeButton, TakenBackNotice } from "@/components/take-back";
 import { AppShell } from "@/components/app-shell";
 import { AttentionItems } from "@/components/attention-items";
 import { latestMonthRows, splitByCurrency, sumField } from "@/lib/currency-groups";
 import { formatMoney } from "@/lib/format";
 import {
+  getBlockingRun,
   getCurrentUser,
   getMonthlyCashflow,
   getPublicationAudit,
@@ -50,8 +52,12 @@ export default async function IngestSummaryPage({ params }) {
   const publishedRelations = publicationAudit.filter(
     (r) => r.status === "published" || r.status === "refreshed"
   );
+  const canChange = user.role !== "reader";
+  const blockedBy = await getBlockingRun(run.blocked_by_run_id);
   const runSucceeded =
-    (run.status === "landed" || run.status === "promoted") && !run.awaiting_reports;
+    (run.status === "landed" || run.status === "promoted") &&
+    !run.awaiting_reports &&
+    !run.taken_back;
 
   return (
     <AppShell
@@ -67,6 +73,8 @@ export default async function IngestSummaryPage({ params }) {
     >
       <section className="stack">
         <AwaitingReportsNotice run={run} canRetry={user.role !== "reader"} />
+        <TakenBackNotice run={run} canChange={canChange} />
+        <BlockedByNotice blockedBy={blockedBy} canChange={canChange} />
         {/* Finance operator loop: a landed upload hands off to the monthly
             finance view; a failed one hands off to run remediation. */}
         <div className="buttonRow">
@@ -79,6 +87,9 @@ export default async function IngestSummaryPage({ params }) {
               Inspect run and remediate
             </Link>
           )}
+          {canChange && run.can_take_back ? (
+            <ImportChangeButton runId={run.run_id} action="take-back" label="Take back" />
+          ) : null}
           <Link className="ghostButton" href="/sources">
             Source freshness
           </Link>

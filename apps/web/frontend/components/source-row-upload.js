@@ -33,6 +33,11 @@ function UploadOutcome({ outcome, rowUpdate, onRefresh }) {
           Open this upload&apos;s run
         </Link>
       ) : null}
+      {outcome.blocked_by_run_id ? (
+        <Link className="inlineLink" href={`/runs/${outcome.blocked_by_run_id}`}>
+          Open the import in the way, to take it back
+        </Link>
+      ) : null}
       {rowUpdate ? <div className="muted">{rowUpdate.message}</div> : null}
       {rowUpdate?.state === "mismatch" ? (
         <button className="ghostButton" type="button" onClick={onRefresh}>
