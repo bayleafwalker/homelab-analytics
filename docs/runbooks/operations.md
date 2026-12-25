@@ -206,8 +206,8 @@ made by earlier releases can be taken back too.
 For the four kinds other than accounts, the warehouse keeps the rows of each import and builds
 the kind again from the imports that count. Where two files have the same row, the one imported
 last decides it. An earlier release's import is read from its kept file. If that file can't be
-read, its rows stay, count as imported first, and can't be taken back; `upgrade-warehouse`
-reports them.
+read, its rows stay and count as imported first. It can still be taken back, and bringing it
+back restores them. `upgrade-warehouse` reports such files.
 
 Nothing is deleted. What each write is, and how it is undone:
 
