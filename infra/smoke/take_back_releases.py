@@ -1,0 +1,220 @@
+"""One step of take-back-releases.sh, run inside a release's own container.
+
+Starts that release's API on the shared data and talks to it over HTTP. It uses
+only what every released image holds. Synthetic data.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+API = "http://127.0.0.1:8080"
+STATE = Path("/data/smoke-state.json")
+LOG = Path("/tmp/api.log")
+#: Differ between two reads of the same figures.
+VOLATILE = {"generated_at", "computed_at", "refreshed_at", "captured_at", "as_of", "assessed_at"}
+
+ACCOUNT_HEADER = (
+    '"Kirjauspäivä";"Arvopäivä";"Määrä EUROA";"Laji";"Selitys";"Saaja/Maksaja";'
+    '"Saajan tilinumero";"Saajan pankin BIC";"Viite";"Viesti";"Arkistointitunnus"\n'
+)
+CARD_HEADER = (
+    '"Kirjauspäivä";"Arvopäivä";"Määrä";"Kurssi";"Selite";"Maksaja";"Saaja";"Arkistointitunnus"\n'
+)
+
+
+def account_file(*rows: tuple[str, str, str, str]) -> bytes:
+    """Rows of (day, amount, payee, bank reference)."""
+    return (
+        ACCOUNT_HEADER
+        + "".join(f"{day};{day};{amount};162;X;{payee};;;r;;{ref}\n" for day, amount, payee, ref in rows)
+    ).encode()
+
+
+# The same bank reference on two accounts is one move between them.
+FILES = {
+    "Current": account_file(
+        ("2026-01-02", "2500,00", "Example Employer", "20260102/SYN/0001"),
+        ("2026-01-05", "-12,50", "Example Cafe", "20260105/SYN/A002"),
+        ("2026-01-05", "-12,50", "Example Cafe", "20260105/SYN/A003"),
+        ("2026-01-10", "-300,00", "Example Holder", "20260110/SYN/MOVE1"),
+        ("2026-02-02", "2500,00", "Example Employer", "20260202/SYN/0004"),
+    ),
+    "Joint household": account_file(
+        ("2026-01-10", "300,00", "Example Holder", "20260110/SYN/MOVE1"),
+        ("2026-01-15", "-85,40", "Example Grocer", "20260115/SYN/B001"),
+        ("2026-02-15", "-91,10", "Example Grocer", "20260215/SYN/B002"),
+        ("2026-02-20", "-50,00", "Example Holder", "20260220/SYN/MOVE2"),
+    ),
+    "Savings": account_file(
+        ("2026-02-20", "50,00", "Example Holder", "20260220/SYN/MOVE2"),
+        ("2026-03-01", "1,25", "Example Bank", "20260301/SYN/C001"),
+    ),
+    "Card": (
+        CARD_HEADER
+        + "2026-01-03;2026-01-02;-9;EUR;OSTO;;Example Cafe;20260103000001\n"
+        + "2026-02-05;2026-02-04;-29.9;EUR;OSTO;Example Holder;Example Books;20260205000002\n"
+        + "2026-03-05;2026-03-04;-19.9;EUR;OSTO;;Example Books;20260305000003\n"
+    ).encode("utf-8-sig"),
+}
+
+
+def call(method: str, path: str, body: bytes | None = None, kind: str = "application/json"):
+    request = urllib.request.Request(API + path, body, {"content-type": kind}, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        text = error.read().decode(errors="replace")
+        try:
+            return error.code, json.loads(text)
+        except ValueError:
+            return error.code, text
+
+
+def upload(account: str, source: bytes, expected: int = 201) -> str:
+    edge = "smoke-boundary"
+    head = (
+        f'--{edge}\r\ncontent-disposition: form-data; name="account_id"\r\n\r\n{account}\r\n'
+        f'--{edge}\r\ncontent-disposition: form-data; name="file"; filename="{account}.csv"\r\n'
+        "content-type: text/csv\r\n\r\n"
+    )
+    status, answer = call(
+        "POST",
+        "/ingest/account-transactions",
+        head.encode() + source + f"\r\n--{edge}--\r\n".encode(),
+        f"multipart/form-data; boundary={edge}",
+    )
+    assert status == expected, (account, status, answer)
+    return str(answer["run"]["run_id"])
+
+
+def change(run_id: str, action: str) -> None:
+    status, answer = call("POST", f"/runs/{run_id}/{action}", b"{}")
+    assert status == 200 and answer["figures_updated"], (run_id, action, status, answer)
+
+
+def _settled(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _settled(v) for k, v in value.items() if k not in VOLATILE}
+    if isinstance(value, list):
+        return sorted((_settled(item) for item in value), key=lambda i: json.dumps(i, sort_keys=True))
+    return value
+
+
+def figures() -> dict[str, Any]:
+    """Every report that this release publishes and that needs no input."""
+    _, spec = call("GET", "/openapi.json")
+    found = {}
+    for path, operations in spec["paths"].items():
+        if not path.startswith("/reports/") or "{" in path or "get" not in operations:
+            continue
+        if any(p.get("required") for p in operations["get"].get("parameters", [])):
+            continue
+        status, answer = call("GET", path)
+        assert status in (200, 404), (path, status, answer)  # 404: not published yet.
+        found[path] = _settled(answer) if status == 200 else None
+    assert found["/reports/monthly-cashflow"] is not None
+    return found
+
+
+def same(left: dict[str, Any], right: dict[str, Any], what: str) -> None:
+    shared = left.keys() & right.keys()
+    different = [path for path in sorted(shared) if left[path] != right[path]]
+    for path in different:
+        print(f"{path}\n  {left[path]}\n  {right[path]}", file=sys.stderr)
+    assert not different, f"{what}: {different}"
+    print(f"{what}: {len(shared)} reports equal")
+
+
+def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
+    if name == "import":
+        for account in arguments:
+            state["runs"][account] = upload(account, FILES[account])
+        state["figures"] = figures()
+    elif name == "take-back":
+        same(state["figures"], figures(), "after the upgrade")
+        for account, run_id in state["runs"].items():
+            change(run_id, "take-back")
+            without = figures()
+            path = "/reports/monthly-cashflow"
+            assert without[path] != state["figures"][path], f"{account} still counts"
+            change(run_id, "bring-back")
+            same(state["figures"], figures(), f"{account} taken back and brought back")
+        # The same file under another name, then as it was.
+        wrong = state["runs"]["Savings"]
+        change(wrong, "take-back")
+        renamed = upload("Holiday savings", FILES["Savings"])
+        change(renamed, "take-back")
+        change(wrong, "bring-back")
+        same(state["figures"], figures(), "loaded under another name and undone")
+        # Leave one out, for the release before this one to read.
+        change(state["runs"]["Card"], "take-back")
+        state["without_card"] = figures()
+    elif name == "revert":
+        same(state["without_card"], figures(), "the previous release on this data")
+        upload("Card", FILES["Card"], expected=409)  # It does not know it was taken back.
+        state["late"] = upload(
+            "Current", account_file(("2026-04-01", "-7,00", "Example Cafe", "20260401/SYN/D001"))
+        )
+        state["with_late"] = figures()
+    elif name == "again":
+        same(state["with_late"], figures(), "after going forward again")
+        change(state["late"], "take-back")
+        change(state["runs"]["Card"], "bring-back")
+        same(state["figures"], figures(), "everything back as it was")
+    else:
+        raise SystemExit(f"unknown step {name}")
+
+
+def migrate() -> None:
+    """As `make db-migrate-postgres`, which the image does not carry."""
+    import psycopg
+
+    from packages.storage.migration_runner import apply_pending_postgres_migrations
+
+    for part in ("postgres", "postgres_run_metadata"):
+        with psycopg.connect(os.environ["HOMELAB_ANALYTICS_POSTGRES_DSN"]) as connection:
+            apply_pending_postgres_migrations(connection, Path("migrations") / part)
+
+
+def main() -> None:
+    name, *arguments = sys.argv[1:]
+    if name == "migrate":
+        migrate()
+        return
+    state = json.loads(STATE.read_text()) if STATE.exists() else {"runs": {}}
+    with LOG.open("wb") as log:
+        api = subprocess.Popen(
+            [sys.executable, "-m", "apps.api.main"], stdout=log, stderr=subprocess.STDOUT
+        )
+    try:
+        for _ in range(120):
+            assert api.poll() is None, "the API stopped while starting"
+            try:
+                urllib.request.urlopen(API + "/ready", timeout=5)
+                break
+            except OSError:
+                time.sleep(0.5)
+        else:
+            raise AssertionError("the API did not become ready")
+        step(name, arguments, state)
+    except BaseException:
+        print(LOG.read_text(errors="replace")[-8000:], file=sys.stderr)
+        raise
+    finally:
+        api.terminate()
+        api.wait(30)
+    STATE.write_text(json.dumps(state))
+
+
+if __name__ == "__main__":
+    main()
