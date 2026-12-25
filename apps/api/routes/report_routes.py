@@ -475,6 +475,8 @@ class CashflowMapTransfer(BaseModel):
     expense_booked_at: date | None
     income_booked_at: date | None
     amount: str
+    # How the two sides are known to be one move.
+    link_kind: str | None = None
 
 
 class CashflowMapDisclosure(BaseModel):

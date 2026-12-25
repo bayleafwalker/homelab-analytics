@@ -224,6 +224,7 @@ def build_cashflow_map(
                 "expense_booked_at": row.get("expense_booked_at"),
                 "income_booked_at": row.get("income_booked_at"),
                 "amount": _money(amount),
+                "link_kind": row.get("link_kind"),
             }
         )
     if base["transfers"] and not include_transfers:

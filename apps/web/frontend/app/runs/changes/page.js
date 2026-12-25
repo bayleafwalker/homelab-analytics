@@ -1,22 +1,28 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { OwnAccountChangeButton, ownAccountError, ownAccountHistory } from "@/components/own-accounts";
 import { actionLabel, formatWhen } from "@/components/take-back";
-import { getCurrentUser, getImportHistory } from "@/lib/backend";
+import { getCurrentUser, getImportHistory, getOwnAccounts } from "@/lib/backend";
 
 // What was done with files, newest first. Nothing here is ever removed.
-export default async function ImportHistoryPage() {
+export default async function ImportHistoryPage({ searchParams }) {
   const user = await getCurrentUser();
-  const entries = await getImportHistory();
+  const [imports, own] = await Promise.all([getImportHistory(), getOwnAccounts()]);
+  const entries = [...imports, ...ownAccountHistory(own.answers)].sort(
+    (a, b) => Date.parse(b.at) - Date.parse(a.at) || (b.seq || 0) - (a.seq || 0)
+  );
   const canChange = user.role !== "reader";
+  const ownError = ownAccountError(searchParams?.own_error);
   return (
     <AppShell
       currentPath="/runs"
       user={user}
       title="History of files"
       eyebrow="Files"
-      lede="Every import, and every time one was taken back or brought back."
+      lede="Every import and every answer about an account, and each time one was taken back or brought back."
     >
+      {ownError ? <div className="errorBanner">{ownError}</div> : null}
       <section className="panel section">
         {entries.length === 0 ? (
           <div className="empty">No file has been imported yet.</div>
@@ -33,7 +39,19 @@ export default async function ImportHistoryPage() {
                 </tr>
               </thead>
               <tbody>
-                {entries.map((entry) => (
+                {entries.map((entry) => entry.subject ? (
+                  <tr key={`answer-${entry.seq}`}>
+                    <td>{formatWhen(entry.at)}</td>
+                    <td>{entry.what}</td>
+                    <td>{entry.subject}</td>
+                    <td>{entry.actor}</td>
+                    <td>
+                      {canChange && entry.answer ? (
+                        <OwnAccountChangeButton answer={entry.answer} back="/runs/changes" />
+                      ) : null}
+                    </td>
+                  </tr>
+                ) : (
                   <tr key={`${entry.run_id}-${entry.seq ?? "first"}`}>
                     <td>{formatWhen(entry.at)}</td>
                     <td>

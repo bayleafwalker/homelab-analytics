@@ -1,9 +1,11 @@
 import { AppShell } from "@/components/app-shell";
 import { AttentionPill, AttentionTitle } from "@/components/attention-items";
+import { OwnAccountResult, OwnAccountSection, ownAccountError } from "@/components/own-accounts";
 import {
   getAttentionItems,
   getCategoryDimension,
   getCurrentUser,
+  getOwnAccounts,
   getRecentLargeTransactions,
   getTransactionAnomalies,
   getUpcomingFixedCosts,
@@ -11,14 +13,17 @@ import {
 
 export default async function ReviewPage({ searchParams }) {
   const user = await getCurrentUser();
-  const [attentionItems, anomalies, largeTxs, upcomingCosts, categories] =
+  const [attentionItems, anomalies, largeTxs, upcomingCosts, categories, own] =
     await Promise.all([
       getAttentionItems(),
       getTransactionAnomalies(),
       getRecentLargeTransactions(),
       getUpcomingFixedCosts(),
       getCategoryDimension(),
+      getOwnAccounts(),
     ]);
+  const canAnswer = user.role !== "reader";
+  const ownError = ownAccountError(searchParams?.own_error);
 
   const notice = searchParams?.notice;
   const error = searchParams?.error;
@@ -41,7 +46,23 @@ export default async function ReviewPage({ searchParams }) {
       {notice && <div className="successBanner">{notice}</div>}
       {error && <div className="errorBanner">{error}</div>}
 
+      {ownError && <div className="errorBanner">{ownError}</div>}
+      {searchParams?.own === "taken-back" && (
+        <div className="successBanner">Taken back. The figures are as before your answer.</div>
+      )}
+      {searchParams?.own === "brought-back" && (
+        <div className="successBanner">Brought back. Your answer counts again.</div>
+      )}
+      {searchParams?.later && (
+        <div className="successBanner">The figures will follow in a moment.</div>
+      )}
+
       <div className="stack">
+        <OwnAccountResult
+          answer={own.answers.find((item) => item.answer_id === searchParams?.answered)}
+          canAnswer={canAnswer}
+        />
+        <OwnAccountSection questions={own.questions} answers={own.answers} canAnswer={canAnswer} />
         <article className="panel section">
           <div className="sectionHeader">
             <div>

@@ -342,6 +342,9 @@ class OwnAccountChangeModel(BaseModel):
     action: Literal["answered", "taken_back", "brought_back"]
     actor: str
     at: str
+    # What was said; empty on a take-back.
+    own: bool | None = None
+    account_id: str | None = None
 
 
 class OwnAccountNotFoundModel(BaseModel):

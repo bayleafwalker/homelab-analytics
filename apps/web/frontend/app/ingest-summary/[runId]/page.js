@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
+import { OwnAccountNotice } from "@/components/own-accounts";
 import {
   BlockedByNotice,
   FileOutcome,
@@ -16,6 +17,7 @@ import { formatMoney } from "@/lib/format";
 import {
   getBlockingRun,
   getCurrentUser,
+  getOwnAccounts,
   getMonthlyCashflow,
   getPublicationAudit,
   getRecurringCostBaseline,
@@ -59,6 +61,7 @@ export default async function IngestSummaryPage({ params }) {
     (r) => r.status === "published" || r.status === "refreshed"
   );
   const canChange = user.role !== "reader";
+  const { questions: ownQuestions } = await getOwnAccounts();
   const blockedBy = await getBlockingRun(run.blocked_by_run_id);
   const countsNothing = Boolean(run.file_outcome?.counts_nothing);
   const runSucceeded =
@@ -87,6 +90,7 @@ export default async function IngestSummaryPage({ params }) {
         <UnreadableFileNotice run={run} />
         <BlockedByNotice blockedBy={blockedBy} reason={run.blocked_reason} canChange={canChange} />
         <FileOutcome outcome={run.file_outcome} />
+        <OwnAccountNotice questions={ownQuestions} />
         {/* Finance operator loop: a landed upload hands off to the monthly
             finance view; a failed one hands off to run remediation. */}
         <div className="buttonRow">

@@ -19,6 +19,37 @@ function amount(value, currency) {
   return currency ? formatMoney(value, currency) : value;
 }
 
+export function MonthChanges({ months }) {
+  return (
+    <div className="tableWrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th>Money in</th>
+            <th>Money out</th>
+          </tr>
+        </thead>
+        <tbody>
+          {months.map((row) => (
+            <tr key={`${row.month}-${row.currency}`}>
+              <td>{monthName(row.month)}</td>
+              <td>
+                {formatMoney(row.income_before, row.currency)} →{" "}
+                {formatMoney(row.income_after, row.currency)}
+              </td>
+              <td>
+                {formatMoney(row.expense_before, row.currency)} →{" "}
+                {formatMoney(row.expense_after, row.currency)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** What taking an import back, or bringing it back, does to the figures. */
 export function ImportChangeFigures({ preview, takeBack }) {
   const replaced = preview.rows_replaced || 0;
@@ -41,32 +72,7 @@ export function ImportChangeFigures({ preview, takeBack }) {
           : ""}
       </p>
       {preview.months.length ? (
-        <div className="tableWrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Month</th>
-                <th>Money in</th>
-                <th>Money out</th>
-              </tr>
-            </thead>
-            <tbody>
-              {preview.months.map((row) => (
-                <tr key={`${row.month}-${row.currency}`}>
-                  <td>{monthName(row.month)}</td>
-                  <td>
-                    {formatMoney(row.income_before, row.currency)} →{" "}
-                    {formatMoney(row.income_after, row.currency)}
-                  </td>
-                  <td>
-                    {formatMoney(row.expense_before, row.currency)} →{" "}
-                    {formatMoney(row.expense_after, row.currency)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <MonthChanges months={preview.months} />
       ) : headline.length ? (
         <ul className="stack compactStack">
           {headline.map((line) => (

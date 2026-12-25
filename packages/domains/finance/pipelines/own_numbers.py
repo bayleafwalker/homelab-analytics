@@ -443,6 +443,8 @@ def _history(records: list[ChangeRecord]) -> list[dict[str, Any]]:
             else "answered",
             "actor": record.actor,
             "at": record.recorded_at.isoformat(),
+            "own": record.value.get("own") if record.value else None,
+            "account_id": record.value.get("account_id") if record.value else None,
         }
         for record in records
     ]

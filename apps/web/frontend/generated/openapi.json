@@ -3163,6 +3163,17 @@
               }
             ],
             "title": "Income Booked At"
+          },
+          "link_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Kind"
           }
         },
         "required": [
@@ -8900,6 +8911,17 @@
       "OwnAccountChangeModel": {
         "additionalProperties": false,
         "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
           "action": {
             "enum": [
               "answered",
@@ -8916,6 +8938,17 @@
           "at": {
             "title": "At",
             "type": "string"
+          },
+          "own": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own"
           },
           "seq": {
             "title": "Seq",

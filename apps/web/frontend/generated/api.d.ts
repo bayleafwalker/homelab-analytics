@@ -5026,6 +5026,8 @@ export interface components {
             income_account: string | null;
             /** Income Booked At */
             income_booked_at: string | null;
+            /** Link Kind */
+            link_kind?: string | null;
         };
         /** CashflowMapTrendPoint */
         CashflowMapTrendPoint: {
@@ -6830,6 +6832,8 @@ export interface components {
         };
         /** OwnAccountChangeModel */
         OwnAccountChangeModel: {
+            /** Account Id */
+            account_id?: string | null;
             /**
              * Action
              * @enum {string}
@@ -6839,6 +6843,8 @@ export interface components {
             actor: string;
             /** At */
             at: string;
+            /** Own */
+            own?: boolean | null;
             /** Seq */
             seq: number;
         };

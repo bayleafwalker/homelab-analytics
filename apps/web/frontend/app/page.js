@@ -12,6 +12,7 @@ import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
 import { SparklineChart } from "@/components/sparkline-chart";
 import { stateIndicatorBadge } from "@/lib/state-indicators";
 import { StatePanel } from "@/components/state-panel";
+import { OwnAccountNotice } from "@/components/own-accounts";
 import { latestMonthRows, splitByCurrency, sumField } from "@/lib/currency-groups";
 import { formatMoney, formatMonth, monthsBetween } from "@/lib/format";
 import {
@@ -20,6 +21,7 @@ import {
   getAttentionItems,
   getAttentionItemsAsOf,
   getCurrentUser,
+  getOwnAccounts,
   getHouseholdOverviewAsOf,
   getHouseholdOverviewRows,
   getMonthlyCashflow,
@@ -66,6 +68,7 @@ function snapshotReads(month) {
 export default async function DashboardPage({ searchParams }) {
   const requestedAsOf = MONTH_RE.test(searchParams?.asof || "") ? searchParams.asof : null;
   const user = await getCurrentUser();
+  const { questions: ownQuestions } = await getOwnAccounts();
   const [cashflowRows, runs, liveOverviewRows, liveAttention, liveChanges, spendByCategory, liveSubscriptions, utilityTrend, liveRatios, liveBaseline, freshnessDatasets, pastReads] =
     await Promise.all([
       getMonthlyCashflow(),
@@ -250,6 +253,7 @@ export default async function DashboardPage({ searchParams }) {
       eyebrow="Household overview"
       lede="This month's money, commitments and the things that need a decision."
     >
+      <OwnAccountNotice questions={ownQuestions} />
       <section className="hero">
         <article className="panel heroCard heroCardMoney">
           <div className="eyebrow heroEyebrow">

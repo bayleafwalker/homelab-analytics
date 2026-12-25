@@ -81,8 +81,10 @@ test("each History link names its file", async () => {
     "next/link": { __esModule: true, default: Link },
     "@/components/app-shell": { AppShell: ({ children }) => children },
     "@/components/take-back": view,
+    "@/components/own-accounts": { ownAccountError: () => "", ownAccountHistory: () => [] },
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
+      getOwnAccounts: async () => ({ questions: [], answers: [] }),
       getImportHistory: async () => [
         { ...entry, can_take_back: true },
         { ...entry, run_id: "r2", file_name: "other.csv", can_bring_back: true },
@@ -90,7 +92,7 @@ test("each History link names its file", async () => {
       ]
     }
   });
-  const html = renderToStaticMarkup(await page.default());
+  const html = renderToStaticMarkup(await page.default({ searchParams: {} }));
   assert.match(html, /aria-label="Take back export\.csv"/);
   assert.match(html, /aria-label="Bring back other\.csv"/);
   assert.match(html, /None of this file&#x27;s rows count\./);

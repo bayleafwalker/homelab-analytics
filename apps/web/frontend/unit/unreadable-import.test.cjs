@@ -110,8 +110,10 @@ function app(answers = {}, runs = [LOST, OUT, REFUSED]) {
     "@/lib/redirect": {
       redirectTo: (to) => new Response(null, { status: 303, headers: { location: to } })
     },
+    "@/components/own-accounts": { OwnAccountNotice: () => null },
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
+      getOwnAccounts: async () => ({ questions: [], answers: [] }),
       getRun,
       getBlockingRun: async (id) => (id ? getRun(id) : null),
       ...Object.fromEntries(
