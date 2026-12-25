@@ -15,6 +15,8 @@ import holidays
 HOLIDAY_COUNTRY_ENV = "HOMELAB_ANALYTICS_HOLIDAY_COUNTRY"
 DEFAULT_HOLIDAY_COUNTRY = "FI"
 _LANGUAGES = {"fi": "fi", "en": "en_US"}
+#: Days the package lists that are not public holidays, by (country, its own name).
+_NOT_HOLIDAYS = {("FI", "Jouluaatto"), ("FI", "Juhannusaatto")}
 
 
 def holiday_country(name: str | None) -> str:
@@ -40,6 +42,7 @@ def _year(country: str, year: int) -> dict[date, dict[str, str]]:
     return {
         day: {key: str(calendar[day]) for key, calendar in calendars.items()}
         for day in calendars["fi"]
+        if (country, str(calendars["fi"][day])) not in _NOT_HOLIDAYS
     }
 
 

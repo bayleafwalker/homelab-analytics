@@ -342,10 +342,10 @@ def day_view(
     today: date,
     holidays: Holidays,
 ) -> dict[str, Any]:
-    """Every row of one day, largest first."""
+    """Every row of one day: largest first, own moves last."""
     found = sorted(
         (row for row in rows if row.day == day),
-        key=lambda r: (-abs(r.amount), r.currency, r.account_key, r.payee, r.amount),
+        key=lambda r: (r.own_move, -abs(r.amount), r.currency, r.account_key, r.payee, r.amount),
     )
     return {
         **_day(household, day, today, holidays),

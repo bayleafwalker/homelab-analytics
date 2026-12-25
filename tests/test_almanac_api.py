@@ -186,3 +186,21 @@ def test_a_reader_may_read_the_calendar_and_nobody_without_a_login(tmp_path: Pat
     assert client.post("/auth/login", json=login).status_code == 200
     for path in paths:
         assert client.get(path).status_code == 200, path
+
+
+def test_eves_are_not_holidays_in_finland() -> None:
+    found = public_holidays("FI", [2026])
+    assert date(2026, 6, 19) not in found and date(2026, 12, 24) not in found
+    assert date(2026, 6, 20) in found and date(2026, 12, 25) in found
+
+
+def test_own_moves_come_after_payments(tmp_path: Path) -> None:
+    home = Cards(tmp_path)
+    home.imported(CURRENT, account="Current")
+    home.imported(CARD, account="Card")
+    home.imported(
+        csv(("2026-11-30", "Cash", "Example Kiosk", "-1.00")), "kiosk.csv"
+    )
+    home.answered()
+    rows = _day(home, "2026-11-30")["rows"]
+    assert [row["own_move"] for row in rows] == [False, True]
