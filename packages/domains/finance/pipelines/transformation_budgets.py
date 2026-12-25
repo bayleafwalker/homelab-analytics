@@ -172,11 +172,14 @@ def refresh_budget_variance(store: DuckDBStore) -> int:
             SELECT
                 LOWER(COALESCE(category, counterparty_name)) AS category_id,
                 booking_month,
-                ABS(total_expense) AS total_expense
+                UPPER(currency) AS currency,
+                SUM(ABS(total_expense)) AS total_expense
             FROM {MART_SPEND_BY_CATEGORY_MONTHLY_TABLE}
+            GROUP BY 1, 2, 3
         ) s
             ON b.category_id = s.category_id
             AND b.period_label = s.booking_month
+            AND UPPER(b.currency) = s.currency
         ORDER BY b.budget_name, b.period_label
         """
     )

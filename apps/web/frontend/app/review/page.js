@@ -106,14 +106,14 @@ export default async function ReviewPage({ searchParams }) {
                       <td>{row.counterparty_name}</td>
                       <td>{row.amount}</td>
                       <td>{row.anomaly_type}</td>
-                      <td>{row.reason}</td>
+                      <td>{row.anomaly_reason}</td>
                       <td>
                         <form action="/review/category-override" method="POST">
                           <input type="hidden" name="counterparty_name" value={row.counterparty_name} />
                           <select name="category">
                             <option value="">— assign category —</option>
                             {categories.map((c) => (
-                              <option key={c.category} value={c.category}>{c.category}</option>
+                              <option key={c.category_id} value={c.category_id}>{c.display_name}</option>
                             ))}
                           </select>
                           <button type="submit">Save</button>
@@ -163,7 +163,7 @@ export default async function ReviewPage({ searchParams }) {
                           <select name="category">
                             <option value="">— assign category —</option>
                             {categories.map((c) => (
-                              <option key={c.category} value={c.category}>{c.category}</option>
+                              <option key={c.category_id} value={c.category_id}>{c.display_name}</option>
                             ))}
                           </select>
                           <button type="submit">Save</button>
@@ -201,9 +201,9 @@ export default async function ReviewPage({ searchParams }) {
                 <tbody>
                   {upcomingCosts.map((row, i) => (
                     <tr key={i}>
-                      <td>{row.name}</td>
+                      <td>{row.contract_name}</td>
                       <td>{row.provider}</td>
-                      <td>{row.amount}</td>
+                      <td>{row.expected_amount}</td>
                       <td>{row.expected_date}</td>
                       <td>{daysAway(row.expected_date) ?? "—"}</td>
                     </tr>

@@ -102,6 +102,10 @@ BUILTIN_TRANSFORMATION_PACKAGE_SPECS = (
             "mart_account_balance_trend",
             "mart_transaction_anomalies_current",
             "mart_spend_by_weekday_hour",
+            # Spend against budgets changes with every account import.
+            "mart_budget_variance",
+            "mart_budget_progress_current",
+            "mart_budget_envelope_drift",
             # Overview compositions depend on finance marts
             "mart_household_overview",
             "mart_open_attention_items",

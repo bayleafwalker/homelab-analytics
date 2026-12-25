@@ -156,6 +156,14 @@ _OVERVIEW_COMPOSITION_MARTS = frozenset({
     # What the published totals leave out goes out with them, also for a source
     # that is configured to publish a chosen list.
     MART_OWN_ACCOUNT_TRANSFERS_TABLE,
+    # Categories change these; without a push here they would stay as they
+    # were when a saved category first published them.
+    MART_HOUSEHOLD_COST_MODEL_TABLE,
+    MART_COST_TREND_12M_TABLE,
+    MART_AFFORDABILITY_RATIOS_TABLE,
+    "mart_budget_variance",
+    "mart_budget_progress_current",
+    "mart_budget_envelope_drift",
 })
 
 
@@ -660,6 +668,9 @@ class ReportingService:
         relation_name = CURRENT_DIMENSION_RELATIONS.get(dimension_name)
         if relation_name is None:
             raise KeyError(f"Unknown current dimension: {dimension_name}")
+        if dimension_name == "dim_category":
+            # Seeded and operator-managed, so no import ever publishes it first.
+            return self.get_current_categories()
         relation = PUBLICATION_RELATIONS[relation_name]
         return self._fetch_published_or_fallback(
             relation.relation_name,
