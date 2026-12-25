@@ -9,6 +9,9 @@ that no readable import accounts for. They count as loaded first.
 
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
 import json
 import logging
 import uuid
@@ -609,8 +612,23 @@ def kept_rows_of(blob_store: Any, run: Any) -> list[dict[str, Any]]:
 
 
 def kept_file_bytes(blob_store: Any, run: Any) -> bytes:
+    """What was booked; ValueError if it is not what was stored.
+
+    An emptied or cut file can still be read, so an upload is compared with its
+    checksum and a converted copy, which has none, with the number of rows.
+    """
     manifest = json.loads(blob_store.read_bytes(run.manifest_path).decode("utf-8"))
-    return blob_store.read_bytes(manifest.get("canonical_path") or run.raw_path)
+    canonical_path = manifest.get("canonical_path")
+    source = blob_store.read_bytes(canonical_path or run.raw_path)
+    if canonical_path:
+        rows = csv.reader(io.StringIO(source.decode("utf-8")))
+        next(rows, None)
+        intact = sum(any(cell.strip() for cell in row) for row in rows) == run.row_count
+    else:
+        intact = hashlib.sha256(source).hexdigest() == run.sha256
+    if not intact:
+        raise ValueError(f"the stored file of import {run.run_id} was changed")
+    return source
 
 
 def keep_imported_file(
