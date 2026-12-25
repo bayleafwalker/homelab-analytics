@@ -407,7 +407,12 @@ def is_imported(store: DuckDBStore, run_id: str) -> bool:
 
 def is_loaded(store: DuckDBStore, run_id: str) -> bool:
     """Whether its rows are in the warehouse, so that its file is no longer needed."""
-    return is_imported(store, run_id) or run_id in _loaded_run_ids(store)
+    return (
+        is_imported(store, run_id)
+        or run_id in _loaded_run_ids(store)
+        # Set aside while it is taken back.
+        or bool(store.fetchall(f"SELECT 1 FROM {KEPT_TABLE} WHERE run_id = ? LIMIT 1", [run_id]))
+    )
 
 
 def count_imported_files(store: DuckDBStore) -> int:
