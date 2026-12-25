@@ -349,6 +349,13 @@ def count_imported_files(store: DuckDBStore) -> int:
     return int(store.fetchall(f"SELECT count(*) FROM {RUN_TABLE}")[0][0])
 
 
+def loaded_kinds(store: DuckDBStore) -> list[str]:
+    return [
+        str(kind)
+        for (kind,) in store.fetchall(f"SELECT DISTINCT kind FROM {RUN_TABLE} ORDER BY kind")
+    ]
+
+
 def add_imported_file(
     store: DuckDBStore,
     kind: FileKind,

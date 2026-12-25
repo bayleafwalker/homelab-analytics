@@ -38,6 +38,7 @@ from packages.pipelines.imported_files import (
     facts_in_force,
     file_kind,
     keys_of,
+    loaded_kinds,
     rebuild_imported_files,
 )
 from packages.pipelines.reporting_service import ReportingService, publish_account_figures
@@ -102,10 +103,15 @@ def _kinds(runs: list[IngestionRunRecord]) -> list[str]:
 
 def _computed_from(runs: list[IngestionRunRecord]) -> tuple[list[str], list[str]]:
     """(publications, marts) that imports of these runs' kinds change."""
-    specs = [_ACCOUNT_PACKAGE] if any(books_accounts(run.header) for run in runs) else []
+    accounts = any(books_accounts(run.header) for run in runs)
+    return _computed_for(accounts, _kinds(runs))
+
+
+def _computed_for(accounts: bool, kinds: list[str]) -> tuple[list[str], list[str]]:
+    specs = [_ACCOUNT_PACKAGE] if accounts else []
     specs += [
         get_builtin_transformation_package_spec(FILE_KINDS[name].package_id)
-        for name in dict.fromkeys(_kinds(runs))
+        for name in dict.fromkeys(kinds)
     ]
     publications = dict.fromkeys(key for spec in specs for key in spec.publication_keys)
     marts = dict.fromkeys(key for spec in specs for key in spec.refresh_publication_keys)
@@ -144,16 +150,25 @@ def figures_version(transformation_service: Any) -> tuple[int, int, int]:
 def after_account_publish(
     reporting_service: ReportingService, started_at: tuple[int, int, int]
 ) -> None:
-    """Catch up with changes that arrived while an import was being published."""
+    """Catch up with what arrived while an import was being published.
+
+    Another import may have finished between reading rows here and writing
+    them, so every table an import can change is written again.
+    """
     service = reporting_service.transformation_service
     repository = _on_warehouse(
         service, "import_changes.runs", lambda owner: owner.run_metadata_store, write=False
     )
     if repository is None:
         return
-    if not settle_import_changes(service, reporting_service, repository):
-        if figures_version(service) != started_at:
-            _publish(service, reporting_service, repository, since=0)
+    settle_import_changes(service, reporting_service, repository)
+    for _ in range(5):
+        now = figures_version(service)
+        if now == started_at:
+            return
+        _publish(service, reporting_service, repository, since=None)
+        started_at = now
+    # Still changing: whoever changes them last publishes them too.
 
 
 def apply_import_changes(
@@ -213,8 +228,9 @@ def _publish(
     reporting_service: ReportingService | None,
     metadata_repository: ChangeReader,
     *,
-    since: int,
+    since: int | None,
 ) -> None:
+    """Publish what changes after ``since`` touched; everything if None."""
     if reporting_service is None:
         return
     latest = _on_warehouse(
@@ -223,7 +239,16 @@ def _publish(
         lambda service: get_latest_transaction_run_id(service.store),
         write=False,
     )
-    publications, marts = _computed_from(_touched(metadata_repository, since))
+    if since is None:
+        kinds = _on_warehouse(
+            transformation_service,
+            "import_changes.kinds",
+            lambda service: loaded_kinds(service.store),
+            write=False,
+        )
+        publications, marts = _computed_for(True, kinds)
+    else:
+        publications, marts = _computed_from(_touched(metadata_repository, since))
     publish_account_figures(
         reporting_service,
         publications=publications,
