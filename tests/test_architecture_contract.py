@@ -123,7 +123,7 @@ def test_ambiguous_pipeline_files_have_explicit_wp1e_classification() -> None:
 
 def test_app_reporting_paths_do_not_compute_cashflow_from_landing_service() -> None:
     api_source = (ROOT / "apps" / "api" / "routes" / "report_routes.py").read_text()
-    web_dashboard_source = (ROOT / "apps" / "web" / "frontend" / "app" / "page.js").read_text()
+    web_dashboard_source = (ROOT / "apps" / "web" / "frontend" / "app" / "overview" / "page.js").read_text()
     web_backend_source = (ROOT / "apps" / "web" / "frontend" / "lib" / "backend.ts").read_text()
 
     legacy_call_re = re.compile(r"(?<![A-Za-z0-9_])service\.get_monthly_cashflow\(")

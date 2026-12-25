@@ -50,6 +50,8 @@ type GetOperationIdByPath = {
   "/reports/subscription-summary": "get_subscription_summary_reports_subscription_summary_get";
   "/reports/current-dimensions/{dimension_name}": "get_current_dimension_report_reports_current_dimensions__dimension_name__get";
   "/reports/monthly-cashflow": "get_monthly_cashflow_reports_monthly_cashflow_get";
+  "/reports/almanac/month": "get_almanac_month_reports_almanac_month_get";
+  "/reports/almanac/day": "get_almanac_day_reports_almanac_day_get";
   "/contracts/publications": "list_publication_contracts_contracts_publications_get";
   "/contracts/publications/{publication_key}": "get_publication_contract_contracts_publications__publication_key__get";
   "/contracts/ui-descriptors": "list_ui_descriptors_contracts_ui_descriptors_get";
@@ -843,6 +845,19 @@ export async function getCategoryDimension() {
 export async function getMonthlyCashflow() {
   const payload = await backendGet("/reports/monthly-cashflow");
   return getResponseArray(payload, "rows");
+}
+
+// The calendar. Its endpoints read nothing-published as nothing known.
+export async function getAlmanacMonth(month?: string) {
+  const payload = await backendGet("/reports/almanac/month", {
+    params: { query: definedValues({ month }) }
+  });
+  return payload as NonNullable<typeof payload>;
+}
+
+export async function getAlmanacDay(date: string) {
+  const payload = await backendGet("/reports/almanac/day", { params: { query: { date } } });
+  return payload as NonNullable<typeof payload>;
 }
 
 export async function getPublicationContracts() {

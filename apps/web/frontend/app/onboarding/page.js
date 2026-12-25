@@ -90,7 +90,7 @@ export default async function OnboardingPage() {
           <article className="panel section">
             <div className="successBanner">
               Core sources are active. Your operating picture is populated.{" "}
-              <Link className="inlineLink" href="/">
+              <Link className="inlineLink" href="/overview">
                 View dashboard
               </Link>{" "}
               or{" "}

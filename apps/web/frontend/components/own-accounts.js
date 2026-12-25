@@ -37,7 +37,7 @@ export function OwnAccountNotice({ questions }) {
   );
 }
 
-function confirmHref(question, accountId) {
+export function confirmHref(question, accountId) {
   const query = new URLSearchParams({
     run: question.run_id,
     row: String(question.row_number),
