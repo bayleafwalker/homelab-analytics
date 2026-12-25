@@ -602,6 +602,21 @@ def _differences(kind: FileKind, old: dict[str, Any], new: dict[str, Any]) -> li
     ]
 
 
+def keys_of(store: DuckDBStore, kind: FileKind, run_id: str) -> set[str]:
+    """The rows a run's file has, whether or not it decides them."""
+    keys = {fact[kind.fact_key] for fact in kind.facts(_rows_of(store, run_id), run_id)}
+    if keys:
+        return keys
+    # Not read: what is known to be its own.
+    kept = {key for key, owner, _ in _kept(store, kind.fact_table) if owner == run_id}
+    return kept | {
+        str(row[0])
+        for row in store.fetchall(
+            f"SELECT {kind.fact_key} FROM {kind.fact_table} WHERE run_id = ?", [run_id]
+        )
+    }
+
+
 def facts_in_force(
     store: DuckDBStore,
     kind: FileKind,

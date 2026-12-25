@@ -37,6 +37,7 @@ from packages.pipelines.imported_files import (
     count_imported_files,
     facts_in_force,
     file_kind,
+    keys_of,
     rebuild_imported_files,
 )
 from packages.pipelines.reporting_service import ReportingService, publish_account_figures
@@ -325,24 +326,24 @@ _HEADLINES: dict[str, tuple[str, str, str]] = {
     "budgets": (
         "mart_budget_variance",
         "Budget for {month}",
-        "SELECT currency, sum(target_amount) FROM mart_budget_variance "
-        "WHERE period_label = ? GROUP BY currency",
+        "SELECT period_label, currency, sum(target_amount) FROM mart_budget_variance "
+        "GROUP BY period_label, currency",
     ),
     "subscriptions": (
         "mart_subscription_summary",
         "Subscriptions per month",
-        "SELECT currency, sum(monthly_equivalent) FROM mart_subscription_summary "
+        "SELECT '', currency, sum(monthly_equivalent) FROM mart_subscription_summary "
         "WHERE status = 'active' GROUP BY currency",
     ),
     "contract_prices": (
         "mart_contract_price_current",
         "Current prices",
-        "SELECT '', count(*) FROM mart_contract_price_current HAVING count(*) > 0",
+        "SELECT '', '', count(*) FROM mart_contract_price_current HAVING count(*) > 0",
     ),
     "loan_repayments": (
         "mart_debt_overview",
         "Left to pay on loans",
-        "SELECT currency, sum(outstanding_balance) FROM mart_debt_overview "
+        "SELECT '', currency, sum(outstanding_balance) FROM mart_debt_overview "
         "WHERE debt_type <> 'account_credit' GROUP BY currency",
     ),
 }
@@ -373,29 +374,21 @@ def _preview_kept_file(
             taken_back = import_state(metadata_repository).taken_back
             after_change = taken_back - {run.run_id} if in_force else taken_back | {run.run_id}
             rows_before = rows(taken_back)
-            month = max(
-                (
-                    row["period_label"]
-                    for row in rows_before.values()
-                    if "period_label" in row
-                ),
-                default="",
-            )
 
-            def headline() -> dict[str, str]:
+            def headline() -> dict[tuple[str, str], str]:
                 service.publication_refresh_registry.refresh(service, (mart,))
-                values = [month] if "?" in query else []
                 return {
-                    str(currency): _amount(value)
-                    for currency, value in store.fetchall(query, values)
+                    (str(month), str(currency)): _amount(value)
+                    for month, currency, value in store.fetchall(query)
                 }
 
             before = headline()
+            own = keys_of(store, kind, run.run_id)
             rebuild_imported_files(store, {kind.name}, after_change)
             rows_after, after = rows(after_change), headline()
-            gone = len(rows_before.keys() - rows_after.keys())
-            added = len(rows_after.keys() - rows_before.keys())
-            kept = rows_before.keys() & rows_after.keys()
+            gone = len(own & (rows_before.keys() - rows_after.keys()))
+            added = len(own & (rows_after.keys() - rows_before.keys()))
+            kept = own & rows_before.keys() & rows_after.keys()
             replaced = sum(_differs(rows_before[key], rows_after[key]) for key in kept)
             result = {
                 "rows_changed": added if in_force else gone,
@@ -404,13 +397,13 @@ def _preview_kept_file(
                 "months": [],
                 "headline": [
                     {
-                        "label": label.format(month=month),
-                        "currency": currency,
-                        "before": before.get(currency, "0"),
-                        "after": after.get(currency, "0"),
+                        "label": label.format(month=line[0]),
+                        "currency": line[1],
+                        "before": before.get(line, "0"),
+                        "after": after.get(line, "0"),
                     }
-                    for currency in sorted(before.keys() | after.keys())
-                    if before.get(currency) != after.get(currency)
+                    for line in sorted(before.keys() | after.keys())
+                    if before.get(line) != after.get(line)
                 ],
             }
             raise _Undo

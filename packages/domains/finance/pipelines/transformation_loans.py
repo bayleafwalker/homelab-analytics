@@ -326,7 +326,8 @@ def refresh_debt_overview(store: DuckDBStore) -> int:
     dim_loan.loan_type). Accounts whose latest cumulative transaction balance
     is negative contribute as 'account_credit' (credit cards and overdrafts
     ride the account-transaction lane). share_of_total_pct is computed within
-    each currency so mixed-currency households never mix shares.
+    each currency so mixed-currency households never mix shares. A household
+    without loans has no overview, however its imports were ordered.
     """
     from packages.domains.finance.pipelines.transaction_models import (
         FACT_TRANSACTION_CURRENT_TABLE,
@@ -395,6 +396,7 @@ def refresh_debt_overview(store: DuckDBStore) -> int:
             FROM account_monthly
             WHERE rn = 1
               AND cumulative_balance < 0
+              AND EXISTS (SELECT 1 FROM {CURRENT_DIM_LOAN_VIEW})
         ),
         combined AS (
             SELECT * FROM loan_debt

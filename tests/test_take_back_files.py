@@ -109,11 +109,13 @@ def test_a_row_twice_in_one_file_counts_once_or_refuses_it(home: Household, kind
 def test_the_preview_is_exact_and_changes_nothing(home: Household, kind: str) -> None:
     imported(home, kind, source(kind, 1, 2))
     run = imported(home, kind, source(kind, (2, 1), 3, 4))
+    imported(home, kind, source(kind, 4, 5))
     before = (home.published(), home.warehouse())
     preview = home.client.get(f"/runs/{run}/take-back")
     assert preview.status_code == 200, preview.text
     body = preview.json()
-    assert (body["rows_changed"], body["rows_replaced"], body["rows_unchanged"]) == (2, 1, 1)
+    # Its rows only: 3 goes, 2 falls back, 4 is in another file too.
+    assert (body["rows_changed"], body["rows_replaced"], body["rows_unchanged"]) == (1, 1, 1)
     assert body["headline"], body
     assert (home.published(), home.warehouse()) == before
     notice = home.client.post(
