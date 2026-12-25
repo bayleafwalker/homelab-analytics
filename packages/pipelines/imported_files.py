@@ -17,7 +17,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypeVar, cast
 
 from packages.domains.finance.pipelines.budget_models import (
     DIM_BUDGET,
@@ -62,6 +62,7 @@ from packages.pipelines.runs_in_force import ImportTakenBack, taken_back_run_ids
 from packages.pipelines.stored_files import read_whole_files
 from packages.storage.duckdb_store import DimensionDefinition, DuckDBStore
 
+T = TypeVar("T")
 _logger = logging.getLogger("homelab_analytics.imported_files")
 
 RUN_TABLE = "imported_file_run"
@@ -591,6 +592,16 @@ def rebuild_imported_files(
 # -- reading kept files ------------------------------------------------------
 
 
+def on_warehouse(
+    transformation_service: Any, label: str, fn: Callable[[Any], T], *, write: bool
+) -> T:
+    """Run ``fn(service)`` on one warehouse handle that no other thread gets meanwhile."""
+    sessions = getattr(transformation_service, "warehouse_sessions", None)
+    if sessions is not None:
+        return cast(T, sessions.call(label, fn, write=write))
+    return fn(transformation_service)
+
+
 def _loaded_run_ids(store: DuckDBStore) -> set[str]:
     """Runs whose rows reached the warehouse, by any release."""
     queries = [f"SELECT run_id FROM {kind.fact_table}" for kind in FILE_KINDS.values()]
@@ -627,16 +638,23 @@ def keep_imported_file(
     kind: FileKind,
 ) -> None:
     """Keep the rows of a file that was loaded before they were kept."""
-    store = transformation_service.store
-    with store.atomic():
-        add_imported_file(
-            store,
-            kind,
-            rows,
-            run_id=run.run_id,
-            landed_at=run.created_at,
-            source_system=run.source_name,
-        )
+
+    def keep(service: Any) -> None:
+        with service.store.atomic():
+            _add_file_of(service.store, kind, rows, run)
+
+    on_warehouse(transformation_service, "imported_files.keep", keep, write=True)
+
+
+def _add_file_of(store: DuckDBStore, kind: FileKind, rows: list[dict[str, Any]], run: Any) -> None:
+    add_imported_file(
+        store,
+        kind,
+        rows,
+        run_id=run.run_id,
+        landed_at=run.created_at,
+        source_system=run.source_name,
+    )
 
 
 def load_imported_file(
@@ -647,28 +665,32 @@ def load_imported_file(
     kind: FileKind,
 ) -> int:
     """Keep the file's rows and rebuild its kind, as one transaction."""
-    store = transformation_service.store
-    with store.atomic():
-        metadata = transformation_service._run_metadata_store
-        taken_back = (
-            read_taken_back(store) if metadata is None else taken_back_run_ids(metadata)
+
+    def load(service: Any) -> int:
+        store = service.store
+        with store.atomic():
+            metadata = service._run_metadata_store
+            taken_back = (
+                read_taken_back(store) if metadata is None else taken_back_run_ids(metadata)
+            )
+            # Asked while holding the write lock: it may have been taken back since
+            # it was uploaded.
+            if run.run_id in taken_back:
+                raise ImportTakenBack(run.run_id)
+            _add_file_of(store, kind, rows, run)
+            rebuild_imported_files(store, {kind.name}, taken_back)
+        distinct = len({fact[kind.fact_key] for fact in kind.facts(rows, None)})
+        service._record_lineage(
+            run_id=run.run_id,
+            source_system=run.source_name,
+            records=[
+                (kind.dimension.table_name, "dimension", len(kind.dimensions(rows))),
+                (kind.fact_table, "fact", distinct),
+            ],
         )
-        # Asked while holding the write lock: it may have been taken back since
-        # it was uploaded.
-        if run.run_id in taken_back:
-            raise ImportTakenBack(run.run_id)
-        keep_imported_file(transformation_service, rows, run=run, kind=kind)
-        rebuild_imported_files(store, {kind.name}, taken_back)
-    distinct = len({fact[kind.fact_key] for fact in kind.facts(rows, None)})
-    transformation_service._record_lineage(
-        run_id=run.run_id,
-        source_system=run.source_name,
-        records=[
-            (kind.dimension.table_name, "dimension", len(kind.dimensions(rows))),
-            (kind.fact_table, "fact", distinct),
-        ],
-    )
-    return distinct
+        return distinct
+
+    return on_warehouse(transformation_service, "imported_files.load", load, write=True)
 
 
 def read_imported_files(

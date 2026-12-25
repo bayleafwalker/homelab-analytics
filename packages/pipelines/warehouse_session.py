@@ -333,6 +333,9 @@ class _StoreProxy:
     def __getattr__(self, name: str) -> Any:
         if name == "close":
             return self._manager.close
+        if name == "atomic":
+            # Other threads would get the handle between the calls of the transaction.
+            raise RuntimeError("A transaction needs one lease: use warehouse_sessions.call.")
 
         def _call(*args: Any, **kwargs: Any) -> Any:
             return self._manager.call(

@@ -19,9 +19,10 @@ from apps.api.main import build_app
 from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.warehouse_session import (
     WarehouseSessionManager,
+    WarehouseSessionTransformationService,
     build_read_only_aware_service_factory,
 )
-from packages.storage.duckdb_store import WarehouseBusyError, WarehouseInUseError
+from packages.storage.duckdb_store import DuckDBStore, WarehouseBusyError, WarehouseInUseError
 from tests.test_api_warehouse_sessions import _manager, _settings
 from tests.test_saved_uploads import _fail_once
 
@@ -240,6 +241,57 @@ def test_an_upload_while_the_background_retry_is_in_its_transaction(
     while _loaded(client) != _expected(right=("-3", "-4")) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert _loaded(client) == _expected(right=("-3", "-4"))
+
+
+def _budgets(client: TestClient, name: str, *amounts: int):
+    header = "budget_name,category,period_type,target_amount,currency,effective_from,effective_to"
+    rows = [f"{name} {a},c{a},monthly,{a},EUR,2026-01," for a in amounts]
+    return client.post(
+        "/ingest/configured-csv",
+        data={"upload_path": "/upload/budgets", "source_name": "browser-upload"},
+        files={"file": (f"{name}.csv", "\n".join([header, *rows, ""]).encode(), "text/csv")},
+    )
+
+
+@pytest.mark.parametrize("reading_again", [False, True], ids=["upload", "file of an old release"])
+def test_no_other_thread_gets_the_handle_while_a_file_is_loaded(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, reading_again: bool
+) -> None:
+    """Closing the handle halfway undoes the kept rows, and the figures with the next file."""
+    if reading_again:
+        assert _budgets(client, "first", 1, 2).status_code == 201
+        with _manager(client).lease(write=True) as service:  # As an earlier release left it.
+            service.store.execute("DELETE FROM imported_file_run")
+            service.store.execute("DELETE FROM imported_file_row")
+    halfway, done = threading.Event(), threading.Event()
+    original = DuckDBStore.insert_rows_or_ignore
+
+    def pause_once(self: DuckDBStore, table: str, rows):
+        result = original(self, table, rows)
+        if table == "imported_file_row" and not halfway.is_set():
+            halfway.set()
+            done.wait(1)
+        return result
+
+    monkeypatch.setattr(DuckDBStore, "insert_rows_or_ignore", pause_once)
+    # The upload of another file of this kind first reads those not read yet.
+    with ThreadPoolExecutor(1) as pool:
+        upload = pool.submit(_budgets, client, "second", 3, 4)
+        assert halfway.wait(20)
+        _manager(client).close()  # What the end of another request does.
+        done.set()
+        assert upload.result().status_code == 201
+    with _manager(client).lease(write=False) as service:
+        targets = service.store.fetchall("SELECT target_amount FROM fact_budget_target")
+        kept = service.store.fetchall("SELECT count(*) FROM imported_file_row")
+    expected = [1, 2, 3, 4] if reading_again else [3, 4]
+    assert sorted(int(amount) for (amount,) in targets) == expected
+    assert kept == [(len(expected),)]
+
+
+def test_a_transaction_over_single_calls_is_refused(manager: WarehouseSessionManager) -> None:
+    with pytest.raises(RuntimeError, match="one lease"):
+        WarehouseSessionTransformationService(manager).store.atomic()
 
 
 def test_snapshots_stop_waiting_after_the_first_that_waited_in_vain(

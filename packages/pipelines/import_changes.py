@@ -7,9 +7,8 @@ It repeats safely, so whatever stopped it, calling it again finishes the work.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from contextlib import suppress
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 from packages.domains.finance.pipelines.scenario_service import get_latest_transaction_run_id
 from packages.domains.finance.pipelines.subscription_models import (
@@ -39,6 +38,7 @@ from packages.pipelines.imported_files import (
     file_kind,
     keys_of,
     loaded_kinds,
+    on_warehouse,
     rebuild_imported_files,
 )
 from packages.pipelines.reporting_service import ReportingService, publish_account_figures
@@ -52,8 +52,6 @@ from packages.pipelines.runs_in_force import (
 )
 from packages.pipelines.transformation_service import TransformationService
 from packages.storage.run_metadata import IngestionRunRecord
-
-T = TypeVar("T")
 
 _WAREHOUSE = "warehouse"
 _PUBLISHED = "published"
@@ -120,19 +118,6 @@ def _computed_for(accounts: bool, kinds: list[str]) -> tuple[list[str], list[str
     return list(publications), ordered
 
 
-def _on_warehouse(
-    transformation_service: Any,
-    label: str,
-    fn: Callable[[TransformationService], T],
-    *,
-    write: bool,
-) -> T:
-    sessions = getattr(transformation_service, "warehouse_sessions", None)
-    if sessions is not None:
-        return cast(T, sessions.call(label, fn, write=write))
-    return fn(transformation_service)
-
-
 def _version(service: TransformationService) -> tuple[int, int, int]:
     batches = service.store.fetchall(f"SELECT count(*) FROM {INGEST_BATCH_TABLE}")
     return (
@@ -144,7 +129,7 @@ def _version(service: TransformationService) -> tuple[int, int, int]:
 
 def figures_version(transformation_service: Any) -> tuple[int, int, int]:
     """Differs whenever an import was loaded, taken back or brought back."""
-    return _on_warehouse(transformation_service, "import_changes.read", _version, write=False)
+    return on_warehouse(transformation_service, "import_changes.read", _version, write=False)
 
 
 def after_account_publish(
@@ -156,7 +141,7 @@ def after_account_publish(
     them, so every table an import can change is written again.
     """
     service = reporting_service.transformation_service
-    repository = _on_warehouse(
+    repository = on_warehouse(
         service, "import_changes.runs", lambda owner: owner.run_metadata_store, write=False
     )
     if repository is None:
@@ -204,7 +189,7 @@ def settle_import_changes(
     if min(applied, published) >= target:
         return False
     if applied < target:
-        _on_warehouse(transformation_service, "import_changes.apply", apply, write=True)
+        on_warehouse(transformation_service, "import_changes.apply", apply, write=True)
     # Another process may load or change something between reading rows here
     # and writing them to the published store; the last one to write looks again.
     for _ in range(5):
@@ -219,7 +204,7 @@ def settle_import_changes(
         if read_import_mark(service.store, _PUBLISHED) < before[0]:
             write_import_mark(service.store, _PUBLISHED, before[0])
 
-    _on_warehouse(transformation_service, "import_changes.published", finish, write=True)
+    on_warehouse(transformation_service, "import_changes.published", finish, write=True)
     return True
 
 
@@ -233,14 +218,14 @@ def _publish(
     """Publish what changes after ``since`` touched; everything if None."""
     if reporting_service is None:
         return
-    latest = _on_warehouse(
+    latest = on_warehouse(
         transformation_service,
         "import_changes.latest",
         lambda service: get_latest_transaction_run_id(service.store),
         write=False,
     )
     if since is None:
-        kinds = _on_warehouse(
+        kinds = on_warehouse(
             transformation_service,
             "import_changes.kinds",
             lambda service: loaded_kinds(service.store),
@@ -265,7 +250,7 @@ def _publish(
 
 def _emptied_snapshots(transformation_service: Any) -> list[str]:
     """An install that never had a subscription has no snapshot of them."""
-    found = _on_warehouse(
+    found = on_warehouse(
         transformation_service,
         "import_changes.subscriptions",
         lambda service: service.store.fetchall(
@@ -341,7 +326,7 @@ def preview_import_change(
             raise _Undo
         return result
 
-    return _on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
+    return on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
 
 
 #: The mart and the sum a person would look at first, for each kind.
@@ -436,7 +421,7 @@ def _preview_kept_file(
             raise _Undo
         return result
 
-    return _on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
+    return on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
 
 
 def _amount(value: Any) -> str:
