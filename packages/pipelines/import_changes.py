@@ -27,7 +27,7 @@ from packages.domains.finance.pipelines.transaction_recompute import (
 from packages.pipelines.account_overlap import books_accounts
 from packages.pipelines.household_packages import BUILTIN_TRANSFORMATION_PACKAGE_SPECS
 from packages.pipelines.reporting_service import ReportingService, publish_account_figures
-from packages.pipelines.reporting_snapshots import close_and_restore_snapshots
+from packages.pipelines.reporting_snapshots import show_snapshots_in_force
 from packages.pipelines.runs_in_force import ChangeReader, ImportState, import_state
 from packages.pipelines.transformation_service import TransformationService
 from packages.storage.run_metadata import IngestionRunRecord
@@ -161,10 +161,10 @@ def _publish(
         marts=ACCOUNT_MARTS,
         run_id=latest,
     )
-    close_and_restore_snapshots(
+    show_snapshots_in_force(
         transformation_service,
         reporting_service.publication_store,
-        import_state(metadata_repository).taken_back,
+        retention_months=reporting_service.snapshot_retention_months,
     )
 
 

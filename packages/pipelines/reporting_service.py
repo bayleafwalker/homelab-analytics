@@ -397,6 +397,10 @@ class ReportingService:
     def publication_store(self) -> PostgresReportingStore | None:
         return self._publication_store
 
+    @property
+    def snapshot_retention_months(self) -> int:
+        return self._snapshot_retention_months
+
     def extension_relation_names(self) -> list[str]:
         if self._extension_registry is None:
             return []

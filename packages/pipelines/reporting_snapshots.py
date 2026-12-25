@@ -28,7 +28,7 @@ PUBLISHED access mode reads.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -48,6 +48,7 @@ from packages.domains.overview.pipelines.overview_models import (
     MART_RECENT_SIGNIFICANT_CHANGES_TABLE,
     MART_RECURRING_COST_BASELINE_TABLE,
 )
+from packages.pipelines.snapshot_history import SnapshotHistory
 
 SNAPSHOT_TABLE = "reporting_publication_snapshot"
 SNAPSHOT_COLUMNS: list[tuple[str, str]] = [
@@ -63,8 +64,8 @@ SNAPSHOT_COLUMNS: list[tuple[str, str]] = [
     ("contract_version", "VARCHAR"),
 ]
 
-# Snapshots of months that no import in force reaches any more. Rows are only
-# added; the newest copy of a month returns when its import is brought back.
+# Snapshots of months that no import in force reaches any more. Kept for the
+# release that restored months from here; ``snapshot_history`` replaces it.
 CLOSED_SNAPSHOT_TABLE = "reporting_publication_snapshot_closed"
 CLOSED_SNAPSHOT_COLUMNS: list[tuple[str, str]] = [
     *SNAPSHOT_COLUMNS,
@@ -291,64 +292,77 @@ class PublicationSnapshotStore:
                 ],
             ),
         ]
-        if retention_months > 0:
-            # Keep the newest N reference months for this publication.
-            statements.append(
-                (
-                    f"DELETE FROM {SNAPSHOT_TABLE} "
-                    f"WHERE publication_key = {p} AND reference_month NOT IN ("
-                    f"SELECT reference_month FROM {SNAPSHOT_TABLE} "
-                    f"WHERE publication_key = {p} "
-                    f"ORDER BY reference_month DESC LIMIT {int(retention_months)})",
-                    [snapshot.publication_key, snapshot.publication_key],
-                )
-            )
+        statements += self._retention(snapshot.publication_key, retention_months)
         self._run_statements(statements)
 
-    def close_and_restore(
-        self, newest_month: str | None, taken_back: Collection[str], *, closed_at: str
+    def _retention(self, publication_key: str, months: int) -> list[tuple[str, list[Any]]]:
+        """Keep the newest ``months`` reference months of this publication."""
+        if months <= 0:
+            return []
+        return [
+            (
+                f"DELETE FROM {SNAPSHOT_TABLE} "
+                f"WHERE publication_key = {self._p} AND reference_month NOT IN ("
+                f"SELECT reference_month FROM {SNAPSHOT_TABLE} "
+                f"WHERE publication_key = {self._p} "
+                f"ORDER BY reference_month DESC LIMIT {int(months)})",
+                [publication_key, publication_key],
+            )
+        ]
+
+    def show(
+        self,
+        newest_month: str | None,
+        chosen: list[dict[str, Any]],
+        *,
+        closed_at: str,
+        retention_months: int,
     ) -> None:
-        """Set aside months after ``newest_month``; return months that came back."""
+        """Make the months shown exactly ``chosen``."""
         if not self.exists():
             return
         self.ensure()
         self._store.ensure_table(CLOSED_SNAPSHOT_TABLE, CLOSED_SNAPSHOT_COLUMNS)
         p = self._p
-        names = ", ".join(name for name, _ in SNAPSHOT_COLUMNS)
+        columns = [name for name, _ in SNAPSHOT_COLUMNS]
+        names = ", ".join(columns)
         # "" sorts before every month: without data, all are set aside.
         newest = newest_month or ""
+        wanted = {
+            (row["publication_key"], row["reference_month"], row["captured_at"]): row
+            for row in chosen
+        }
+        live = {
+            (row["publication_key"], row["reference_month"], row["captured_at"])
+            for row in self._store.fetchall_dicts(
+                f"SELECT publication_key, reference_month, captured_at FROM {SNAPSHOT_TABLE}"
+            )
+        }
         statements: list[tuple[str, list[Any]]] = [
             (
                 f"INSERT INTO {CLOSED_SNAPSHOT_TABLE} ({names}, closed_at) "
                 f"SELECT {names}, {p} FROM {SNAPSHOT_TABLE} WHERE reference_month > {p}",
                 [closed_at, newest],
-            ),
-            (f"DELETE FROM {SNAPSHOT_TABLE} WHERE reference_month > {p}", [newest]),
-        ]
-        live = {
-            (row["publication_key"], row["reference_month"])
-            for row in self._store.fetchall_dicts(
-                f"SELECT publication_key, reference_month FROM {SNAPSHOT_TABLE}"
             )
-        }
-        returning: dict[tuple[str, str], dict[str, Any]] = {}
-        for row in self._store.fetchall_dicts(
-            f"SELECT publication_key, reference_month, run_id, closed_at "
-            f"FROM {CLOSED_SNAPSHOT_TABLE} WHERE reference_month <= {p} ORDER BY closed_at",
-            [newest],
-        ):
-            key = (row["publication_key"], row["reference_month"])
-            if key not in live and row["run_id"] not in taken_back:
-                returning[key] = row
-        for (publication_key, month), row in returning.items():
+        ]
+        for key in sorted(live - wanted.keys()):
+            statements.append(
+                (
+                    f"DELETE FROM {SNAPSHOT_TABLE} WHERE publication_key = {p} "
+                    f"AND reference_month = {p} AND captured_at = {p}",
+                    list(key),
+                )
+            )
+        for key in sorted(wanted.keys() - live):
             statements.append(
                 (
                     f"INSERT INTO {SNAPSHOT_TABLE} ({names}) "
-                    f"SELECT {names} FROM {CLOSED_SNAPSHOT_TABLE} WHERE "
-                    f"publication_key = {p} AND reference_month = {p} AND closed_at = {p}",
-                    [publication_key, month, row["closed_at"]],
+                    f"VALUES ({', '.join(p for _ in columns)})",
+                    [wanted[key][name] for name in columns],
                 )
             )
+        for publication_key in sorted({key[0] for key in wanted}):
+            statements += self._retention(publication_key, retention_months)
         self._run_statements(statements)
 
     def read(
@@ -426,39 +440,54 @@ def run_on_warehouse(
     return fn(transformation_service.store)
 
 
+def _history(store: Any) -> SnapshotHistory:
+    return SnapshotHistory(store, SNAPSHOT_COLUMNS, (SNAPSHOT_TABLE, CLOSED_SNAPSHOT_TABLE))
+
+
 def record_warehouse_snapshot(
     transformation_service: Any,
     snapshot: PublicationSnapshot,
     *,
     retention_months: int,
 ) -> None:
-    run_on_warehouse(
-        transformation_service,
-        "reporting_snapshots.record",
-        lambda store: PublicationSnapshotStore.for_duckdb(store).write(
-            snapshot, retention_months=retention_months
-        ),
-        write=True,
-    )
+    def record(store: Any) -> None:
+        with store.atomic():
+            history = _history(store)
+            history.keep_unknown()
+            PublicationSnapshotStore.for_duckdb(store).write(
+                snapshot, retention_months=retention_months
+            )
+            history.keep_unknown()
+            history.note_state(
+                snapshot.publication_key, snapshot.reference_month, snapshot.captured_at
+            )
+
+    run_on_warehouse(transformation_service, "reporting_snapshots.record", record, write=True)
 
 
-def close_and_restore_snapshots(
-    transformation_service: Any, publication_store: Any | None, taken_back: Collection[str]
+def show_snapshots_in_force(
+    transformation_service: Any, publication_store: Any | None, *, retention_months: int
 ) -> None:
-    """Make both copies end at the newest month that is still in the data."""
+    """Make both copies show what the imports in force showed at the time."""
     newest = warehouse_reference_month(transformation_service)
     closed_at = datetime.now(UTC).isoformat()
-    run_on_warehouse(
-        transformation_service,
-        "reporting_snapshots.close",
-        lambda store: PublicationSnapshotStore.for_duckdb(store).close_and_restore(
-            newest, taken_back, closed_at=closed_at
-        ),
-        write=True,
+
+    def show(store: Any) -> list[dict[str, Any]]:
+        with store.atomic():
+            history = _history(store)
+            history.keep_unknown()
+            chosen = history.shown(newest)
+            PublicationSnapshotStore.for_duckdb(store).show(
+                newest, chosen, closed_at=closed_at, retention_months=retention_months
+            )
+            return chosen
+
+    chosen = run_on_warehouse(
+        transformation_service, "reporting_snapshots.show", show, write=True
     )
     if publication_store is not None:
-        PublicationSnapshotStore.for_postgres(publication_store).close_and_restore(
-            newest, taken_back, closed_at=closed_at
+        PublicationSnapshotStore.for_postgres(publication_store).show(
+            newest, chosen, closed_at=closed_at, retention_months=retention_months
         )
 
 
