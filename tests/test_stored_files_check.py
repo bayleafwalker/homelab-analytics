@@ -72,6 +72,7 @@ def test_intact_files_pass_and_nothing_is_written(tmp_path: Path) -> None:
     [
         ("original gone", {"original_unchanged": False, "booked_rows_readable": False}),
         ("original changed", {"original_unchanged": False, "booked_rows_readable": True}),
+        ("manifest damaged", {"manifest_readable": False, "overlap_check_reads_it": False}),
         ("manifest gone", {"manifest_readable": False, "overlap_check_reads_it": False}),
         ("nan", {"original_unchanged": True, "amounts_and_dates_valid": False}),
         ("too large", {"original_unchanged": True, "amounts_and_dates_valid": False}),
@@ -92,6 +93,8 @@ def test_a_damaged_import_is_named_without_its_contents(
         Path(run.raw_path).write_bytes(source.replace(b"-7.00", b"-8.00"))
     elif damage == "manifest gone":
         Path(run.manifest_path).unlink()
+    elif damage == "manifest damaged":
+        Path(run.manifest_path).write_bytes(b"[" * 200_000)
     code, result, printed = _check(settings)
     assert (code, result["imports_failed"]) == (1, ["bad"])
     entry = next(e for e in result["imports"] if e["run_id"] == "bad")
@@ -136,4 +139,4 @@ def test_the_converted_copy_of_an_export_is_checked(
     code, result, _ = _check(settings)
     assert result["imports_failed"] == (["export"] if failed else [])
     assert result["imports_converted_differently"] == (["export"] if differs else [])
-    assert (code, result["imports_checked"]) == (int(failed), 2)
+    assert (code, result["imports_checked"]) == (int(failed or differs), 2)

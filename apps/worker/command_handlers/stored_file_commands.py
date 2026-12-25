@@ -23,5 +23,10 @@ def handle_check_stored_files(
             "Restore these files from a backup, or take the import back if its file is gone "
             f"for good: {', '.join(result['imports_failed'])}\n"
         )
-        return 1
-    return 0
+    if result["imports_converted_differently"]:
+        error_output.write(
+            "The booked rows of these imports differ from what their bank file says now; compare "
+            "them with a backup, unless they were imported through a column mapping: "
+            f"{', '.join(result['imports_converted_differently'])}\n"
+        )
+    return 0 if result["status"] == "ok" else 1

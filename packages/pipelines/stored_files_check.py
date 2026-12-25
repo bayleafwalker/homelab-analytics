@@ -33,16 +33,16 @@ def check_stored_files(
 ) -> dict[str, Any]:
     imports = [_check(run, blob_store) for run in runs_in_force(metadata_repository)]
     failed = [entry["run_id"] for entry in imports if not entry["ok"]]
+    # The converters of all releases agree on an account export, so most likely the
+    # copy was changed. A file imported through a column mapping may differ too.
+    differing = [
+        entry["run_id"] for entry in imports if entry.get("matches_a_new_conversion") is False
+    ]
     return {
-        "status": "failed" if failed else "ok",
+        "status": "failed" if failed or differing else "ok",
         "imports_checked": len(imports),
         "imports_failed": failed,
-        # Not a failure: an earlier release may have converted the file differently.
-        "imports_converted_differently": [
-            entry["run_id"]
-            for entry in imports
-            if entry.get("matches_a_new_conversion") is False
-        ],
+        "imports_converted_differently": differing,
         "imports": imports,
     }
 
@@ -63,7 +63,7 @@ def _check(run: IngestionRunRecord, blob_store: BlobStore) -> dict[str, Any]:
         if manifest.get("canonical_path"):
             booked = read(manifest["canonical_path"])
         manifest_readable = True
-    except (ValueError, AttributeError):
+    except Exception:  # Whatever a damaged file raises.
         pass
     account = books_accounts(run.header)
     entry: dict[str, Any] = {
