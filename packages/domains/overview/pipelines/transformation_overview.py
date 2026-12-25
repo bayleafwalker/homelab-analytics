@@ -99,7 +99,8 @@ def refresh_household_overview(store: DuckDBStore) -> int:
         -- One row per denomination. A currency appears when any source
         -- observed it; a source that did not observe it contributes numeric
         -- zero, so consumers must read ``currency`` with each amount. Usage with
-        -- no bill has no currency and never creates a (zero-bill) row.
+        -- no bill has no currency and never creates a (zero-bill) row. With no
+        -- observation at all there is no row.
         WITH
         latest_month AS (
             SELECT MAX(booking_month) AS booking_month
@@ -159,9 +160,6 @@ def refresh_household_overview(store: DuckDBStore) -> int:
         LEFT JOIN latest_utility lu ON lu.currency = c.currency
         LEFT JOIN active_subscriptions sub ON sub.currency = c.currency
         LEFT JOIN latest_balance lb ON lb.currency = c.currency
-        UNION ALL
-        SELECT '', 0, 0, 0, 0, 0, 'flat', 0, ''
-        WHERE NOT EXISTS (SELECT 1 FROM currencies)
         ORDER BY currency
         """
     )
@@ -506,8 +504,8 @@ def refresh_current_operating_baseline(store: DuckDBStore) -> int:
         INSERT INTO {MART_CURRENT_OPERATING_BASELINE_TABLE}
             (baseline_type, description, value, period_label, currency)
         -- Every baseline is computed per denomination (one row per currency).
-        -- A baseline with no observation at all keeps a single numeric zero
-        -- row with an empty currency, as before.
+        -- Beside other baselines, one with no observation keeps a single
+        -- numeric zero row with an empty currency.
         WITH
         recent_cashflow AS (
             SELECT currency, expense, booking_month
@@ -611,6 +609,11 @@ def refresh_current_operating_baseline(store: DuckDBStore) -> int:
         SELECT 'account_balance', 'Current account balance', 0, '', ''
         WHERE NOT EXISTS (SELECT 1 FROM latest_balance)
         """
+    )
+    # Zeros alone are not figures: with nothing observed the mart is empty.
+    store.execute(
+        f"DELETE FROM {MART_CURRENT_OPERATING_BASELINE_TABLE} WHERE NOT EXISTS ("
+        f"SELECT 1 FROM {MART_CURRENT_OPERATING_BASELINE_TABLE} WHERE currency <> '')"
     )
     return store.fetchall(
         f"SELECT COUNT(*) FROM {MART_CURRENT_OPERATING_BASELINE_TABLE}"
@@ -792,7 +795,7 @@ def refresh_affordability_ratios(store: DuckDBStore) -> int:
     store.execute(f"DELETE FROM {MART_AFFORDABILITY_RATIOS_TABLE}")
     # Ratios divide amounts, so numerator and income must share a denomination:
     # compute the three ratios once per currency that has income in the latest
-    # month (one pass with an empty currency when there is no cashflow).
+    # month. Without cashflow there are none.
     currencies = [
         str(row[0])
         for row in store.fetchall(
@@ -800,7 +803,7 @@ def refresh_affordability_ratios(store: DuckDBStore) -> int:
             f" WHERE booking_month = (SELECT MAX(booking_month) FROM {MART_MONTHLY_CASHFLOW_TABLE})"
             " AND currency IS NOT NULL ORDER BY currency"
         )
-    ] or [""]
+    ]
     for currency in currencies:
         _insert_affordability_ratios(store, currency)
     return store.fetchall(

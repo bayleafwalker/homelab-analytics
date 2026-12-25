@@ -86,6 +86,16 @@ def test_4_without_imports_the_tables_are_empty(home: Household) -> None:
     assert not published["rpt_current_dim_account"]
     assert not published["rpt_current_dim_counterparty"]
     assert not published["mart_spend_by_category_monthly"]
+    for mart in (
+        "mart_affordability_ratios",
+        "mart_household_overview",
+        "mart_current_operating_baseline",
+    ):
+        assert not published[mart], mart
+    for report in ("affordability-ratios", "household-overview", "operating-baseline"):
+        response = home.client.get(f"/reports/{report}")
+        assert response.status_code == 200, response.text
+        assert response.json()["rows"] == [], report
 
 
 def test_5_the_same_file_can_go_to_another_account(tmp_path: Path) -> None:
