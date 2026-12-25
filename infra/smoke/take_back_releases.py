@@ -161,7 +161,9 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         state["without_card"] = figures()
     elif name == "revert":
         same(state["without_card"], figures(), "the previous release on this data")
-        upload("Card", FILES["Card"], expected=409)  # It does not know it was taken back.
+        upload("Savings", FILES["Savings"], expected=409)  # Still counts.
+        state["card_again"] = upload("Card", FILES["Card"])  # Taken back, so it may be loaded.
+        same(state["figures"], figures(), "loaded again by the previous release")
         state["late"] = upload(
             "Current", account_file(("2026-04-01", "-7,00", "Example Cafe", "20260401/SYN/D001"))
         )
@@ -169,6 +171,9 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
     elif name == "again":
         same(state["with_late"], figures(), "after going forward again")
         change(state["late"], "take-back")
+        same(state["figures"], figures(), "the previous release's late import undone")
+        change(state["card_again"], "take-back")
+        same(state["without_card"], figures(), "the previous release's second load undone")
         change(state["runs"]["Card"], "bring-back")
         same(state["figures"], figures(), "everything back as it was")
     else:
