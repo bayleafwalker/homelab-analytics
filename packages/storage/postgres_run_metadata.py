@@ -9,6 +9,12 @@ import psycopg
 from psycopg.rows import dict_row
 
 from packages.pipelines.csv_validation import ValidationIssue
+from packages.storage.change_record import (
+    ChangeRecord,
+    ChangeRequest,
+    append_change,
+    read_changes,
+)
 from packages.storage.migration_runner import (
     apply_pending_postgres_migrations,
     resolve_migrations_dir,
@@ -226,25 +232,39 @@ class PostgresRunMetadataRepository:
         sha256: str,
         dataset_name: str | None = None,
     ) -> IngestionRunRecord | None:
+        return next(iter(self.find_runs_by_sha256(sha256, dataset_name)), None)
+
+    def find_runs_by_sha256(
+        self, sha256: str, dataset_name: str | None = None
+    ) -> list[IngestionRunRecord]:
         clauses = ["sha256 = %s", "passed = TRUE"]
         params: list[Any] = [sha256]
         if dataset_name is not None:
             clauses.append("dataset_name = %s")
             params.append(dataset_name)
         with self._connect() as connection:
-            row = connection.execute(
+            rows = connection.execute(
                 f"""
                 SELECT run_id
                 FROM ingestion_runs
                 WHERE {" AND ".join(clauses)}
                 ORDER BY created_at ASC
-                LIMIT 1
                 """,
                 params,
-            ).fetchone()
-        if row is None:
-            return None
-        return self.get_run(str(row[0]))
+            ).fetchall()
+        return [self.get_run(str(row[0])) for row in rows]
+
+    def record_change(self, change: ChangeRequest) -> ChangeRecord:
+        with self._connect() as connection:
+            # One writer at a time, so that a lower seq never appears after a higher.
+            connection.execute("LOCK TABLE change_record IN SHARE ROW EXCLUSIVE MODE")
+            return append_change(connection.execute, "%s", change)
+
+    def list_changes(
+        self, target_kind: str, target_id: str | None = None
+    ) -> list[ChangeRecord]:
+        with self._connect() as connection:
+            return read_changes(connection.execute, "%s", target_kind, target_id)
 
     def _initialize(self) -> None:
         with self._connect() as connection:

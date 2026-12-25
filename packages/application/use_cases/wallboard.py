@@ -20,7 +20,7 @@ zone only decides where power-bucket boundaries fall and how they are labelled.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -297,7 +297,7 @@ class WallboardEvent:
         }
 
 
-def _run_events(runs: Iterable[Any]) -> list[WallboardEvent]:
+def _run_events(runs: Iterable[Any], taken_back: Collection[str] = ()) -> list[WallboardEvent]:
     events: list[WallboardEvent] = []
     for run in runs:
         at = to_utc(getattr(run, "created_at", None))
@@ -318,6 +318,8 @@ def _run_events(runs: Iterable[Any]) -> list[WallboardEvent]:
             parts.append(f"{rows} rows")
         if source:
             parts.append(f"from {source}")
+        if getattr(run, "run_id", None) in taken_back:
+            parts.append("taken back")
         events.append(
             WallboardEvent(
                 event_id=f"run:{getattr(run, 'run_id', '')}",
@@ -430,11 +432,12 @@ def build_event_feed(
     alerts: Iterable[Mapping[str, Any]],
     since: datetime,
     limit: int = MAX_EVENTS,
+    taken_back: Collection[str] = (),
 ) -> list[dict[str, Any]]:
     """Merge the three sources into one newest-first timeline from ``since``."""
     since_utc = to_utc(since) or since
     events = [
-        *_run_events(runs),
+        *_run_events(runs, taken_back),
         *_proposal_events(proposals),
         *_alert_events(alerts),
     ]

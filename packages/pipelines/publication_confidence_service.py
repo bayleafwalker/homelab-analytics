@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
 
+from packages.pipelines.runs_in_force import taken_back_run_ids
 from packages.platform.publication_confidence import (
     COMPLETENESS_COVERED_SOURCES_FLAG,
     COMPLETENESS_EXPECTED_SOURCES_FLAG,
@@ -307,6 +308,13 @@ def compute_and_record_publication_confidence(
         if hasattr(control_plane, "list_source_lineage")
         else []
     )
+    if hasattr(lookup, "list_changes"):
+        taken_back = taken_back_run_ids(lookup)  # type: ignore[arg-type]
+        lineage_records = [
+            record
+            for record in lineage_records
+            if (record.source_run_id or record.input_run_id) not in taken_back
+        ]
     sources = _resolve_contributing_sources(
         list(lineage_records), resolver, _RunAssetResolver(control_plane)
     )

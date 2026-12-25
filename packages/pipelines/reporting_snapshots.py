@@ -28,9 +28,9 @@ PUBLISHED access mode reads.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Any, Callable, TypeVar, cast
@@ -61,6 +61,14 @@ SNAPSHOT_COLUMNS: list[tuple[str, str]] = [
     # row per currency. Its bytes are never rewritten; see
     # ``is_legacy_denomination_snapshot``.
     ("contract_version", "VARCHAR"),
+]
+
+# Snapshots of months that no import in force reaches any more. Rows are only
+# added; the newest copy of a month returns when its import is brought back.
+CLOSED_SNAPSHOT_TABLE = "reporting_publication_snapshot_closed"
+CLOSED_SNAPSHOT_COLUMNS: list[tuple[str, str]] = [
+    *SNAPSHOT_COLUMNS,
+    ("closed_at", "VARCHAR NOT NULL"),
 ]
 
 # Version recorded on every snapshot written with currency-separated rows.
@@ -297,6 +305,52 @@ class PublicationSnapshotStore:
             )
         self._run_statements(statements)
 
+    def close_and_restore(
+        self, newest_month: str | None, taken_back: Collection[str], *, closed_at: str
+    ) -> None:
+        """Set aside months after ``newest_month``; return months that came back."""
+        if not self.exists():
+            return
+        self.ensure()
+        self._store.ensure_table(CLOSED_SNAPSHOT_TABLE, CLOSED_SNAPSHOT_COLUMNS)
+        p = self._p
+        names = ", ".join(name for name, _ in SNAPSHOT_COLUMNS)
+        # "" sorts before every month: without data, all are set aside.
+        newest = newest_month or ""
+        statements: list[tuple[str, list[Any]]] = [
+            (
+                f"INSERT INTO {CLOSED_SNAPSHOT_TABLE} ({names}, closed_at) "
+                f"SELECT {names}, {p} FROM {SNAPSHOT_TABLE} WHERE reference_month > {p}",
+                [closed_at, newest],
+            ),
+            (f"DELETE FROM {SNAPSHOT_TABLE} WHERE reference_month > {p}", [newest]),
+        ]
+        live = {
+            (row["publication_key"], row["reference_month"])
+            for row in self._store.fetchall_dicts(
+                f"SELECT publication_key, reference_month FROM {SNAPSHOT_TABLE}"
+            )
+        }
+        returning: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in self._store.fetchall_dicts(
+            f"SELECT publication_key, reference_month, run_id, closed_at "
+            f"FROM {CLOSED_SNAPSHOT_TABLE} WHERE reference_month <= {p} ORDER BY closed_at",
+            [newest],
+        ):
+            key = (row["publication_key"], row["reference_month"])
+            if key not in live and row["run_id"] not in taken_back:
+                returning[key] = row
+        for (publication_key, month), row in returning.items():
+            statements.append(
+                (
+                    f"INSERT INTO {SNAPSHOT_TABLE} ({names}) "
+                    f"SELECT {names} FROM {CLOSED_SNAPSHOT_TABLE} WHERE "
+                    f"publication_key = {p} AND reference_month = {p} AND closed_at = {p}",
+                    [publication_key, month, row["closed_at"]],
+                )
+            )
+        self._run_statements(statements)
+
     def read(
         self,
         publication_key: str,
@@ -386,6 +440,26 @@ def record_warehouse_snapshot(
         ),
         write=True,
     )
+
+
+def close_and_restore_snapshots(
+    transformation_service: Any, publication_store: Any | None, taken_back: Collection[str]
+) -> None:
+    """Make both copies end at the newest month that is still in the data."""
+    newest = warehouse_reference_month(transformation_service)
+    closed_at = datetime.now(UTC).isoformat()
+    run_on_warehouse(
+        transformation_service,
+        "reporting_snapshots.close",
+        lambda store: PublicationSnapshotStore.for_duckdb(store).close_and_restore(
+            newest, taken_back, closed_at=closed_at
+        ),
+        write=True,
+    )
+    if publication_store is not None:
+        PublicationSnapshotStore.for_postgres(publication_store).close_and_restore(
+            newest, taken_back, closed_at=closed_at
+        )
 
 
 def read_warehouse_snapshot(

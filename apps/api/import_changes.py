@@ -1,0 +1,278 @@
+"""Taking back an import, bringing it back, and what to show about it."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections import defaultdict
+from typing import Any
+
+from fastapi import HTTPException
+
+from apps.api.unfinished_imports import UnfinishedImports
+from packages.domains.finance.pipelines.account_transaction_service import (
+    ACCOUNT_TRANSACTION_CONTRACT,
+    AccountTransactionService,
+    UploadRefused,
+)
+from packages.domains.finance.pipelines.bank_references import read_bank_references
+from packages.pipelines.account_overlap import overlap_refusal
+from packages.pipelines.import_changes import (
+    can_be_taken_back,
+    preview_import_change,
+    settle_import_changes,
+)
+from packages.pipelines.reporting_service import ReportingService
+from packages.pipelines.run_context import read_run_manifest
+from packages.pipelines.runs_in_force import IMPORT, find_run_in_force, import_state, is_in_force
+from packages.storage.change_record import ChangeConflict, ChangeRecord, ChangeRequest
+from packages.storage.run_metadata import IngestionRunRecord
+
+logger = logging.getLogger("homelab_analytics.api")
+
+ALREADY_CHANGED = "This was already changed."
+NOT_YET = "This kind of import can't be taken back yet."
+_RETRY_SECONDS = (2, 5, 15, 60)
+_HISTORY_LIMIT = 200
+#: Files people import; readings and other telemetry are not listed.
+_FILE_DATASETS = frozenset(
+    {"account_transactions", "subscriptions", "contract_prices", "budgets", "loan_repayments"}
+)
+
+
+class ImportChanges:
+    def __init__(
+        self,
+        *,
+        service: AccountTransactionService,
+        transformation_service: Any,
+        reporting_service: ReportingService | None,
+        unfinished_imports: UnfinishedImports,
+    ) -> None:
+        self._service = service
+        self._runs = service.metadata_repository
+        self._transformation = transformation_service
+        self._reporting = reporting_service
+        self._unfinished = unfinished_imports
+        self._stopped = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    # -- changing ----------------------------------------------------------
+
+    def change(
+        self, run_id: str, *, in_force: bool, actor: str, request_id: str, reason: str | None
+    ) -> dict[str, Any]:
+        """Record the change, then update the figures. Safe to repeat."""
+        run = self._changeable(run_id)
+        # Locked like an upload, so that no file lands between check and record.
+        with self._service.blob_store.lock():
+            changes = self._runs.list_changes(IMPORT, run_id)
+            newest = changes[-1] if changes else None
+            repeated = any(change.request_id == request_id for change in changes)
+            # A repeat is fine, unless somebody changed it again in between.
+            if repeated != (is_in_force(newest) == in_force):
+                raise HTTPException(status_code=409, detail=ALREADY_CHANGED)
+            if not repeated:
+                if in_force:
+                    self._refuse_conflicts(run)
+            try:
+                self._runs.record_change(
+                    ChangeRequest(
+                        target_kind=IMPORT,
+                        target_id=run_id,
+                        value={"in_force": in_force},
+                        actor=actor,
+                        request_id=request_id,
+                        prior_seq=newest.seq if newest else 0,
+                        reason=reason,
+                    )
+                )
+            except (ChangeConflict, ValueError) as exc:
+                raise HTTPException(status_code=409, detail=ALREADY_CHANGED) from exc
+        updated = self._settle_or_continue_later()
+        if in_force and updated:
+            # Taken back before its rows were loaded: they are loaded now.
+            self._unfinished.finish(run)
+        return {
+            "run": {**self.describe(run), "run_id": run_id, "file_name": run.file_name},
+            "message": ("Brought back." if in_force else "Taken back.")
+            + ("" if updated else " The figures will follow in a moment."),
+            "figures_updated": updated,
+        }
+
+    def preview(self, run_id: str, *, in_force: bool) -> dict[str, Any]:
+        """What the change would do, by doing it and undoing it."""
+        run = self._changeable(run_id)
+        if is_in_force(self._newest(run_id)) == in_force:
+            raise HTTPException(status_code=409, detail=ALREADY_CHANGED)
+        if in_force:
+            self._refuse_conflicts(run)
+        self.settle()
+        return {
+            "file_name": run.file_name,
+            **preview_import_change(self._transformation, self._runs, run_id, in_force=in_force),
+        }
+
+    def _changeable(self, run_id: str) -> IngestionRunRecord:
+        run = self._runs.get_run(run_id)
+        if self._transformation is None or not can_be_taken_back(run):
+            raise HTTPException(status_code=409, detail=NOT_YET)
+        return run
+
+    def _refuse_conflicts(self, run: IngestionRunRecord) -> None:
+        """The checks a new upload of the same file would meet."""
+        same = find_run_in_force(self._runs, run.sha256, run.dataset_name)
+        if same is not None:
+            raise UploadRefused(
+                f"{run.file_name} can't be brought back: the same file is imported as "
+                f"{same.file_name}, on {same.created_at.day} {same.created_at:%b %Y}. "
+                "Take that one back first.",
+                same.run_id,
+            )
+        store = self._service.blob_store
+        manifest = read_run_manifest(store, run.manifest_path)
+        source = store.read_bytes(run.raw_path)
+        canonical_path = manifest.get("canonical_path")
+        canonical = store.read_bytes(canonical_path) if canonical_path else source
+        if canonical_path and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
+            self._service.refuse_conflicting_bookings(source, canonical)
+            return
+        refusal = overlap_refusal(source, canonical, list(run.header), self._runs, store)
+        if refusal is not None:
+            raise UploadRefused(refusal.message, refusal.run_id)
+
+    # -- figures -----------------------------------------------------------
+
+    def settle(self) -> bool:
+        if self._transformation is None:
+            return False
+        with self._lock:
+            # An import taken back before its references were read needs them now.
+            read_bank_references(self._service, self._transformation)
+            return settle_import_changes(self._transformation, self._reporting, self._runs)
+
+    def _settle_or_continue_later(self) -> bool:
+        try:
+            self.settle()
+            return True
+        except Exception:
+            # Recorded already, so the figures only need to catch up.
+            logger.warning("figures not updated yet; trying again", exc_info=True)
+            self._continue_later()
+            return False
+
+    def _continue_later(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+
+        def run() -> None:
+            attempt = 0
+            while not self._stopped.wait(_RETRY_SECONDS[min(attempt, len(_RETRY_SECONDS) - 1)]):
+                attempt += 1
+                try:
+                    self.settle()
+                    return
+                except Exception:
+                    logger.warning("figures not updated yet; trying again", exc_info=True)
+
+        self._thread = threading.Thread(target=run, name="import-changes", daemon=True)
+        self._thread.start()
+
+    def start(self) -> None:
+        """Finish what an earlier process was stopped in; never fails."""
+        self._stopped.clear()
+        if self._transformation is not None and import_state(self._runs).seq:
+            self._settle_or_continue_later()
+
+    def stop(self) -> None:
+        self._stopped.set()
+
+    # -- showing -----------------------------------------------------------
+
+    def _newest(self, run_id: str) -> ChangeRecord | None:
+        changes = self._runs.list_changes(IMPORT, run_id)
+        return changes[-1] if changes else None
+
+    def describe(self, run: IngestionRunRecord) -> dict[str, Any]:
+        changes = self._runs.list_changes(IMPORT, run.run_id)
+        return _describe(run, changes)
+
+    def blocked_by(self, run: IngestionRunRecord) -> str | None:
+        """The import in the way of a refused one, to offer taking it back."""
+        if run.passed:
+            return None
+        try:
+            found = read_run_manifest(self._service.blob_store, run.manifest_path).get(
+                "blocked_by_run_id"
+            )
+        except (KeyError, OSError, ValueError):
+            return None
+        return str(found) if found else None
+
+    def history(self) -> list[dict[str, Any]]:
+        """What was done with files, newest first."""
+        changes: dict[str, list[ChangeRecord]] = defaultdict(list)
+        for change in self._runs.list_changes(IMPORT):
+            changes[change.target_id].append(change)
+        entries = []
+        for run in self._runs.list_runs():
+            if not run.passed or not (
+                run.run_id in changes
+                or run.dataset_name in _FILE_DATASETS
+                or can_be_taken_back(run)
+            ):
+                continue
+            described = _describe(run, changes[run.run_id])
+            shown = described["changes"]
+            if not shown or shown[0]["action"] != "imported":
+                shown = [
+                    {
+                        "seq": None,
+                        "action": "imported",
+                        "actor": None,
+                        "at": run.created_at.isoformat(),
+                        "reason": None,
+                    },
+                    *shown,
+                ]
+            for number, change in enumerate(shown):
+                entries.append(
+                    {
+                        **change,
+                        "run_id": run.run_id,
+                        "file_name": run.file_name,
+                        "dataset_name": run.dataset_name,
+                        # Only the newest line of an import offers a change.
+                        "can_take_back": number == len(shown) - 1 and described["can_take_back"],
+                        "can_bring_back": number == len(shown) - 1 and described["can_bring_back"],
+                    }
+                )
+        entries.sort(key=lambda entry: (entry["at"], entry["seq"] or 0), reverse=True)
+        return entries[:_HISTORY_LIMIT]
+
+
+def _describe(run: IngestionRunRecord, changes: list[ChangeRecord]) -> dict[str, Any]:
+    taken_back = not is_in_force(changes[-1] if changes else None)
+    changeable = can_be_taken_back(run)
+    return {
+        "taken_back": taken_back,
+        "can_take_back": changeable and not taken_back,
+        "can_bring_back": changeable and taken_back,
+        "changes": [
+            {
+                "seq": change.seq,
+                "action": _action(change),
+                "actor": change.actor,
+                "at": change.recorded_at.isoformat(),
+                "reason": change.reason,
+            }
+            for change in changes
+        ],
+    }
+
+
+def _action(change: ChangeRecord) -> str:
+    if not is_in_force(change):
+        return "taken_back"
+    return "brought_back" if change.prior_seq else "imported"

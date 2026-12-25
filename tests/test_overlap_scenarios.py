@@ -26,7 +26,6 @@ from decimal import Decimal
 
 import pytest
 
-from packages.domains.finance.pipelines.reconciliation import reconcile_batch
 from packages.domains.finance.pipelines.transaction_models import (
     DIM_ACCOUNT,
     DIM_COUNTERPARTY,
@@ -44,6 +43,7 @@ from packages.domains.finance.pipelines.transformation_transactions import (
 from packages.pipelines.normalization import normalize_currency_code, normalize_timestamp_utc
 from packages.pipelines.transformation_service import TransformationService
 from packages.storage.duckdb_store import DuckDBStore
+from tests.reconciliation_oracle import reconcile_batch
 
 # ---------------------------------------------------------------------------
 # Shared test data

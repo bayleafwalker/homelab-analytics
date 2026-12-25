@@ -324,6 +324,15 @@ class TransformationService(
         return self._store
 
     @property
+    def run_metadata_store(self) -> RunMetadataStore | None:
+        """Where the imports and the changes to them are recorded."""
+        return self._run_metadata_store
+
+    @property
+    def publication_refresh_registry(self) -> PublicationRefreshRegistry:
+        return self._publication_refresh_registry
+
+    @property
     def clock(self) -> Callable[[], datetime]:
         """Injected clock; refresh handlers stamp assessments with it."""
         return self._clock

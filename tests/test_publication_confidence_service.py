@@ -17,6 +17,7 @@ from packages.pipelines.csv_validation import ValidationIssue
 from packages.pipelines.publication_confidence_service import (
     compute_and_record_publication_confidence,
 )
+from packages.pipelines.runs_in_force import IMPORT
 from packages.pipelines.transformation_service import TransformationService
 from packages.platform.publication_confidence import (
     ConfidenceVerdict,
@@ -25,6 +26,7 @@ from packages.platform.publication_confidence import (
     get_latest_publication_confidence,
 )
 from packages.platform.source_freshness import SourceFreshnessState
+from packages.storage.change_record import ChangeRequest
 from packages.storage.control_plane import SourceLineageCreate
 from packages.storage.duckdb_store import DuckDBStore
 from packages.storage.ingestion_catalog import SourceFreshnessConfigCreate
@@ -127,6 +129,15 @@ def test_clean_run_is_trustworthy(control_plane, runs) -> None:
     assert snapshot.validation_state == SignalState.KNOWN
     assert snapshot.completeness_state == SignalState.KNOWN
     assert snapshot.contributing_run_ids == ["run-1"]
+
+
+def test_a_taken_back_import_no_longer_contributes(control_plane, runs) -> None:
+    _land(runs, "run-1")
+    _lineage(control_plane, "run-1")
+    _land(runs, "run-2")
+    _lineage(control_plane, "run-2")
+    runs.record_change(ChangeRequest(IMPORT, "run-2", {"in_force": False}, "ada", "click"))
+    assert _compute(control_plane, runs).contributing_run_ids == ["run-1"]
 
 
 def test_later_rejected_landing_degrades_verdict(control_plane, runs) -> None:

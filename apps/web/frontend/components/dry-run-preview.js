@@ -67,6 +67,11 @@ export function DryRunPreview({ preview, children }) {
           </div>
         </div>
       ) : null}
+      {preview?.take_back_notice ? (
+        <div className="warnText" data-testid="take-back-notice">
+          {preview.take_back_notice}
+        </div>
+      ) : null}
       {children}
     </div>
   );

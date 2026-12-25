@@ -707,6 +707,7 @@ export default async function DashboardPage({ searchParams }) {
                   cell: (run) => (
                     <>
                       <span className={`statusPill status-${run.status}`}>{run.status}</span>
+                      {run.taken_back ? <div>Taken back</div> : null}
                       {(run.issues || []).slice(0, 2).map((issue) => (
                         <div className="issue" key={`${run.run_id}-${issue.code}-${issue.message}`}>
                           {issue.code}: {issue.message}

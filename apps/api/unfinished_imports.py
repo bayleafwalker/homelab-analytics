@@ -21,6 +21,7 @@ from packages.application.use_cases.ingest_promotion import (
     promote_and_publish_subscription,
 )
 from packages.pipelines.promotion import PromotionResult, promote_run
+from packages.pipelines.runs_in_force import taken_back_run_ids
 from packages.storage.run_metadata import IngestionRunRecord, IngestionRunStatus
 
 logger = logging.getLogger("homelab_analytics.api")
@@ -69,8 +70,15 @@ class UnfinishedImports:
     def awaiting(self, runs: list[IngestionRunRecord]) -> set[str]:
         """Ids of the given runs whose rows have not reached the reports."""
         list_lineage = getattr(self._config, "list_source_lineage", None)
+        # An import that was taken back is finished: it must not be loaded again,
+        # and it does not make a later upload of the same file arrive.
+        taken_back = taken_back_run_ids(self._runs)
         candidates = [
-            run for run in runs if run.passed and run.status == IngestionRunStatus.LANDED
+            run
+            for run in runs
+            if run.passed
+            and run.status == IngestionRunStatus.LANDED
+            and run.run_id not in taken_back
         ]
         if not candidates or list_lineage is None or self._transformation is None:
             return set()
@@ -82,7 +90,7 @@ class UnfinishedImports:
         arrived = {
             (run.dataset_name, run.sha256)
             for run in self._runs.list_runs(limit=_LIMIT)
-            if run.run_id in reached
+            if run.run_id in reached and run.run_id not in taken_back
         }
         return {
             run.run_id

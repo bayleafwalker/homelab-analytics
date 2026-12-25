@@ -13,6 +13,7 @@ from datetime import date
 from typing import Any, Protocol
 
 from packages.pipelines.run_context import read_run_context
+from packages.pipelines.runs_in_force import ChangeReader, taken_back_run_ids
 from packages.platform.source_freshness import (
     SourceFreshnessState,
     SourceFreshnessView,
@@ -21,7 +22,7 @@ from packages.platform.source_freshness import (
 )
 
 
-class _RunListing(Protocol):
+class _RunListing(ChangeReader, Protocol):
     def list_runs(self, *, dataset_name: str | None = None) -> Any: ...
 
 
@@ -72,12 +73,17 @@ def build_source_freshness_views(
         dataset_by_asset[asset.source_asset_id] = dataset_contract.dataset_name
         assets_by_dataset[dataset_contract.dataset_name].append(asset.source_asset_id)
 
+    taken_back = taken_back_run_ids(metadata_repository)
     runs_by_dataset: dict[str, list[Any]] = {}
     run_asset_ids: dict[str, str | None] = {}
 
     def _dataset_runs(dataset_name: str) -> list[Any]:
         if dataset_name not in runs_by_dataset:
-            runs = list(metadata_repository.list_runs(dataset_name=dataset_name))
+            runs = [
+                run
+                for run in metadata_repository.list_runs(dataset_name=dataset_name)
+                if run.run_id not in taken_back
+            ]
             runs_by_dataset[dataset_name] = runs
             if blob_store is not None:
                 for run in runs:

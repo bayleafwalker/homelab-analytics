@@ -92,6 +92,9 @@ jobs:
       - name: Upgrade a warehouse from the oldest deployed release
         run: infra/smoke/upgrade-from-oldest.sh
 
+      - name: Take back imports of earlier releases, and go back a release
+        run: infra/smoke/take-back-releases.sh
+
   dependency-audit:
     runs-on: ubuntu-latest
     continue-on-error: true

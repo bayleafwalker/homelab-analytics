@@ -55,6 +55,9 @@ class _Metadata:
         self._runs = sorted(runs, key=lambda r: r.created_at, reverse=True)
         self.calls: list[str | None] = []
 
+    def list_changes(self, target_kind: str, target_id: str | None = None) -> list[Any]:
+        return []
+
     def list_runs(self, *, dataset_name: str | None = None) -> list[_Run]:
         self.calls.append(dataset_name)
         return [r for r in self._runs if r.dataset_name == dataset_name]

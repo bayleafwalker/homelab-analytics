@@ -29,6 +29,7 @@ from packages.pipelines.household_promotion_handlers import (
     promote_utility_usage_run,
 )
 from packages.pipelines.promotion_registry import (
+    TAKEN_BACK_REASON,
     PromotionHandler,
     PromotionHandlerRegistry,
     PromotionRuntime,
@@ -114,6 +115,8 @@ def promote_source_asset_run(
             extension_registry=extension_registry,
         )
     )
+    if result.skip_reason == TAKEN_BACK_REASON:
+        return result  # Nothing was loaded, so there is nothing to publish.
     selected = _apply_publication_selection(
         result,
         supported_publications=list(handler.supported_publications),

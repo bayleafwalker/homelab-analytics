@@ -53,6 +53,7 @@ def build_run_response(
     run: IngestionRunRecord,
     *,
     promotion: PromotionResult | None = None,
+    blocked_by_run_id: str | None = None,
 ) -> JSONResponse:
     observe_ingest_run(run)
     if any(issue.code == "duplicate_file" for issue in run.issues):
@@ -62,6 +63,8 @@ def build_run_response(
     else:
         status_code = 400
     body: dict[str, Any] = {"run": serialize_run(run)}
+    if blocked_by_run_id is not None:
+        body["run"]["blocked_by_run_id"] = blocked_by_run_id
     if promotion is not None:
         body["promotion"] = serialize_promotion(promotion)
     return JSONResponse(status_code=status_code, content=body)

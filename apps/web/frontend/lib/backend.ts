@@ -29,6 +29,7 @@ type OperationForMethodPath<
 type GetOperationIdByPath = {
   "/auth/me": "auth_me_auth_me_get";
   "/runs": "list_runs_runs_get";
+  "/runs/changes": "list_import_changes_runs_changes_get";
   "/runs/{run_id}": "get_run_runs__run_id__get";
   "/reports/household-overview": "get_household_overview_reports_household_overview_get";
   "/reports/domain-cards": "get_domain_cards_reports_domain_cards_get";
@@ -582,6 +583,41 @@ export async function getRun(runId: PathValue<"/runs/{run_id}", "run_id">) {
     params: { path: { run_id: runId } }
   });
   return getResponseField(payload, "run");
+}
+
+export async function getImportHistory() {
+  const payload = await backendGet("/runs/changes");
+  return getResponseArray(payload, "entries");
+}
+
+// The preview, or why the change would be refused.
+export async function getImportChangePreview(runId: string, action: "take-back" | "bring-back") {
+  const path =
+    action === "take-back" ? "/runs/{run_id}/take-back" : "/runs/{run_id}/bring-back";
+  const { response, data, error } = await backendJsonRequest("get", path, {
+    cookieHeader: cookies().toString(),
+    params: { path: { run_id: runId } }
+  });
+  if (response.ok) {
+    return { preview: data, refusal: null };
+  }
+  const detail = (error as { detail?: unknown } | null)?.detail;
+  return {
+    preview: null,
+    refusal: typeof detail === "string" ? detail : "The figures could not be worked out now."
+  };
+}
+
+// The import in the way of a refused one, if it can still be read.
+export async function getBlockingRun(runId: string | null | undefined) {
+  if (!runId) {
+    return null;
+  }
+  try {
+    return await getRun(runId);
+  } catch {
+    return null;
+  }
 }
 
 // One overview row per currency; never summed or reduced to one.

@@ -34,6 +34,7 @@ from packages.application.use_cases.wallboard import (
     to_utc,
 )
 from packages.pipelines.reporting_service import ReportingService
+from packages.pipelines.runs_in_force import taken_back_run_ids
 from packages.pipelines.transformation_service import TransformationService
 from packages.shared.household_time import household_zone
 
@@ -214,8 +215,10 @@ def register_wallboard_routes(
             since_at = parsed
 
         runs: list[Any] = []
+        taken_back: frozenset[str] = frozenset()
         if run_metadata_repository is not None:
             runs = run_metadata_repository.list_runs(from_date=since_at, limit=MAX_EVENTS)
+            taken_back = taken_back_run_ids(run_metadata_repository)
         proposals: list[dict[str, Any]] = []
         if action_proposal_registry is not None:
             proposals = [proposal.to_dict() for proposal in action_proposal_registry.list_all()]
@@ -224,7 +227,7 @@ def register_wallboard_routes(
             alerts = ha_action_dispatcher.get_actions(limit=MAX_EVENTS)
 
         events = build_event_feed(
-            runs=runs, proposals=proposals, alerts=alerts, since=since_at
+            runs=runs, proposals=proposals, alerts=alerts, since=since_at, taken_back=taken_back
         )
         return WallboardEventFeedModel(
             since=since_at.isoformat(),

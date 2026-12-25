@@ -3791,6 +3791,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Import Changes */
+        get: operations["list_import_changes_runs_changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -3808,6 +3825,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{run_id}/bring-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Bring Back */
+        get: operations["preview_bring_back_runs__run_id__bring_back_get"];
+        put?: never;
+        /** Bring Back Import */
+        post: operations["bring_back_import_runs__run_id__bring_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{run_id}/retry": {
         parameters: {
             query?: never;
@@ -3819,6 +3854,24 @@ export interface paths {
         put?: never;
         /** Retry Run */
         post: operations["retry_run_runs__run_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Take Back */
+        get: operations["preview_take_back_runs__run_id__take_back_get"];
+        put?: never;
+        /** Take Back Import */
+        post: operations["take_back_import_runs__run_id__take_back_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6232,6 +6285,109 @@ export interface components {
             /** Utility Cost Total */
             utility_cost_total: string | null;
         };
+        /** ImportChangeModel */
+        ImportChangeModel: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "imported" | "taken_back" | "brought_back";
+            /** Actor */
+            actor?: string | null;
+            /** At */
+            at: string;
+            /** Reason */
+            reason?: string | null;
+            /** Seq */
+            seq?: number | null;
+        };
+        /** ImportChangeMonthModel */
+        ImportChangeMonthModel: {
+            /** Currency */
+            currency: string;
+            /** Expense After */
+            expense_after: string;
+            /** Expense Before */
+            expense_before: string;
+            /** Income After */
+            income_after: string;
+            /** Income Before */
+            income_before: string;
+            /** Month */
+            month: string;
+        };
+        /** ImportChangePreviewModel */
+        ImportChangePreviewModel: {
+            /** File Name */
+            file_name: string;
+            /** Months */
+            months: components["schemas"]["ImportChangeMonthModel"][];
+            /** Rows Changed */
+            rows_changed: number;
+            /** Rows Unchanged */
+            rows_unchanged: number;
+        };
+        /** ImportChangeRequest */
+        ImportChangeRequest: {
+            /** Reason */
+            reason?: string | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** ImportChangeResultModel */
+        ImportChangeResultModel: {
+            /** Figures Updated */
+            figures_updated: boolean;
+            /** Message */
+            message: string;
+            run: components["schemas"]["ImportStateModel"];
+        };
+        /** ImportHistoryEntryModel */
+        ImportHistoryEntryModel: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "imported" | "taken_back" | "brought_back";
+            /** Actor */
+            actor?: string | null;
+            /** At */
+            at: string;
+            /** Can Bring Back */
+            can_bring_back: boolean;
+            /** Can Take Back */
+            can_take_back: boolean;
+            /** Dataset Name */
+            dataset_name: string;
+            /** File Name */
+            file_name: string;
+            /** Reason */
+            reason?: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Seq */
+            seq?: number | null;
+        };
+        /** ImportHistoryModel */
+        ImportHistoryModel: {
+            /** Entries */
+            entries: components["schemas"]["ImportHistoryEntryModel"][];
+        };
+        /** ImportStateModel */
+        ImportStateModel: {
+            /** Can Bring Back */
+            can_bring_back: boolean;
+            /** Can Take Back */
+            can_take_back: boolean;
+            /** Changes */
+            changes: components["schemas"]["ImportChangeModel"][];
+            /** File Name */
+            file_name: string;
+            /** Run Id */
+            run_id: string;
+            /** Taken Back */
+            taken_back: boolean;
+        };
         /** IncomeChangeRequest */
         IncomeChangeRequest: {
             /** Currency */
@@ -7408,6 +7564,23 @@ export interface components {
              * @default false
              */
             awaiting_reports: boolean;
+            /** Blocked By Run Id */
+            blocked_by_run_id?: string | null;
+            /**
+             * Can Bring Back
+             * @default false
+             */
+            can_bring_back: boolean;
+            /**
+             * Can Take Back
+             * @default false
+             */
+            can_take_back: boolean;
+            /**
+             * Changes
+             * @default []
+             */
+            changes: components["schemas"]["ImportChangeModel"][];
             /** Context */
             context?: {
                 [key: string]: unknown;
@@ -7442,6 +7615,11 @@ export interface components {
             source_name: string;
             /** Status */
             status: string;
+            /**
+             * Taken Back
+             * @default false
+             */
+            taken_back: boolean;
         };
         /** RunMutationResponseModel */
         RunMutationResponseModel: {
@@ -15476,6 +15654,26 @@ export interface operations {
             };
         };
     };
+    list_import_changes_runs_changes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportHistoryModel"];
+                };
+            };
+        };
+    };
     get_run_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -15509,6 +15707,72 @@ export interface operations {
             };
         };
     };
+    preview_bring_back_runs__run_id__bring_back_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportChangePreviewModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bring_back_import_runs__run_id__bring_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImportChangeRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportChangeResultModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retry_run_runs__run_id__retry_post: {
         parameters: {
             query?: never;
@@ -15527,6 +15791,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunMutationResponseModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_take_back_runs__run_id__take_back_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportChangePreviewModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_back_import_runs__run_id__take_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImportChangeRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportChangeResultModel"];
                 };
             };
             /** @description Validation Error */
