@@ -51,8 +51,12 @@ ACCOUNT_TRANSACTION_CONTRACT = DatasetContract(
 class UploadRefused(ValueError):
     """The upload cannot be imported as it is. Raised before anything lands."""
 
-    def __init__(self, message: str, blocked_by_run_id: str | None = None) -> None:
+    def __init__(
+        self, message: str, blocked_by_run_id: str | None = None, reason: str | None = None
+    ) -> None:
         super().__init__(message)
+        #: account_overlap.UNREADABLE when a stored file cannot be read.
+        self.reason = reason
         #: The import in the way, if that is why.
         self.blocked_by_run_id = blocked_by_run_id
 
@@ -148,7 +152,9 @@ class AccountTransactionService:
             stored = booked_rows(self.metadata_repository, self.blob_store)
         except UnreadableImports as exc:
             unreadable = exc.refusal()
-            raise UploadRefused(unreadable.message, unreadable.run_id) from exc
+            raise UploadRefused(
+                unreadable.message, unreadable.run_id, unreadable.reason
+            ) from exc
         for entry in stored:
             for row in entry.rows:
                 amounts = booked.get(row.provider_transaction_ref)
@@ -175,7 +181,7 @@ class AccountTransactionService:
             self.blob_store,
         )
         if refusal is not None:
-            raise UploadRefused(refusal.message, refusal.run_id)
+            raise UploadRefused(refusal.message, refusal.run_id, refusal.reason)
 
     def list_runs(self) -> list[IngestionRunRecord]:
         return self.metadata_repository.list_runs(

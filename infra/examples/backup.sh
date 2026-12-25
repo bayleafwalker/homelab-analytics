@@ -2,13 +2,14 @@
 # Back up the example stack into a new folder: backup.sh <folder> [--allow-missing]
 # The app stops for the few seconds this takes, so that the database and the
 # files belong together. Nothing is changed or deleted. It fails when an upload
-# the database knows is missing or changed; --allow-missing backs up the rest.
+# the database knows is missing or changed; --allow-missing backs up the
+# rest and lists what is not in the backup.
 set -euo pipefail
 usage="usage: backup.sh <new folder> [--allow-missing]"
 folder=${1:?$usage}
 case "${2:-}" in
   '') originals=--require-originals ;;
-  --allow-missing) originals= ;;
+  --allow-missing) originals=--list-missing ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
 compose=(docker compose -f "$(dirname "$0")/compose.yaml" --profile worker)

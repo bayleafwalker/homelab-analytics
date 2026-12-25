@@ -266,6 +266,8 @@ def _register_exception_handlers(app: FastAPI) -> None:
         content = {"detail": str(exc)}
         if exc.blocked_by_run_id is not None:
             content["blocked_by_run_id"] = exc.blocked_by_run_id
+        if exc.reason is not None:
+            content["blocked_reason"] = exc.reason
         return JSONResponse(status_code=400, content=content)
 
     @app.exception_handler(ValueError)

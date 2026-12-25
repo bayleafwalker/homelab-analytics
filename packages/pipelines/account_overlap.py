@@ -38,6 +38,16 @@ INDEX_PATH = "account_transactions/booked-rows.json"
 _AMOUNT_LIMIT = Decimal(10) ** 14
 _UNREADABLE = (ValueError, ArithmeticError, KeyError, TypeError, AttributeError)
 
+#: Why an import is refused when a stored file cannot be read, as opposed to a
+#: duplicate or an overlap. Nothing says that the other import is a mistake.
+UNREADABLE = "unreadable"
+UNREADABLE_ISSUE = "unreadable_import"
+PUT_FILES_BACK = (
+    "Put the stored files back and try again: run copy-s3-files if they are still in "
+    "the S3 or MinIO storage used before (\"Coming from the MinIO example\" in "
+    "infra/examples/README.md), or restore them from a backup."
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -53,8 +63,13 @@ class BookedImport:
 @dataclass(frozen=True)
 class Refusal:
     message: str
-    #: The import in the way; taking it back is the next step.
+    #: The import in the way; taking it back is the next step, unless unreadable.
     run_id: str
+    reason: str | None = None
+
+    @property
+    def issue_code(self) -> str:
+        return UNREADABLE_ISSUE if self.reason == UNREADABLE else "overlapping_account_period"
 
 
 class UnreadableImports(Exception):
@@ -70,12 +85,17 @@ class UnreadableImports(Exception):
         more = f" (and {len(self.runs) - 1} more)" if len(self.runs) > 1 else ""
         return Refusal(
             f"Nothing was changed: the stored file of {first}{more}, can't be read, so "
-            "nobody can tell whether bookings would be counted twice. Put the stored "
-            "files back and try again: restore them from a backup, or run copy-s3-files "
-            "if they are still in the S3 or MinIO storage used before. If the file is "
-            "gone for good, take that import back.",
+            f"nobody can tell whether bookings would be counted twice. {PUT_FILES_BACK} "
+            "If the file is gone for good, or was wrong from the start, the last resort is "
+            "to take that import back; without a readable file that can't be undone.",
             self.runs[0].run_id,
+            UNREADABLE,
         )
+
+
+def blocked_reason(run: IngestionRunRecord) -> str | None:
+    """UNREADABLE if a landed run was refused for that, else None."""
+    return UNREADABLE if any(i.code == UNREADABLE_ISSUE for i in run.issues) else None
 
 
 def describe_import(run: IngestionRunRecord, rows: list[CanonicalTransaction]) -> str:

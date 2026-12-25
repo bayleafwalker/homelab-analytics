@@ -125,6 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     backup_parser.add_argument("output_dir")
     # Fails unless the bundle holds every upload the run records name.
     backup_parser.add_argument("--require-originals", action="store_true")
+    backup_parser.add_argument("--list-missing", action="store_true")
     verify_backup_parser = subparsers.add_parser("verify-backup")
     verify_backup_parser.add_argument("backup_dir")
     scheduled_backup_parser = subparsers.add_parser("scheduled-backup")

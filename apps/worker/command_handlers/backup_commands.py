@@ -39,11 +39,14 @@ def handle_backup(
     except BackupError as exc:
         error_output.write(f"{exc}\n")
         return 1
-    if args.require_originals:
+    if args.require_originals or args.list_missing:
         missing = missing_originals(
             destination, settings.landing_root, build_run_metadata_store(settings).list_runs()
         )
-        if missing:
+        if missing and not args.require_originals:
+            error_output.write(f"Not in this backup ({len(missing)}):\n")
+            error_output.writelines(f"- {line}\n" for line in missing)
+        elif missing:
             error_output.write(
                 "This backup would be incomplete. If this app used S3 or MinIO storage "
                 "before, run copy-s3-files first.\n"

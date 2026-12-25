@@ -28,10 +28,13 @@ export async function changeImport(request, runId, action) {
     const notice = data?.figures_updated ? done : `${done}-later`;
     return redirectTo(`${page}?notice=${notice}`, { status: 303 });
   }
-  const blockedBy = /** @type {any} */ (error)?.blocked_by_run_id;
+  const { blocked_by_run_id: blockedBy, blocked_reason: reason } = /** @type {any} */ (error || {});
+  if (reason === "unreadable" && !blockedBy) {
+    return redirectTo(`${page}?error=file-unreadable`, { status: 303 });
+  }
   if (blockedBy) {
     const query = new URLSearchParams({
-      error: "bring-back-refused",
+      error: reason === "unreadable" ? "bring-back-unreadable" : "bring-back-refused",
       blocked_by: String(blockedBy)
     });
     return redirectTo(`${page}?${query}`, { status: 303 });

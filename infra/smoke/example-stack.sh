@@ -99,5 +99,6 @@ same repeated-restore
 # A backup without a recorded upload is refused.
 compose exec -T api rm "$upload"
 must_fail infra/examples/backup.sh "$work/incomplete"
-infra/examples/backup.sh "$work/rest" --allow-missing
+infra/examples/backup.sh "$work/rest" --allow-missing 2>"$work/rest.log" || { cat "$work/rest.log" >&2; exit 1; }
+grep -F "$(basename "$upload")" "$work/rest.log"
 echo "example stack: ok"

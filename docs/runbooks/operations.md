@@ -188,7 +188,14 @@ two imported accounts are left out without uploading again. A kept file that can
 listed in `imports_unreadable`, its transactions stay counted, and the next start tries again;
 none of this stops the app from starting. While the file of an account import that counts cannot
 be read, new account imports are refused, because nothing can tell whether they would count twice:
-put the file back, or take that import back. The references are a copy: to take them back, stop the
+put the file back, or, only if it is gone for good, take that import back, which can't be undone
+without the file. Files that the watched folder brought in the meantime were refused and are in the
+failed folder (`refused-` or the run id is put before the name); nothing retries them. After the
+repair, move them back to the watched folder under their own names. Releases up to 0.2.5 kept
+a file with `NaN` as an amount as a valid import, although nothing of it was counted: it blocks in the
+same way, and taking it back loses nothing.
+
+The bank references are a copy: to take them back, stop the
 API and worker and empty `transaction_bank_reference` and `transaction_bank_reference_run`. The
 next start or import reads them again from the files. The links themselves are never stored.
 

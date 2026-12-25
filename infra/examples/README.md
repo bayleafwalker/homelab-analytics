@@ -22,7 +22,7 @@ infra/examples/backup.sh ~/homelab-backup-2026-12-25
 infra/examples/restore.sh ~/homelab-backup-2026-12-25
 ```
 
-`backup.sh` stops the app briefly, writes `database.sql`, `files.tar` (uploads and calculated figures) and their checksums into the new folder, and starts the app again. It fails and names the files when an upload that the database lists is missing or changed; if such a file is gone for good, `--allow-missing` backs up the rest. The backup holds your bank data: keep a copy on another machine, and keep it private. `secrets/auth-local.env` is not in it.
+`backup.sh` stops the app briefly, writes `database.sql`, `files.tar` (uploads and calculated figures) and their checksums into the new folder, and starts the app again. It fails and names the files when an upload that the database lists is missing or changed; if such a file is gone for good, `--allow-missing` backs up the rest and lists what is not in the backup. The backup holds your bank data: keep a copy on another machine, and keep it private. `secrets/auth-local.env` is not in it.
 
 `restore.sh` fills an empty stack, for example on a new machine with the same release. It refuses a stack that already holds data; `--force` replaces that data, so take a backup first. Files uploaded after the backup then stay on the disk, but the app no longer lists them.
 

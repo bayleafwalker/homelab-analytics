@@ -319,6 +319,9 @@ def test_backup_names_recorded_originals_it_does_not_hold(
     assert (code, original.name in stderr) == (1, True)
     # Without the option a backup of what is left stays possible.
     assert _run(["backup", str(tmp_path / "rest")], source)[0] == 0
+    # With --list-missing it also says what it left out.
+    code, _, stderr = _run(["backup", str(tmp_path / "listed"), "--list-missing"], source)
+    assert (code, "Not in this backup (1)" in stderr, original.name in stderr) == (0, True, True)
 
 
 def test_backup_and_restore_keep_long_file_names(tmp_path: Path) -> None:
