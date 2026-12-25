@@ -8,7 +8,7 @@ set -euo pipefail
 : "${LANE_NAMESPACE:?set by lanectl deploy}"
 cd "$(dirname "$0")/.."
 files=(--project-name "$LANE_NAMESPACE" -f infra/examples/compose.yaml
-       -f infra/examples/compose-smoke.override.yaml -f infra/examples/compose-lane-dev.override.yaml)
+       -f infra/examples/compose-lane-dev.override.yaml)
 app="homelab-analytics:$LANE_NAMESPACE"
 web="homelab-analytics-web:$LANE_NAMESPACE"
 

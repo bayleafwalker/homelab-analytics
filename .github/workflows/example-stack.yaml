@@ -1,0 +1,32 @@
+name: Example stack
+
+# The example must start on a machine that has never seen it. Weekly as well as
+# on changes: an upstream image can be withdrawn without any change here.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/example-stack.yaml
+      - infra/**
+      - packages/storage/**
+      - pyproject.toml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The image for moving from MinIO can still be pulled
+        run: |
+          docker compose -f infra/examples/compose.yaml \
+            -f infra/examples/compose-move-from-minio.yaml pull minio
+
+      - name: Start, import, restart, back up and restore
+        run: infra/smoke/example-stack.sh

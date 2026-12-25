@@ -163,37 +163,43 @@ class ProjectMetadataTests(unittest.TestCase):
 
     def test_example_compose_pins_third_party_images(self) -> None:
         compose = yaml.safe_load((ROOT / "infra" / "examples" / "compose.yaml").read_text())
-        services = compose["services"]
-
-        self.assertEqual("postgres:16-alpine", services["postgres"]["image"])
-        self.assertEqual(
-            "quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z-cpuv1",
-            services["minio"]["image"],
+        move = yaml.safe_load(
+            (ROOT / "infra" / "examples" / "compose-move-from-minio.yaml").read_text()
         )
-        self.assertNotIn(":latest", services["minio"]["image"])
 
-    def test_compose_smoke_uses_a_digest_pinned_development_mirror_override(self) -> None:
-        override = yaml.safe_load(
-            (ROOT / "infra" / "examples" / "compose-smoke.override.yaml").read_text()
-        )
-        smoke_image = override["services"]["minio"]["image"]
-        self.assertEqual(
-            "ghcr.io/artifact-keeper/ci-mirror/minio@sha256:"
-            "a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2",
-            smoke_image,
-        )
-        self.assertEqual("linux/amd64", override["services"]["minio"]["platform"])
+        for image in [
+            compose["services"]["postgres"]["image"],
+            move["services"]["minio"]["image"].removesuffix("}"),
+        ]:
+            self.assertRegex(image, r"@sha256:[0-9a-f]{64}$")
 
+    def test_example_compose_needs_no_storage_server(self) -> None:
+        compose = yaml.safe_load((ROOT / "infra" / "examples" / "compose.yaml").read_text())
+
+        self.assertEqual({"postgres", "api", "web", "worker"}, set(compose["services"]))
+        for service_name in ["api", "worker"]:
+            environment = compose["services"][service_name]["environment"]
+            self.assertEqual("filesystem", environment["HOMELAB_ANALYTICS_BLOB_BACKEND"])
+
+    def test_example_compose_ports_are_open_on_this_machine_only(self) -> None:
+        # The example passwords are public.
+        for name in ["compose.yaml", "compose-move-from-minio.yaml"]:
+            compose = yaml.safe_load((ROOT / "infra" / "examples" / name).read_text())
+            for service in compose["services"].values():
+                for port in service.get("ports", []):
+                    self.assertTrue(str(port).startswith("127.0.0.1:"), port)
+
+    def test_compose_smoke_starts_the_example_itself(self) -> None:
         makefile = (ROOT / "Makefile").read_text()
         self.assertIn("COMPOSE_SMOKE_PROJECT ?= homelab-analytics-smoke", makefile)
+        # No override: a check of a changed copy missed that the example's own
+        # image could no longer be pulled.
         self.assertIn(
-            "COMPOSE_SMOKE_FILES := --project-name $(COMPOSE_SMOKE_PROJECT) "
-            "-f $(COMPOSE_FILE) "
-            "-f infra/examples/compose-smoke.override.yaml",
+            "COMPOSE_SMOKE_FILES := --project-name $(COMPOSE_SMOKE_PROJECT) -f $(COMPOSE_FILE)\n",
             makefile,
         )
         smoke_target = makefile.split("compose-smoke:", 1)[1].split("\naudit-deps:", 1)[0]
-        self.assertEqual(3, smoke_target.count("docker compose $(COMPOSE_SMOKE_FILES)"))
+        self.assertIn("docker compose $(COMPOSE_SMOKE_FILES) pull --ignore-buildable", smoke_target)
         docs = (ROOT / "infra" / "examples" / "README.md").read_text()
         self.assertIn("own named volumes", docs)
         self.assertIn("must be free", docs)
@@ -215,7 +221,7 @@ class ProjectMetadataTests(unittest.TestCase):
             ROOT / "infra" / "examples" / "compose.yaml": [
                 "HOMELAB_ANALYTICS_CONTROL_PLANE_BACKEND: postgres",
                 "HOMELAB_ANALYTICS_REPORTING_BACKEND: postgres",
-                "HOMELAB_ANALYTICS_BLOB_BACKEND: s3",
+                "HOMELAB_ANALYTICS_BLOB_BACKEND: filesystem",
                 "HOMELAB_ANALYTICS_IDENTITY_MODE: local_single_user",
             ],
             ROOT / "charts" / "homelab-analytics" / "values.oidc-ingress-example.yaml": [
@@ -301,10 +307,6 @@ class ProjectMetadataTests(unittest.TestCase):
                 "service_healthy",
                 service["depends_on"]["postgres"]["condition"],
             )
-            self.assertEqual(
-                "service_started",
-                service["depends_on"]["minio"]["condition"],
-            )
         self.assertEqual(
             "service_healthy",
             services["web"]["depends_on"]["api"]["condition"],
@@ -323,7 +325,10 @@ class ProjectMetadataTests(unittest.TestCase):
         for service_name in ["api", "web", "worker"]:
             service = services[service_name]
             self.assertEqual(
-                ["./secrets/auth-local.env.example"],
+                [
+                    "./secrets/auth-local.env.example",
+                    {"path": "./secrets/auth-local.env", "required": False},
+                ],
                 service["env_file"],
             )
             self.assertEqual(

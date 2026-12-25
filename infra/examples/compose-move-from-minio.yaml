@@ -1,0 +1,40 @@
+# Only for moving uploads out of the MinIO volume that this example used up to
+# release 0.2.5. See "Coming from the MinIO example" in README.md.
+#
+# MinIO stopped publishing its own images, so the volume is read with the copy
+# Chainguard builds from source and signs (amd64 and arm64). It opens no port.
+services:
+  minio:
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7}
+    user: "0:0"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MC_CONFIG_DIR: /tmp/mc
+    command: ["server", "/data"]
+    volumes:
+      - homelab_analytics_minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  move-files:
+    extends:
+      file: compose.yaml
+      service: worker
+    profiles: ["move"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      HOMELAB_ANALYTICS_S3_ENDPOINT_URL: http://minio:9000
+      HOMELAB_ANALYTICS_S3_BUCKET: ${MINIO_BUCKET:-homelab-landing}
+      HOMELAB_ANALYTICS_S3_REGION: us-east-1
+      HOMELAB_ANALYTICS_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      HOMELAB_ANALYTICS_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    command: ["copy-s3-files"]
+
+volumes:
+  homelab_analytics_minio:
