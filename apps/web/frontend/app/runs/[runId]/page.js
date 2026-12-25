@@ -4,9 +4,10 @@ import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
 import {
   BlockedByNotice,
   FileOutcome,
-  ImportChangeButton,
   ImportChangeList,
-  TakenBackNotice
+  TakeBackButton,
+  TakenBackNotice,
+  UnreadableFileNotice
 } from "@/components/take-back";
 import { AppShell } from "@/components/app-shell";
 import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
@@ -50,6 +51,10 @@ function errorCopy(error) {
       return "This was already changed.";
     case "bring-back-refused":
       return "It can't be brought back. See why below.";
+    case "bring-back-unreadable":
+      return "It can't be brought back yet, because the stored file of another import can't be read.";
+    case "file-unreadable":
+      return "Nothing was changed. It can't be brought back, because its stored file can't be read.";
     case "change-failed":
       return "Nothing was changed. Try again.";
     case "retry-failed":
@@ -84,6 +89,11 @@ export default async function RunDetailPage({ params, searchParams }) {
   const canChange = user.role !== "reader";
   const canRetry = retrySupported && canChange && !run.taken_back;
   const blockedBy = await getBlockingRun(run.blocked_by_run_id || searchParams?.blocked_by);
+  const blockedReason = run.blocked_by_run_id
+    ? run.blocked_reason
+    : searchParams?.error === "bring-back-unreadable"
+      ? "unreadable"
+      : null;
   const runFailed = run.status === "rejected" || run.status === "failed";
   const uploadPath = runFailed && run.dataset_name ? DATASET_UPLOAD_PATH[run.dataset_name] : null;
 
@@ -100,8 +110,10 @@ export default async function RunDetailPage({ params, searchParams }) {
         {error ? <div className="errorBanner">{error}</div> : null}
         <AwaitingReportsNotice run={run} canRetry={canRetry} />
         <TakenBackNotice run={run} canChange={canChange} />
+        <UnreadableFileNotice run={run} />
         <BlockedByNotice
           blockedBy={blockedBy}
+          reason={blockedReason}
           canChange={canChange}
           bringingBack={Boolean(run.taken_back)}
         />
@@ -118,11 +130,11 @@ export default async function RunDetailPage({ params, searchParams }) {
             </form>
           ) : null}
           {canChange && run.can_take_back ? (
-            <ImportChangeButton runId={run.run_id} action="take-back" label="Take back" />
+            <TakeBackButton run={run} label="Take back" />
           ) : null}
           {uploadPath ? (
             <Link className={canRetry ? "ghostButton" : "primaryButton"} href={uploadPath}>
-              Upload corrected file
+              {blockedReason === "unreadable" ? "Upload this file again" : "Upload corrected file"}
             </Link>
           ) : null}
           {runFailed ? (

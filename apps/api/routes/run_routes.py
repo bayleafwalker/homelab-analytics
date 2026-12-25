@@ -25,6 +25,7 @@ from packages.domains.finance.pipelines.contract_price_service import ContractPr
 from packages.domains.finance.pipelines.loan_service import LoanService
 from packages.domains.finance.pipelines.op_account_export import is_op_export
 from packages.domains.finance.pipelines.subscription_service import SubscriptionService
+from packages.pipelines.account_overlap import blocked_reason
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
 from packages.pipelines.promotion import PromotionResult
 from packages.pipelines.promotion_registry import PromotionHandlerRegistry
@@ -146,6 +147,8 @@ def register_run_routes(
                 **import_changes.describe(run),
                 "blocked_by_run_id": import_changes.blocked_by(run),
                 "file_outcome": import_changes.outcome(run),
+                "blocked_reason": blocked_reason(run),
+                "file_unreadable": import_changes.file_unreadable(run),
             }
         }
 

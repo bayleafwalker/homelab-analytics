@@ -15,6 +15,7 @@ from starlette.datastructures import UploadFile
 from apps.api.models import ConfiguredCsvIngestRequest
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
 from packages.domains.finance.pipelines.cashflow_analytics import MonthlyCashflowSummary
+from packages.pipelines.account_overlap import blocked_reason
 from packages.pipelines.promotion import PromotionResult, promote_run
 from packages.pipelines.reporting_service import (
     ReportingService,
@@ -65,6 +66,7 @@ def build_run_response(
     body: dict[str, Any] = {"run": serialize_run(run)}
     if blocked_by_run_id is not None:
         body["run"]["blocked_by_run_id"] = blocked_by_run_id
+        body["run"]["blocked_reason"] = blocked_reason(run)
     if promotion is not None:
         body["promotion"] = serialize_promotion(promotion)
     return JSONResponse(status_code=status_code, content=body)

@@ -89,18 +89,55 @@ def test_an_xlsx_still_imports_where_it_did(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("damage", ["unreadable-raw", "missing-raw", "missing-manifest"])
-def test_a_broken_stored_run_does_not_stop_other_uploads(
+def test_an_unreadable_stored_run_refuses_account_uploads_until_resolved(
     tmp_path: Path, damage: str
 ) -> None:
+    """Without its rows nobody can tell whether a file would count twice."""
     api = Api(tmp_path)
     run = _send(api, "direct", "p.csv", plain("2026-02-01")).json()["run"]
+    kept = {path: Path(run[path]).read_bytes() for path in ("raw_path", "manifest_path")}
     if damage == "unreadable-raw":
         Path(run["raw_path"]).write_bytes(b"PK\x03\x04\x97")
     elif damage == "missing-raw":
         Path(run["raw_path"]).unlink()
     else:
         Path(run["manifest_path"]).unlink()
+
+    before = api.state()
+    for response in (
+        _send(api, "direct", "later.csv", plain("2026-04-01")),
+        _send(api, "configured", "later.csv", plain("2026-04-02")),
+        api.op(op_export("2026-05-01")),
+    ):
+        assert response.status_code == 400, response.text
+        for part in ("p.csv", "can't be read", "copy-s3-files", "take that import back"):
+            assert part in response.text
+        assert run["run_id"] in response.text
+    assert api.state() == before
+
+    # Either way out works.
+    if damage == "missing-raw":
+        for path, content in kept.items():
+            Path(run[path]).write_bytes(content)
+    else:
+        taken = api.client.post(f"/runs/{run['run_id']}/take-back", json={})
+        assert taken.status_code == 200, taken.text
+        assert api.client.get("/reports/monthly-cashflow").json()["rows"] == []
     _others_still_work(api)
+
+
+def test_bringing_back_beside_an_unreadable_import_is_refused(tmp_path: Path) -> None:
+    api = Api(tmp_path)
+    out = _send(api, "direct", "first.csv", plain("2026-02-01")).json()["run"]["run_id"]
+    assert api.client.post(f"/runs/{out}/take-back", json={}).status_code == 200
+    broken = _send(api, "direct", "second.csv", plain("2026-02-02")).json()["run"]
+    Path(broken["raw_path"]).unlink()
+
+    response = api.client.post(f"/runs/{out}/bring-back", json={})
+
+    assert response.status_code in (400, 409), response.text
+    assert "second.csv" in response.text and "can't be read" in response.text
+    assert "upload" not in response.json().get("detail", response.text).lower()
 
 
 def _with_refs(account: str, *rows: tuple[str, str]) -> bytes:

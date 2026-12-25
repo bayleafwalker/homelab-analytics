@@ -1,6 +1,10 @@
+# One household on one machine. Uploaded files are kept in a plain folder on the
+# homelab_analytics_data volume; no storage server is needed. Ports are open on
+# this machine only: set your own passwords before changing that (README.md).
 services:
   postgres:
-    image: postgres:16-alpine
+    # 16-alpine, all platforms
+    image: postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     environment:
       POSTGRES_DB: homelab
       POSTGRES_USER: homelab
@@ -10,22 +14,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    ports:
-      - "5432:5432"
     volumes:
       - homelab_analytics_postgres:/var/lib/postgresql/data
-
-  minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z-cpuv1
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    command: ["server", "/data", "--console-address", ":9001"]
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - homelab_analytics_minio:/data
 
   api:
     image: homelab-analytics:latest
@@ -34,29 +24,23 @@ services:
       dockerfile: infra/docker/Dockerfile
     env_file:
       - ./secrets/auth-local.env.example
+      - path: ./secrets/auth-local.env
+        required: false
     depends_on:
       postgres:
         condition: service_healthy
-      minio:
-        condition: service_started
     environment:
       HOMELAB_ANALYTICS_DATA_DIR: /data
       HOMELAB_ANALYTICS_CONTROL_PLANE_BACKEND: postgres
       HOMELAB_ANALYTICS_CONTROL_PLANE_DSN: postgresql://homelab:homelab@postgres:5432/homelab
       HOMELAB_ANALYTICS_REPORTING_BACKEND: postgres
       HOMELAB_ANALYTICS_REPORTING_POSTGRES_DSN: postgresql://homelab:homelab@postgres:5432/homelab
-      HOMELAB_ANALYTICS_BLOB_BACKEND: s3
+      HOMELAB_ANALYTICS_BLOB_BACKEND: filesystem
       HOMELAB_ANALYTICS_IDENTITY_MODE: local_single_user
-      HOMELAB_ANALYTICS_S3_ENDPOINT_URL: http://minio:9000
-      HOMELAB_ANALYTICS_S3_BUCKET: homelab-landing
-      HOMELAB_ANALYTICS_S3_REGION: us-east-1
-      HOMELAB_ANALYTICS_S3_ACCESS_KEY_ID: minioadmin
-      HOMELAB_ANALYTICS_S3_SECRET_ACCESS_KEY: minioadmin
-      HOMELAB_ANALYTICS_S3_PREFIX: bronze
       HOMELAB_ANALYTICS_API_HOST: 0.0.0.0
       HOMELAB_ANALYTICS_API_PORT: 8080
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - homelab_analytics_data:/data
     healthcheck:
@@ -79,20 +63,20 @@ services:
       dockerfile: infra/docker/web.Dockerfile
     env_file:
       - ./secrets/auth-local.env.example
+      - path: ./secrets/auth-local.env
+        required: false
     depends_on:
       postgres:
         condition: service_healthy
       api:
         condition: service_healthy
-      minio:
-        condition: service_started
     environment:
       HOMELAB_ANALYTICS_IDENTITY_MODE: local_single_user
       HOMELAB_ANALYTICS_API_BASE_URL: http://api:8080
       HOMELAB_ANALYTICS_WEB_HOST: 0.0.0.0
       HOMELAB_ANALYTICS_WEB_PORT: 8081
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     volumes:
       - homelab_analytics_data:/data
     healthcheck:
@@ -115,25 +99,19 @@ services:
     profiles: ["worker"]
     env_file:
       - ./secrets/auth-local.env.example
+      - path: ./secrets/auth-local.env
+        required: false
     depends_on:
       postgres:
         condition: service_healthy
-      minio:
-        condition: service_started
     environment:
       HOMELAB_ANALYTICS_DATA_DIR: /data
       HOMELAB_ANALYTICS_CONTROL_PLANE_BACKEND: postgres
       HOMELAB_ANALYTICS_CONTROL_PLANE_DSN: postgresql://homelab:homelab@postgres:5432/homelab
       HOMELAB_ANALYTICS_REPORTING_BACKEND: postgres
       HOMELAB_ANALYTICS_REPORTING_POSTGRES_DSN: postgresql://homelab:homelab@postgres:5432/homelab
-      HOMELAB_ANALYTICS_BLOB_BACKEND: s3
+      HOMELAB_ANALYTICS_BLOB_BACKEND: filesystem
       HOMELAB_ANALYTICS_IDENTITY_MODE: local_single_user
-      HOMELAB_ANALYTICS_S3_ENDPOINT_URL: http://minio:9000
-      HOMELAB_ANALYTICS_S3_BUCKET: homelab-landing
-      HOMELAB_ANALYTICS_S3_REGION: us-east-1
-      HOMELAB_ANALYTICS_S3_ACCESS_KEY_ID: minioadmin
-      HOMELAB_ANALYTICS_S3_SECRET_ACCESS_KEY: minioadmin
-      HOMELAB_ANALYTICS_S3_PREFIX: bronze
     volumes:
       - homelab_analytics_data:/data
     entrypoint: ["homelab-analytics-worker"]
@@ -141,5 +119,4 @@ services:
 
 volumes:
   homelab_analytics_data:
-  homelab_analytics_minio:
   homelab_analytics_postgres:

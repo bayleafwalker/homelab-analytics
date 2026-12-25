@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
 import { ImportChangeFigures } from "@/components/import-change-figures";
-import { ImportChangeButton } from "@/components/take-back";
+import { BlockedByNotice, ImportChangeButton, WaysToPutFilesBack } from "@/components/take-back";
 import {
   getBlockingRun,
   getCurrentUser,
@@ -19,7 +19,7 @@ export default async function ImportChangePage({ params }) {
     redirect(`/runs/${params.runId}`);
   }
   const takeBack = run.can_take_back;
-  const { preview, refusal, blockedByRunId } = await getImportChangePreview(
+  const { preview, refusal, blockedByRunId, blockedReason } = await getImportChangePreview(
     params.runId,
     takeBack ? "take-back" : "bring-back"
   );
@@ -33,13 +33,26 @@ export default async function ImportChangePage({ params }) {
       eyebrow="Files"
       lede={
         takeBack
-          ? "The file is kept, and you can bring it back."
-          : "Its rows count again, and you can take it back again."
+          ? run.file_unreadable
+            ? "Its stored file can't be read, so this can't be undone unless the file is put back."
+            : "The file is kept, and you can bring it back."
+          : refusal
+            ? "It can't be brought back now."
+            : "Its rows count again, and you can take it back again."
       }
     >
       <section className="panel section stack">
         {refusal ? <div className="errorBanner">{refusal}</div> : null}
-        {blockedBy?.can_take_back ? (
+        {run.file_unreadable ? (
+          <>
+            <p>{takeBack ? "Try these first:" : "Put the file back, then try again:"}</p>
+            <WaysToPutFilesBack />
+          </>
+        ) : null}
+        {blockedReason === "unreadable" ? (
+          <BlockedByNotice blockedBy={blockedBy} reason={blockedReason} canChange />
+        ) : null}
+        {blockedBy?.can_take_back && blockedReason !== "unreadable" ? (
           <div className="stack compactStack" data-testid="blocked-by">
             <p>
               Take back{" "}

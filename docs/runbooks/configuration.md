@@ -17,7 +17,7 @@ These profiles are the supported startup stories the rest of the docs should poi
 | Profile | Storage posture | Identity posture | Startup story |
 |---|---|---|---|
 | Local demo/dev | SQLite control plane, DuckDB warehouse, filesystem landing | `disabled` by default; no shared identity required | Generate or seed `infra/examples/demo-data`, then launch the local app/worker entrypoints for disposable demos and fixture validation |
-| Single-user homelab | Postgres control plane/reporting, DuckDB warehouse, S3 or MinIO landing | `local_single_user` with `HOMELAB_ANALYTICS_BREAK_GLASS_ENABLED=true` and a session secret | `docker compose -f infra/examples/compose.yaml up` or the equivalent single-node bootstrap path with the local auth example env file |
+| Single-user homelab | Postgres control plane/reporting, DuckDB warehouse, filesystem landing | `local_single_user` with `HOMELAB_ANALYTICS_BREAK_GLASS_ENABLED=true` and a session secret | `docker compose -f infra/examples/compose.yaml up` or the equivalent single-node bootstrap path with the local auth example env file |
 | Shared OIDC deployment | Postgres control plane/reporting, DuckDB warehouse, S3 landing | `oidc` with external identity provider secrets and no local bootstrap admin by default | Helm chart or cluster deployment using the OIDC ingress example values and secret-backed runtime config |
 
 ### Profile playbooks
@@ -33,7 +33,7 @@ Use the profile that matches the operator posture you want to support. The fresh
 
 #### Single-user homelab
 
-- Prefer Postgres for control-plane and published-reporting state, DuckDB for the warehouse, and S3 or MinIO for landed payloads.
+- Prefer Postgres for control-plane and published-reporting state, DuckDB for the warehouse, and a folder on the data volume for landed payloads. S3 is optional; no storage server is needed on one machine.
 - Use `local_single_user` plus break-glass and a session secret as the default operator posture.
 - Use manual exports, watched folders, and freshness badges to drive the next action when a source goes stale.
 - This is the profile for a real operator on one machine or one household deployment.
@@ -105,7 +105,9 @@ Deprecation rollout:
 - Runtime now emits `DeprecationWarning` when any legacy alias above is set to a non-empty value.
 - Legacy alias removal is planned no earlier than `v0.2.0`.
 
-## S3 / MinIO
+## S3
+
+Only for `HOMELAB_ANALYTICS_BLOB_BACKEND=s3`. Any S3-compatible server that accepts path-style requests works. To move files from a bucket back to the folder, keep these settings and run `python -m apps.worker.main copy-s3-files`, then set the backend to `filesystem`; the bucket and the run records stay unchanged.
 
 | Variable | Default | Description |
 |---|---|---|

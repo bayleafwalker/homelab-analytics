@@ -3,7 +3,7 @@
 ## Blessed startup stories
 
 - Local demo/dev: `.env.example`, `make demo-generate`, `make demo-seed`; SQLite control plane, DuckDB warehouse, disabled identity, filesystem blob storage.
-- Single-user homelab: `infra/examples/compose.yaml` plus `infra/examples/secrets/auth-local.env.example`; Postgres control plane/reporting, MinIO-backed blob storage, and `local_single_user` break-glass auth.
+- Single-user homelab: `infra/examples/compose.yaml` plus `infra/examples/secrets/auth-local.env.example`; Postgres control plane/reporting, uploads in a folder on the data volume, and `local_single_user` break-glass auth.
 - Shared OIDC deployment: `charts/homelab-analytics/values.oidc-ingress-example.yaml` plus OIDC Secret manifests; Postgres control plane/reporting, S3-compatible blob storage, and `oidc` identity.
 
 ## Deployment shape
@@ -186,7 +186,16 @@ It also reads bank references from the kept files of imports that an earlier rel
 (`imports_read` in the output), rebuilds the totals and republishes them, so that moves between
 two imported accounts are left out without uploading again. A kept file that cannot be read is
 listed in `imports_unreadable`, its transactions stay counted, and the next start tries again;
-none of this stops the app from starting. The references are a copy: to take them back, stop the
+none of this stops the app from starting. While the file of an account import that counts cannot
+be read, new account imports are refused, because nothing can tell whether they would count twice:
+put the file back, or, only if it is gone for good, take that import back, which can't be undone
+without the file. Files that the watched folder brought in the meantime were refused and are in the
+failed folder (`refused-` or the run id is put before the name); nothing retries them. After the
+repair, move them back to the watched folder under their own names. Releases up to 0.2.5 kept
+a file with `NaN` as an amount as a valid import, although nothing of it was counted: it blocks in the
+same way, and taking it back loses nothing.
+
+The bank references are a copy: to take them back, stop the
 API and worker and empty `transaction_bank_reference` and `transaction_bank_reference_run`. The
 next start or import reads them again from the files. The links themselves are never stored.
 

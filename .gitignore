@@ -19,6 +19,7 @@ apps/web/frontend/test-results/
 .env
 .env.*
 !.env.example
+infra/examples/secrets/auth-local.env
 docs/sprints
 .samples/
 .sprintctl/

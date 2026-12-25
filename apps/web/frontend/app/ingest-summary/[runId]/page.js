@@ -5,8 +5,9 @@ import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
 import {
   BlockedByNotice,
   FileOutcome,
-  ImportChangeButton,
-  TakenBackNotice
+  TakeBackButton,
+  TakenBackNotice,
+  UnreadableFileNotice
 } from "@/components/take-back";
 import { AppShell } from "@/components/app-shell";
 import { AttentionItems } from "@/components/attention-items";
@@ -83,7 +84,8 @@ export default async function IngestSummaryPage({ params }) {
       <section className="stack">
         <AwaitingReportsNotice run={run} canRetry={user.role !== "reader"} />
         <TakenBackNotice run={run} canChange={canChange} />
-        <BlockedByNotice blockedBy={blockedBy} canChange={canChange} />
+        <UnreadableFileNotice run={run} />
+        <BlockedByNotice blockedBy={blockedBy} reason={run.blocked_reason} canChange={canChange} />
         <FileOutcome outcome={run.file_outcome} />
         {/* Finance operator loop: a landed upload hands off to the monthly
             finance view; a failed one hands off to run remediation. */}
@@ -98,7 +100,7 @@ export default async function IngestSummaryPage({ params }) {
             </Link>
           )}
           {canChange && run.can_take_back ? (
-            <ImportChangeButton runId={run.run_id} action="take-back" label="Take back" />
+            <TakeBackButton run={run} label="Take back" />
           ) : null}
           <Link className="ghostButton" href="/sources">
             Source freshness

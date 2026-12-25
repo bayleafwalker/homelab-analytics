@@ -1,5 +1,7 @@
 # Backup And Restore
 
+For the single-machine Compose example, use `infra/examples/backup.sh` and `restore.sh` ([how](../../infra/examples/README.md#back-up-and-restore)). The rest of this page is for other deployments and for what those scripts do.
+
 ## Scope
 
 State lives in four places. Which tool backs each one up depends on the backend:
@@ -227,7 +229,7 @@ aws s3 sync s3://homelab-landing/bronze /backups/landing/bronze
 or:
 
 ```bash
-mc mirror myminio/homelab-landing/bronze /backups/landing/bronze
+mc mirror mys3/homelab-landing/bronze /backups/landing/bronze
 ```
 
 ### DuckDB artifacts

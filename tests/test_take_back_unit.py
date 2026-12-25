@@ -1,4 +1,4 @@
-"""Run the take-back node:test unit suite."""
+"""Run the node:test unit suites about taking imports back."""
 
 from __future__ import annotations
 
@@ -9,10 +9,11 @@ from pathlib import Path
 import pytest
 
 FRONTEND = Path(__file__).resolve().parents[1] / "apps" / "web" / "frontend"
-SUITE = FRONTEND / "unit" / "take-back.test.cjs"
+SUITES = ("take-back", "unreadable-import")
 
 
-def test_the_pages_offer_taking_back_and_say_when_they_cannot() -> None:
+@pytest.mark.parametrize("suite", SUITES)
+def test_the_pages_offer_taking_back_and_say_when_they_cannot(suite: str) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.fail("node is required on PATH for the take-back unit suite")
@@ -21,7 +22,7 @@ def test_the_pages_offer_taking_back_and_say_when_they_cannot() -> None:
             pytest.fail(f"missing frontend dependency {dep}; run npm ci in {FRONTEND}")
     try:
         result = subprocess.run(
-            [node, "--test", str(SUITE)],
+            [node, "--test", str(FRONTEND / "unit" / f"{suite}.test.cjs")],
             cwd=FRONTEND,
             capture_output=True,
             text=True,

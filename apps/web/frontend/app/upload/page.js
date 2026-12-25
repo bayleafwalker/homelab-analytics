@@ -128,7 +128,7 @@ export default async function UploadPage({ searchParams }) {
         {error ? (
           <article className="panel section">
             <div className="errorBanner">{error}</div>
-            <BlockedByNotice blockedBy={blockedBy} canChange />
+            <BlockedByNotice blockedBy={blockedBy} reason={feedback?.blockedReason} canChange />
             {feedback ? (
               <div className="stack compactStack">
                 {feedback.detail ? <div className="muted">{feedback.detail}</div> : null}

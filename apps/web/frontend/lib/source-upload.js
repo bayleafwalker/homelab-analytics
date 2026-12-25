@@ -55,7 +55,8 @@ export function normalizeUploadOutcome(payload) {
     run,
     issues: Array.isArray(payload?.issues) ? payload.issues : [],
     blocked_by_run_id:
-      typeof payload?.blocked_by_run_id === "string" ? payload.blocked_by_run_id : null
+      typeof payload?.blocked_by_run_id === "string" ? payload.blocked_by_run_id : null,
+    blocked_reason: payload?.blocked_reason === "unreadable" ? "unreadable" : null
   };
 }
 

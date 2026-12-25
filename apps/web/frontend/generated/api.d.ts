@@ -7611,6 +7611,8 @@ export interface components {
             awaiting_reports: boolean;
             /** Blocked By Run Id */
             blocked_by_run_id?: string | null;
+            /** Blocked Reason */
+            blocked_reason?: string | null;
             /**
              * Can Bring Back
              * @default false
@@ -7637,6 +7639,11 @@ export interface components {
             /** File Name */
             file_name: string;
             file_outcome?: components["schemas"]["FileOutcomeModel"] | null;
+            /**
+             * File Unreadable
+             * @default false
+             */
+            file_unreadable: boolean;
             /** Header */
             header: string[];
             /** Issues */

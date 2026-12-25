@@ -35,7 +35,9 @@ function UploadOutcome({ outcome, rowUpdate, onRefresh }) {
       ) : null}
       {outcome.blocked_by_run_id ? (
         <Link className="inlineLink" href={`/runs/${outcome.blocked_by_run_id}`}>
-          Open the import in the way, to take it back
+          {outcome.blocked_reason === "unreadable"
+            ? "Open the import whose stored file can't be read"
+            : "Open the import in the way, to take it back"}
         </Link>
       ) : null}
       {rowUpdate ? <div className="muted">{rowUpdate.message}</div> : null}

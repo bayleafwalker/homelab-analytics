@@ -17,7 +17,12 @@ from packages.domains.finance.pipelines.op_account_export import (
     convert_op_export,
     is_op_export,
 )
-from packages.pipelines.account_overlap import booked_rows, next_step, overlap_refusal
+from packages.pipelines.account_overlap import (
+    UnreadableImports,
+    booked_rows,
+    next_step,
+    overlap_refusal,
+)
 from packages.pipelines.csv_validation import ColumnContract, ColumnType, DatasetContract
 from packages.pipelines.run_context import RunControlContext
 from packages.storage.blob import BlobStore, FilesystemBlobStore
@@ -46,8 +51,12 @@ ACCOUNT_TRANSACTION_CONTRACT = DatasetContract(
 class UploadRefused(ValueError):
     """The upload cannot be imported as it is. Raised before anything lands."""
 
-    def __init__(self, message: str, blocked_by_run_id: str | None = None) -> None:
+    def __init__(
+        self, message: str, blocked_by_run_id: str | None = None, reason: str | None = None
+    ) -> None:
         super().__init__(message)
+        #: account_overlap.UNREADABLE when a stored file cannot be read.
+        self.reason = reason
         #: The import in the way, if that is why.
         self.blocked_by_run_id = blocked_by_run_id
 
@@ -139,7 +148,14 @@ class AccountTransactionService:
         for row in incoming:
             booked.setdefault(row.provider_transaction_ref, set()).add(row.amount)
         # Every dataset: a configured import loads the same account facts.
-        for entry in booked_rows(self.metadata_repository, self.blob_store):
+        try:
+            stored = booked_rows(self.metadata_repository, self.blob_store)
+        except UnreadableImports as exc:
+            unreadable = exc.refusal()
+            raise UploadRefused(
+                unreadable.message, unreadable.run_id, unreadable.reason
+            ) from exc
+        for entry in stored:
             for row in entry.rows:
                 amounts = booked.get(row.provider_transaction_ref)
                 if not row.provider_transaction_ref or amounts is None:
@@ -165,7 +181,7 @@ class AccountTransactionService:
             self.blob_store,
         )
         if refusal is not None:
-            raise UploadRefused(refusal.message, refusal.run_id)
+            raise UploadRefused(refusal.message, refusal.run_id, refusal.reason)
 
     def list_runs(self) -> list[IngestionRunRecord]:
         return self.metadata_repository.list_runs(

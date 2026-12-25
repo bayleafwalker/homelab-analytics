@@ -18,11 +18,13 @@ export function ImportChangeButton({ runId, action, label, primary = false }) {
   );
 }
 
-function uploadHref(run) {
+function isAccountFile(run) {
   const header = run.header || [];
-  return header.length && !header.includes("booked_at")
-    ? "/upload"
-    : "/upload#upload-account-transactions";
+  return !header.length || header.includes("booked_at");
+}
+
+function uploadHref(run) {
+  return isAccountFile(run) ? "/upload#upload-account-transactions" : "/upload";
 }
 
 /** What a loan, budget, subscription or price file did, row by row. */
@@ -37,9 +39,100 @@ export function FileOutcome({ outcome }) {
   );
 }
 
+const MOVE_GUIDE =
+  "https://github.com/bayleafwalker/homelab-analytics/blob/main/infra/examples/README.md#coming-from-the-minio-example";
+
+/** What to do about a stored file that can't be read, best first. */
+export function WaysToPutFilesBack() {
+  return (
+    <ol>
+      <li>
+        If you used MinIO or S3 storage before, copy the files from the old volume:{" "}
+        <a className="inlineLink" href={MOVE_GUIDE}>
+          how to copy them
+        </a>
+        .
+      </li>
+      <li>Otherwise restore the files from a backup.</li>
+    </ol>
+  );
+}
+
+/** One click, except when it can't be undone: then the page that says so. */
+export function TakeBackButton({ run, label }) {
+  if (!run.file_unreadable) {
+    return <ImportChangeButton runId={run.run_id} action="take-back" label={label} />;
+  }
+  return (
+    <Link className="ghostButton" href={`/runs/${run.run_id}/change`}>
+      Take back, without a way to undo it
+    </Link>
+  );
+}
+
+/** Shown on an import that counts while its stored file can't be read. */
+export function UnreadableFileNotice({ run }) {
+  if (!run?.file_unreadable || run.taken_back) return null;
+  return (
+    <div className="panel section" data-testid="file-unreadable">
+      <p>
+        {isAccountFile(run)
+          ? "The stored file of this import can't be read. What it added is still in your figures, but new account imports may be refused until the file is back."
+          : "The stored file of this import can't be read, so none of its rows are in your figures."}
+      </p>
+      <WaysToPutFilesBack />
+    </div>
+  );
+}
+
+function UnreadableImportNotice({ blockedBy, canChange }) {
+  const file = (
+    <Link className="inlineLink" href={`/runs/${blockedBy.run_id}`}>
+      {blockedBy.file_name}
+    </Link>
+  );
+  if (!blockedBy.file_unreadable) {
+    return (
+      <div className="panel section" data-testid="blocked-by-unreadable">
+        <p>The stored file of {file} could not be read then. It can be read now: try again.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="panel section" data-testid="blocked-by-unreadable">
+      <p>
+        The stored file of an earlier import, {file}, can&apos;t be read. So nobody can tell whether
+        bookings would count twice, and nothing was changed. Put the file back, then try again:
+      </p>
+      <WaysToPutFilesBack />
+      {canChange && blockedBy.can_take_back ? (
+        <>
+          <p>
+            Last resort, only if the file is gone for good or was wrong from the start: take that
+            import back. What it added leaves your figures, and without a readable file that
+            can&apos;t be undone.
+          </p>
+          <TakeBackButton run={blockedBy} />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 /** Shown on a run that was taken back. */
 export function TakenBackNotice({ run, canChange }) {
   if (!run?.taken_back) return null;
+  if (run.file_unreadable) {
+    return (
+      <div className="panel section" role="status" data-testid="taken-back">
+        <p>
+          Taken back. Its rows are not in your figures. Its stored file can&apos;t be read, so it
+          can&apos;t be brought back until the file is there again:
+        </p>
+        <WaysToPutFilesBack />
+      </div>
+    );
+  }
   return (
     <div className="successBanner" role="status" data-testid="taken-back">
       <p>Taken back. Its rows are not in your figures. The file is kept.</p>
@@ -56,8 +149,11 @@ export function TakenBackNotice({ run, canChange }) {
 }
 
 /** Shown on a refused run: the import in the way can be taken back. */
-export function BlockedByNotice({ blockedBy, canChange, bringingBack = false }) {
+export function BlockedByNotice({ blockedBy, reason, canChange, bringingBack = false }) {
   if (!blockedBy || blockedBy.taken_back) return null;
+  if (reason === "unreadable") {
+    return <UnreadableImportNotice blockedBy={blockedBy} canChange={canChange} />;
+  }
   return (
     <div className="panel section" data-testid="blocked-by">
       <p>
@@ -70,11 +166,7 @@ export function BlockedByNotice({ blockedBy, canChange, bringingBack = false }) 
           : ". If that import was the mistake, take it back and upload this file again."}
       </p>
       {canChange && blockedBy.can_take_back ? (
-        <ImportChangeButton
-          runId={blockedBy.run_id}
-          action="take-back"
-          label="Take back that import"
-        />
+        <TakeBackButton run={blockedBy} label="Take back that import" />
       ) : null}
     </div>
   );

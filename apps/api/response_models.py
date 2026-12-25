@@ -333,10 +333,14 @@ class RunModel(BaseModel):
     can_bring_back: bool = False
     # Who imported it, took it back or brought it back; oldest first.
     changes: list[ImportChangeModel] = []
+    # Its stored file is missing or damaged, so taking it back can't be undone.
+    file_unreadable: bool = False
     # The import in the way of this refused one; it can be taken back.
     blocked_by_run_id: str | None = None
     # What a loan, budget, subscription or price file did, row by row.
     file_outcome: FileOutcomeModel | None = None
+    # "unreadable": that import's stored file can't be read; it is no duplicate.
+    blocked_reason: str | None = None
 
 
 class RunMutationResponseModel(BaseModel):

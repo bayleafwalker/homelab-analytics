@@ -370,9 +370,7 @@ def refusal(kind: FileKind, source: bytes) -> tuple[str, str] | None:
 def uncounted_reason(store: DuckDBStore, blob_store: Any, run: Any) -> str | None:
     """Why a saved file of one of these kinds never gets to count, if so."""
     kind = file_kind(run.header)
-    if kind is None or not run.passed or run.run_id in _loaded_run_ids(store):
-        return None
-    if is_imported(store, run.run_id):
+    if kind is None or not run.passed or is_loaded(store, run.run_id):
         return None
     try:
         source = kept_file_bytes(blob_store, run)
@@ -402,6 +400,11 @@ def ensure_imported_file_storage(store: DuckDBStore) -> None:
 
 def is_imported(store: DuckDBStore, run_id: str) -> bool:
     return bool(store.fetchall(f"SELECT 1 FROM {RUN_TABLE} WHERE run_id = ?", [run_id]))
+
+
+def is_loaded(store: DuckDBStore, run_id: str) -> bool:
+    """Whether its rows are in the warehouse, so that its file is no longer needed."""
+    return is_imported(store, run_id) or run_id in _loaded_run_ids(store)
 
 
 def count_imported_files(store: DuckDBStore) -> int:
