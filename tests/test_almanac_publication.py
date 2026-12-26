@@ -139,9 +139,11 @@ def test_a_publication_is_tried_again_without_anybody_asking(
     monkeypatch.setattr(import_changes, "_RETRY_SECONDS", (0.05,))
     home = Household(tmp_path)
     home.imported(_FIRST)
-    _publication_fails(home, monkeypatch)
-    home.upload(_SECOND, "joint.csv")
-    monkeypatch.undo()
+    # Only the outage ends: with the real delays back, an attempt that is just
+    # failing would be followed by a wait longer than this test's.
+    with monkeypatch.context() as outage:
+        _publication_fails(home, outage)
+        home.upload(_SECOND, "joint.csv")
     deadline = time.monotonic() + 20
     while len(_bookings(home)) != 3 and time.monotonic() < deadline:
         time.sleep(0.05)
