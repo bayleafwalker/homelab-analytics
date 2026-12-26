@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { missingDebtRatio } from "@/components/no-loans";
 import { RetroShell } from "@/components/retro-shell";
+import { RetroTable } from "@/components/retro-table";
 import { SparklineChart } from "@/components/sparkline-chart";
 import { latestMonthRows, splitByCurrency } from "@/lib/currency-groups";
 import { formatMoney } from "@/lib/format";
@@ -172,7 +173,7 @@ export default async function RetroMoneyPage() {
                   {descriptor.publications.map((publication) => publication.display_name).join(" / ") ||
                     "Published finance view"}
                 </div>
-                <Link className="retroActionLink" href={descriptor.nav_path}>
+                <Link className="retroActionLink" href={descriptor.href}>
                   Classic route
                 </Link>
               </article>
@@ -204,32 +205,30 @@ export default async function RetroMoneyPage() {
                 width={720}
               />
             ))}
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Month</th>
-                    <th>Currency</th>
-                    <th>Income</th>
-                    <th>Expense</th>
-                    <th>Net</th>
-                    <th>Transactions</th>
+            <RetroTable label={cashflowDescriptor?.nav_label || "Monthly cashflow"}>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Currency</th>
+                  <th>Income</th>
+                  <th>Expense</th>
+                  <th>Net</th>
+                  <th>Transactions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cashflowRows.slice(-12).map((row) => (
+                  <tr key={`${row.booking_month}-${row.currency}`}>
+                    <td>{row.booking_month}</td>
+                    <td>{row.currency}</td>
+                    <td>{row.income}</td>
+                    <td>{row.expense}</td>
+                    <td>{row.net}</td>
+                    <td>{row.transaction_count}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {cashflowRows.slice(-12).map((row) => (
-                    <tr key={`${row.booking_month}-${row.currency}`}>
-                      <td>{row.booking_month}</td>
-                      <td>{row.currency}</td>
-                      <td>{row.income}</td>
-                      <td>{row.expense}</td>
-                      <td>{row.net}</td>
-                      <td>{row.transaction_count}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           </>
         )}
       </article>
@@ -259,46 +258,44 @@ export default async function RetroMoneyPage() {
           {affordability.length === 0 ? (
             <div className="retroEmptyState">No affordability ratios published.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Ratio</th>
-                    <th>Period</th>
-                    <th>Numerator</th>
-                    <th>Denominator</th>
-                    <th>Ratio</th>
-                    <th>Assessment</th>
+            <RetroTable label="Affordability ratios">
+              <thead>
+                <tr>
+                  <th>Ratio</th>
+                  <th>Period</th>
+                  <th>Numerator</th>
+                  <th>Denominator</th>
+                  <th>Ratio</th>
+                  <th>Assessment</th>
+                </tr>
+              </thead>
+              <tbody>
+                {affordability.slice(0, 8).map((row, index) => (
+                  <tr key={`${row.ratio_name}-${row.period_label || index}`}>
+                    <td>{AFFORDABILITY_LABELS[row.ratio_name] || row.ratio_name}</td>
+                    <td>{row.period_label || "latest"}</td>
+                    <td>
+                      {Number(row.numerator).toFixed(2)} {row.currency}
+                    </td>
+                    <td>
+                      {Number(row.denominator).toFixed(2)} {row.currency}
+                    </td>
+                    <td>
+                      {row.ratio != null
+                        ? `${(Number(row.ratio) * 100).toFixed(1)}%`
+                        : "n/a"}
+                    </td>
+                    <td>{row.assessment}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {affordability.slice(0, 8).map((row, index) => (
-                    <tr key={`${row.ratio_name}-${row.period_label || index}`}>
-                      <td>{AFFORDABILITY_LABELS[row.ratio_name] || row.ratio_name}</td>
-                      <td>{row.period_label || "latest"}</td>
-                      <td>
-                        {Number(row.numerator).toFixed(2)} {row.currency}
-                      </td>
-                      <td>
-                        {Number(row.denominator).toFixed(2)} {row.currency}
-                      </td>
-                      <td>
-                        {row.ratio != null
-                          ? `${(Number(row.ratio) * 100).toFixed(1)}%`
-                          : "n/a"}
-                      </td>
-                      <td>{row.assessment}</td>
-                    </tr>
-                  ))}
-                  {missingDebtRatio(affordability) ? (
-                    <tr>
-                      <td>Debt service ratio</td>
-                      <td colSpan={5}>No loans are imported, so this is not known.</td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
+                ))}
+                {missingDebtRatio(affordability) ? (
+                  <tr>
+                    <td>Debt service ratio</td>
+                    <td colSpan={5}>No loans are imported, so this is not known.</td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>
@@ -314,30 +311,28 @@ export default async function RetroMoneyPage() {
           {spendByCategory.length === 0 ? (
             <div className="retroEmptyState">No category spend rows published.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Month</th>
-                    <th>Category</th>
-                    <th>Counterparty</th>
-                    <th>Expense</th>
-                    <th>Count</th>
+            <RetroTable label={spendingDescriptor?.nav_label || "Spend by category"}>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Category</th>
+                  <th>Counterparty</th>
+                  <th>Expense</th>
+                  <th>Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                {spendByCategory.slice(0, 12).map((row, index) => (
+                  <tr key={`${row.booking_month}-${row.category}-${index}`}>
+                    <td>{row.booking_month}</td>
+                    <td>{row.category}</td>
+                    <td>{row.counterparty_name}</td>
+                    <td>{row.total_expense}</td>
+                    <td>{row.transaction_count}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {spendByCategory.slice(0, 12).map((row, index) => (
-                    <tr key={`${row.booking_month}-${row.category}-${index}`}>
-                      <td>{row.booking_month}</td>
-                      <td>{row.category}</td>
-                      <td>{row.counterparty_name}</td>
-                      <td>{row.total_expense}</td>
-                      <td>{row.transaction_count}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
 
@@ -351,30 +346,28 @@ export default async function RetroMoneyPage() {
           {subscriptions.length === 0 ? (
             <div className="retroEmptyState">No subscription data yet.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Provider</th>
-                    <th>Billing</th>
-                    <th>Monthly</th>
-                    <th>Status</th>
+            <RetroTable label={subscriptionsDescriptor?.nav_label || "Subscription summary"}>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Provider</th>
+                  <th>Billing</th>
+                  <th>Monthly</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {subscriptions.slice(0, 12).map((row, index) => (
+                  <tr key={`${row.contract_id}-${index}`}>
+                    <td>{row.contract_name}</td>
+                    <td>{row.provider}</td>
+                    <td>{row.billing_cycle}</td>
+                    <td>{row.monthly_equivalent}</td>
+                    <td>{row.status}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {subscriptions.slice(0, 12).map((row, index) => (
-                    <tr key={`${row.contract_id}-${index}`}>
-                      <td>{row.contract_name}</td>
-                      <td>{row.provider}</td>
-                      <td>{row.billing_cycle}</td>
-                      <td>{row.monthly_equivalent}</td>
-                      <td>{row.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>
@@ -389,28 +382,26 @@ export default async function RetroMoneyPage() {
         {recurringBaseline.length === 0 ? (
           <div className="retroEmptyState">No recurring baseline rows published.</div>
         ) : (
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>Source</th>
-                  <th>Description</th>
-                  <th>Monthly</th>
-                  <th>Currency</th>
+          <RetroTable label="Recurring baseline">
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Description</th>
+                <th>Monthly</th>
+                <th>Currency</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recurringBaseline.slice(0, 12).map((row, index) => (
+                <tr key={`${row.cost_source}-${index}`}>
+                  <td>{row.cost_source}</td>
+                  <td>{row.counterparty_or_contract}</td>
+                  <td>{row.monthly_amount}</td>
+                  <td>{row.currency}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {recurringBaseline.slice(0, 12).map((row, index) => (
-                  <tr key={`${row.cost_source}-${index}`}>
-                    <td>{row.cost_source}</td>
-                    <td>{row.counterparty_or_contract}</td>
-                    <td>{row.monthly_amount}</td>
-                    <td>{row.currency}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </RetroTable>
         )}
       </article>
     </RetroShell>

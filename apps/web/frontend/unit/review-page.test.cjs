@@ -51,6 +51,7 @@ const { default: ReviewPage } = compile("app/review/page.js", {
     OwnAccountSection: () => null,
     ownAccountError: () => "",
   },
+  "@/components/responsive-table": compile("components/responsive-table.js", {}),
   "@/lib/backend": {
     getOwnAccounts: rows({ questions: [], answers: [] }),
     getCurrentUser: rows({}),
@@ -80,8 +81,8 @@ const { default: ReviewPage } = compile("app/review/page.js", {
 test("Review shows the reason, the cost's name and amount, and named categories", async () => {
   const html = renderToStaticMarkup(await ReviewPage({ searchParams: {} }));
 
-  assert.match(html, /<td>First transaction with this counterparty<\/td>/);
-  assert.match(html, /<td>Example Music<\/td>/);
-  assert.match(html, /<td>9\.99<\/td>/);
+  assert.match(html, /data-label="Reason"[^>]*><span[^>]*>First transaction with this counterparty</);
+  assert.match(html, /data-primary="true"[^>]*><span[^>]*>Example Music</);
+  assert.match(html, /data-label="Amount"[^>]*><span[^>]*>9\.99</);
   assert.match(html, /<option value="groceries">Groceries<\/option>/);
 });

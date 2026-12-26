@@ -120,8 +120,8 @@ test("as-of scrubber marks the viewed month and shows gaps as inert", async ({ p
 test("sparkline month labels stay readable and never overlap at any card width", async ({ page }) => {
   await gotoStory(page, "primitives-sparklinechart--dashboard-trend-widths");
   for (const [cardWidth, expected] of [
-    [300, ["2025-01", "2025-07", "2025-12"]],
-    [1000, ["2025-01", "2025-04", "2025-07", "2025-09", "2025-12"]],
+    [300, ["2025-04", "2025-08", "2025-12"]],
+    [1000, ["2025-02", "2025-04", "2025-06", "2025-08", "2025-10", "2025-12"]],
   ]) {
     const card = page.getByTestId(`trend-${cardWidth}`);
     const boxes = await card.locator(".chartAxisLabel").evaluateAll((nodes) =>

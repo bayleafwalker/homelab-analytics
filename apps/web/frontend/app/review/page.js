@@ -6,6 +6,7 @@ import {
   OwnAccountSection,
   ownAccountError,
 } from "@/components/own-accounts";
+import { ResponsiveTable } from "@/components/responsive-table";
 import {
   getAttentionItems,
   getCategoryDimension,
@@ -15,6 +16,21 @@ import {
   getTransactionAnomalies,
   getUpcomingFixedCosts,
 } from "@/lib/backend";
+
+function CategoryForm({ row, categories }) {
+  return (
+    <form action="/review/category-override" method="POST">
+      <input type="hidden" name="counterparty_name" value={row.counterparty_name} />
+      <select name="category" aria-label={`Category for ${row.counterparty_name}`}>
+        <option value="">— assign category —</option>
+        {categories.map((c) => (
+          <option key={c.category_id} value={c.category_id}>{c.display_name}</option>
+        ))}
+      </select>
+      <button type="submit">Save</button>
+    </form>
+  );
+}
 
 export default async function ReviewPage(props) {
   const searchParams = await props.searchParams;
@@ -39,6 +55,13 @@ export default async function ReviewPage(props) {
     if (!dateStr) return null;
     const diff = new Date(dateStr) - today;
     return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  };
+
+  const category = {
+    key: "category",
+    header: "Category",
+    hideLabel: true,
+    cell: (row) => <CategoryForm row={row} categories={categories} />,
   };
 
   return (
@@ -77,28 +100,16 @@ export default async function ReviewPage(props) {
           {attentionItems.length === 0 ? (
             <div className="empty">No attention items.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Priority</th>
-                    <th>Type</th>
-                    <th>Title</th>
-                    <th>Domain</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attentionItems.map((item, i) => (
-                    <tr key={i}>
-                      <td><AttentionPill severity={item.severity} /></td>
-                      <td>{(item.item_type || "item").replaceAll("_", " ")}</td>
-                      <td><AttentionTitle item={item} /></td>
-                      <td className="muted">{item.source_domain}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Attention items"
+              rows={attentionItems}
+              columns={[
+                { key: "severity", header: "Priority", cell: (item) => <AttentionPill severity={item.severity} /> },
+                { key: "type", header: "Type", cell: (item) => (item.item_type || "item").replaceAll("_", " ") },
+                { key: "title", header: "Title", primary: true, cell: (item) => <AttentionTitle item={item} /> },
+                { key: "source_domain", header: "Domain" },
+              ]}
+            />
           )}
         </article>
 
@@ -112,43 +123,22 @@ export default async function ReviewPage(props) {
           {anomalies.length === 0 ? (
             <div className="empty">No anomalies detected.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Transaction ID</th>
-                    <th>Counterparty</th>
-                    <th>Amount</th>
-                    <th>Type</th>
-                    <th>Reason</th>
-                    <th>Category</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {anomalies.map((row, i) => (
-                    <tr key={i}>
-                      <td className="muted" style={{ fontSize: "0.82rem" }}>{row.transaction_id}</td>
-                      <td>{row.counterparty_name}</td>
-                      <td>{row.amount}</td>
-                      <td>{row.anomaly_type}</td>
-                      <td>{row.anomaly_reason}</td>
-                      <td>
-                        <form action="/review/category-override" method="POST">
-                          <input type="hidden" name="counterparty_name" value={row.counterparty_name} />
-                          <select name="category">
-                            <option value="">— assign category —</option>
-                            {categories.map((c) => (
-                              <option key={c.category_id} value={c.category_id}>{c.display_name}</option>
-                            ))}
-                          </select>
-                          <button type="submit">Save</button>
-                        </form>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Transaction anomalies"
+              rows={anomalies}
+              columns={[
+                { key: "counterparty_name", header: "Counterparty", primary: true },
+                { key: "amount", header: "Amount", align: "end" },
+                { key: "anomaly_type", header: "Type" },
+                { key: "anomaly_reason", header: "Reason" },
+                {
+                  key: "transaction_id",
+                  header: "Transaction ID",
+                  cell: (row) => <span className="muted">{row.transaction_id}</span>,
+                },
+                category,
+              ]}
+            />
           )}
         </article>
 
@@ -162,43 +152,18 @@ export default async function ReviewPage(props) {
           {largeTxs.length === 0 ? (
             <div className="empty">No large transactions in recent months.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Counterparty</th>
-                    <th>Amount</th>
-                    <th>Direction</th>
-                    <th>Description</th>
-                    <th>Category</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {largeTxs.map((row, i) => (
-                    <tr key={i}>
-                      <td>{row.booked_at || row.booking_month}</td>
-                      <td>{row.counterparty_name}</td>
-                      <td>{row.amount}</td>
-                      <td>{row.direction}</td>
-                      <td className="muted">{row.description}</td>
-                      <td>
-                        <form action="/review/category-override" method="POST">
-                          <input type="hidden" name="counterparty_name" value={row.counterparty_name} />
-                          <select name="category">
-                            <option value="">— assign category —</option>
-                            {categories.map((c) => (
-                              <option key={c.category_id} value={c.category_id}>{c.display_name}</option>
-                            ))}
-                          </select>
-                          <button type="submit">Save</button>
-                        </form>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Large transactions"
+              rows={largeTxs}
+              columns={[
+                { key: "counterparty_name", header: "Counterparty", primary: true },
+                { key: "date", header: "Date", cell: (row) => row.booked_at || row.booking_month },
+                { key: "amount", header: "Amount", align: "end" },
+                { key: "direction", header: "Direction" },
+                { key: "description", header: "Description" },
+                category,
+              ]}
+            />
           )}
         </article>
 
@@ -212,30 +177,17 @@ export default async function ReviewPage(props) {
           {upcomingCosts.length === 0 ? (
             <div className="empty">No upcoming fixed costs.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Provider</th>
-                    <th>Amount</th>
-                    <th>Expected Date</th>
-                    <th>Days Away</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {upcomingCosts.map((row, i) => (
-                    <tr key={i}>
-                      <td>{row.contract_name}</td>
-                      <td>{row.provider}</td>
-                      <td>{row.expected_amount}</td>
-                      <td>{row.expected_date}</td>
-                      <td>{daysAway(row.expected_date) ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Upcoming fixed costs"
+              rows={upcomingCosts}
+              columns={[
+                { key: "contract_name", header: "Name", primary: true },
+                { key: "provider", header: "Provider" },
+                { key: "expected_amount", header: "Amount", align: "end" },
+                { key: "expected_date", header: "Expected Date" },
+                { key: "days", header: "Days Away", align: "end", cell: (row) => daysAway(row.expected_date) },
+              ]}
+            />
           )}
         </article>
       </div>

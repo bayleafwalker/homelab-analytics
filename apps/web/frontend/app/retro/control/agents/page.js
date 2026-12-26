@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { RetroShell } from "@/components/retro-shell";
+import { RetroTable } from "@/components/retro-table";
 import {
   getActionProposals,
   getAgentPrincipals,
@@ -92,42 +93,40 @@ export default async function RetroControlAgentsPage() {
               Review in classic shell
             </Link>
           </div>
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
+          <RetroTable label="Pending proposals">
+            <thead>
+              <tr>
+                <th>Proposal</th>
+                <th>Source</th>
+                <th>Adapter</th>
+                <th>Drafted</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pending.length === 0 ? (
                 <tr>
-                  <th>Proposal</th>
-                  <th>Source</th>
-                  <th>Adapter</th>
-                  <th>Drafted</th>
+                  <td colSpan={4}>Nothing waiting for a decision.</td>
                 </tr>
-              </thead>
-              <tbody>
-                {pending.length === 0 ? (
-                  <tr>
-                    <td colSpan={4}>Nothing waiting for a decision.</td>
+              ) : (
+                pending.slice(0, 12).map((proposal) => (
+                  <tr key={proposal.action_id}>
+                    <td>
+                      <Link href={`/control/agents#${proposal.action_id}`}>
+                        {proposal.policy_name}
+                      </Link>
+                      <div className="retroEyebrow">origin {proposal.policy_id}</div>
+                    </td>
+                    <td>{proposal.source_kind}</td>
+                    <td>{proposal.adapter}</td>
+                    <td>
+                      {proposal.created_by || "unknown"}
+                      <div className="retroEyebrow">{proposal.created_at}</div>
+                    </td>
                   </tr>
-                ) : (
-                  pending.slice(0, 12).map((proposal) => (
-                    <tr key={proposal.action_id}>
-                      <td>
-                        <Link href={`/control/agents#${proposal.action_id}`}>
-                          {proposal.policy_name}
-                        </Link>
-                        <div className="retroEyebrow">origin {proposal.policy_id}</div>
-                      </td>
-                      <td>{proposal.source_kind}</td>
-                      <td>{proposal.adapter}</td>
-                      <td>
-                        {proposal.created_by || "unknown"}
-                        <div className="retroEyebrow">{proposal.created_at}</div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                ))
+              )}
+            </tbody>
+          </RetroTable>
         </article>
 
         <article className="retroPanel">
@@ -140,28 +139,26 @@ export default async function RetroControlAgentsPage() {
               Full history
             </Link>
           </div>
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>Proposal</th>
-                  <th>Status</th>
-                  <th>Resolved by</th>
-                  <th>Reason</th>
+          <RetroTable label="Recent resolutions">
+            <thead>
+              <tr>
+                <th>Proposal</th>
+                <th>Status</th>
+                <th>Resolved by</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {resolved.slice(0, 12).map((proposal) => (
+                <tr key={proposal.action_id}>
+                  <td>{proposal.policy_name}</td>
+                  <td>{proposal.status}</td>
+                  <td>{resolverLine(proposal)}</td>
+                  <td>{proposal.resolution_reason || "—"}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {resolved.slice(0, 12).map((proposal) => (
-                  <tr key={proposal.action_id}>
-                    <td>{proposal.policy_name}</td>
-                    <td>{proposal.status}</td>
-                    <td>{resolverLine(proposal)}</td>
-                    <td>{proposal.resolution_reason || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </RetroTable>
         </article>
       </section>
 
@@ -172,34 +169,32 @@ export default async function RetroControlAgentsPage() {
             <h2>Agents in the queue</h2>
           </div>
         </div>
-        <div className="retroTableWrap">
-          <table className="retroTable">
-            <thead>
-              <tr>
-                <th>Agent</th>
-                <th>Origin</th>
-                <th>Proposals</th>
-                <th>Last seen</th>
+        <RetroTable label="Agents in the queue">
+          <thead>
+            <tr>
+              <th>Agent</th>
+              <th>Origin</th>
+              <th>Proposals</th>
+              <th>Last seen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {principals.slice(0, 12).map((principal) => (
+              <tr key={`${principal.created_by}-${principal.origin}`}>
+                <td>
+                  {principal.created_by}
+                  <div className="retroEyebrow">{principal.source_kind}</div>
+                </td>
+                <td>{principal.origin}</td>
+                <td>
+                  {principal.pending} pending · {principal.approved} approved ·{" "}
+                  {principal.dismissed} rejected
+                </td>
+                <td>{principal.last_seen_at}</td>
               </tr>
-            </thead>
-            <tbody>
-              {principals.slice(0, 12).map((principal) => (
-                <tr key={`${principal.created_by}-${principal.origin}`}>
-                  <td>
-                    {principal.created_by}
-                    <div className="retroEyebrow">{principal.source_kind}</div>
-                  </td>
-                  <td>{principal.origin}</td>
-                  <td>
-                    {principal.pending} pending · {principal.approved} approved ·{" "}
-                    {principal.dismissed} rejected
-                  </td>
-                  <td>{principal.last_seen_at}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </RetroTable>
       </article>
     </RetroShell>
   );

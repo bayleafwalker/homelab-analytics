@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { RetroShell } from "@/components/retro-shell";
+import { RetroTable } from "@/components/retro-table";
 import {
   getCurrentUser,
   getExecutionSchedules,
@@ -172,32 +173,30 @@ export default async function RetroControlExecutionPage(props) {
           {sourceFreshness.length === 0 ? (
             <div className="retroEmptyState">No ingestion runs recorded yet.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Dataset</th>
-                    <th>Status</th>
-                    <th>Last Landed</th>
-                    <th>Age</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sourceFreshness.slice(0, 8).map((row) => {
-                    const landedAt = new Date(row.landed_at);
-                    const ageHours = Math.round((Date.now() - landedAt.getTime()) / 3_600_000);
-                    return (
-                      <tr key={row.dataset_name}>
-                        <td>{row.dataset_name}</td>
-                        <td>{row.status}</td>
-                        <td>{row.landed_at}</td>
-                        <td>{Number.isFinite(ageHours) ? `${ageHours}h` : "n/a"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <RetroTable label="Dataset freshness">
+              <thead>
+                <tr>
+                  <th>Dataset</th>
+                  <th>Status</th>
+                  <th>Last Landed</th>
+                  <th>Age</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sourceFreshness.slice(0, 8).map((row) => {
+                  const landedAt = new Date(row.landed_at);
+                  const ageHours = Math.round((Date.now() - landedAt.getTime()) / 3_600_000);
+                  return (
+                    <tr key={row.dataset_name}>
+                      <td>{row.dataset_name}</td>
+                      <td>{row.status}</td>
+                      <td>{row.landed_at}</td>
+                      <td>{Number.isFinite(ageHours) ? `${ageHours}h` : "n/a"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>
@@ -213,48 +212,46 @@ export default async function RetroControlExecutionPage(props) {
           {activeSchedules.length === 0 ? (
             <div className="retroEmptyState">No active execution schedules configured.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Schedule</th>
-                    <th>Target</th>
-                    <th>Cadence</th>
-                    <th>Next Due</th>
-                    <th>Dispatches</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeSchedules.slice(0, 10).map((schedule) => {
-                    const definition = ingestionDefinitionById.get(schedule.target_ref);
-                    const sourceAsset = definition
-                      ? sourceAssetById.get(definition.source_asset_id)
-                      : null;
-                    const dispatchCount = (scheduleDispatchesByScheduleId.get(schedule.schedule_id) || []).length;
-                    return (
-                      <tr key={schedule.schedule_id}>
-                        <td>{schedule.schedule_id}</td>
-                        <td>
-                          {sourceAsset?.name || definition?.ingestion_definition_id || schedule.target_ref}
-                        </td>
-                        <td>{schedule.cron_expression}</td>
-                        <td>{schedule.next_due_at || "n/a"}</td>
-                        <td>{dispatchCount}</td>
-                        <td>
-                          <form action="/retro/control/execution/schedule-dispatches" method="post">
-                            <input type="hidden" name="schedule_id" value={schedule.schedule_id} />
-                            <button className="retroActionButton" type="submit">
-                              Dispatch
-                            </button>
-                          </form>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <RetroTable label="Execution schedules">
+              <thead>
+                <tr>
+                  <th>Schedule</th>
+                  <th>Target</th>
+                  <th>Cadence</th>
+                  <th>Next Due</th>
+                  <th>Dispatches</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeSchedules.slice(0, 10).map((schedule) => {
+                  const definition = ingestionDefinitionById.get(schedule.target_ref);
+                  const sourceAsset = definition
+                    ? sourceAssetById.get(definition.source_asset_id)
+                    : null;
+                  const dispatchCount = (scheduleDispatchesByScheduleId.get(schedule.schedule_id) || []).length;
+                  return (
+                    <tr key={schedule.schedule_id}>
+                      <td>{schedule.schedule_id}</td>
+                      <td>
+                        {sourceAsset?.name || definition?.ingestion_definition_id || schedule.target_ref}
+                      </td>
+                      <td>{schedule.cron_expression}</td>
+                      <td>{schedule.next_due_at || "n/a"}</td>
+                      <td>{dispatchCount}</td>
+                      <td>
+                        <form action="/retro/control/execution/schedule-dispatches" method="post">
+                          <input type="hidden" name="schedule_id" value={schedule.schedule_id} />
+                          <button className="retroActionButton" type="submit">
+                            Dispatch
+                          </button>
+                        </form>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </RetroTable>
           )}
         </article>
 
@@ -271,43 +268,41 @@ export default async function RetroControlExecutionPage(props) {
           {scheduleDispatches.length === 0 ? (
             <div className="retroEmptyState">No dispatches recorded yet.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Dispatch</th>
-                    <th>Schedule</th>
-                    <th>Status</th>
-                    <th>Runs</th>
-                    <th>Retry</th>
+            <RetroTable label="Recent queue events">
+              <thead>
+                <tr>
+                  <th>Dispatch</th>
+                  <th>Schedule</th>
+                  <th>Status</th>
+                  <th>Runs</th>
+                  <th>Retry</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scheduleDispatches.slice(0, 10).map((record) => (
+                  <tr key={record.dispatch_id}>
+                    <td>{record.dispatch_id}</td>
+                    <td>{record.schedule_id}</td>
+                    <td>{record.status}</td>
+                    <td>{record.run_ids?.length || 0}</td>
+                    <td>
+                      {isRetryableDispatch(record) ? (
+                        <form
+                          action={`/retro/control/execution/dispatches/${record.dispatch_id}/retry`}
+                          method="post"
+                        >
+                          <button className="retroActionButton" type="submit">
+                            Retry
+                          </button>
+                        </form>
+                      ) : (
+                        <span className="retroMuted">n/a</span>
+                      )}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {scheduleDispatches.slice(0, 10).map((record) => (
-                    <tr key={record.dispatch_id}>
-                      <td>{record.dispatch_id}</td>
-                      <td>{record.schedule_id}</td>
-                      <td>{record.status}</td>
-                      <td>{record.run_ids?.length || 0}</td>
-                      <td>
-                        {isRetryableDispatch(record) ? (
-                          <form
-                            action={`/retro/control/execution/dispatches/${record.dispatch_id}/retry`}
-                            method="post"
-                          >
-                            <button className="retroActionButton" type="submit">
-                              Retry
-                            </button>
-                          </form>
-                        ) : (
-                          <span className="retroMuted">n/a</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>
@@ -325,28 +320,26 @@ export default async function RetroControlExecutionPage(props) {
         {runs.length === 0 ? (
           <div className="retroEmptyState">No runs recorded yet.</div>
         ) : (
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>Run</th>
-                  <th>Status</th>
-                  <th>Dataset</th>
-                  <th>Created</th>
+          <RetroTable label="Recent ingestion runs">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Status</th>
+                <th>Dataset</th>
+                <th>Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((run) => (
+                <tr key={run.run_id}>
+                  <td>{run.run_id}</td>
+                  <td>{run.status}</td>
+                  <td>{run.dataset_name}</td>
+                  <td>{run.created_at}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {runs.map((run) => (
-                  <tr key={run.run_id}>
-                    <td>{run.run_id}</td>
-                    <td>{run.status}</td>
-                    <td>{run.dataset_name}</td>
-                    <td>{run.created_at}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </RetroTable>
         )}
       </article>
     </RetroShell>

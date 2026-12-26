@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { RetroShell } from "@/components/retro-shell";
+import { RetroTable } from "@/components/retro-table";
 import {
   getCurrentUser,
   getHaActionProposals,
@@ -129,7 +130,7 @@ export default async function RetroOperationsPage(props) {
                   {descriptor.publications.map((publication) => publication.display_name).join(" / ") ||
                     "Published homelab view"}
                 </div>
-                <Link className="retroActionLink" href={descriptor.nav_path}>
+                <Link className="retroActionLink" href={descriptor.href}>
                   Classic route
                 </Link>
               </article>
@@ -189,47 +190,45 @@ export default async function RetroOperationsPage(props) {
         {pendingProposals.length === 0 ? (
           <div className="retroEmptyState">No pending approval-gated proposals.</div>
         ) : (
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>Policy</th>
-                  <th>Verdict</th>
-                  <th>Target</th>
-                  {canManageApprovals ? <th>Actions</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {pendingProposals.slice(0, 10).map((proposal) => (
-                  <tr key={proposal.action_id}>
-                    <td>{proposal.policy_name}</td>
-                    <td>{proposal.verdict}</td>
+          <RetroTable label="Pending approvals">
+            <thead>
+              <tr>
+                <th>Policy</th>
+                <th>Verdict</th>
+                <th>Target</th>
+                {canManageApprovals ? <th>Actions</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {pendingProposals.slice(0, 10).map((proposal) => (
+                <tr key={proposal.action_id}>
+                  <td>{proposal.policy_name}</td>
+                  <td>{proposal.verdict}</td>
+                  <td>
+                    {proposal.metadata?.approval_action
+                      ? `${proposal.metadata.approval_action.domain}.${proposal.metadata.approval_action.service}`
+                      : "—"}
+                  </td>
+                  {canManageApprovals ? (
                     <td>
-                      {proposal.metadata?.approval_action
-                        ? `${proposal.metadata.approval_action.domain}.${proposal.metadata.approval_action.service}`
-                        : "—"}
+                      <div className="buttonRow">
+                        <form action={`/retro/operations/actions/proposals/${proposal.action_id}/approve`} method="post">
+                          <button className="primaryButton inlineButton" type="submit">
+                            Approve
+                          </button>
+                        </form>
+                        <form action={`/retro/operations/actions/proposals/${proposal.action_id}/dismiss`} method="post">
+                          <button className="ghostButton inlineButton" type="submit">
+                            Dismiss
+                          </button>
+                        </form>
+                      </div>
                     </td>
-                    {canManageApprovals ? (
-                      <td>
-                        <div className="buttonRow">
-                          <form action={`/retro/operations/actions/proposals/${proposal.action_id}/approve`} method="post">
-                            <button className="primaryButton inlineButton" type="submit">
-                              Approve
-                            </button>
-                          </form>
-                          <form action={`/retro/operations/actions/proposals/${proposal.action_id}/dismiss`} method="post">
-                            <button className="ghostButton inlineButton" type="submit">
-                              Dismiss
-                            </button>
-                          </form>
-                        </div>
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </RetroTable>
         )}
       </article>
 
@@ -244,28 +243,26 @@ export default async function RetroOperationsPage(props) {
           {policies.length === 0 ? (
             <div className="retroEmptyState">No policies evaluated.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Policy</th>
-                    <th>Verdict</th>
-                    <th>Value</th>
-                    <th>Evaluated</th>
+            <RetroTable label="Platform policies">
+              <thead>
+                <tr>
+                  <th>Policy</th>
+                  <th>Verdict</th>
+                  <th>Value</th>
+                  <th>Evaluated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {policies.slice(0, 12).map((policy) => (
+                  <tr key={policy.id}>
+                    <td>{policy.name}</td>
+                    <td>{policy.verdict}</td>
+                    <td>{policy.value ?? "—"}</td>
+                    <td>{formatTimestamp(policy.evaluated_at)}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {policies.slice(0, 12).map((policy) => (
-                    <tr key={policy.id}>
-                      <td>{policy.name}</td>
-                      <td>{policy.verdict}</td>
-                      <td>{policy.value ?? "—"}</td>
-                      <td>{formatTimestamp(policy.evaluated_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
 
@@ -279,30 +276,28 @@ export default async function RetroOperationsPage(props) {
           {actions.length === 0 ? (
             <div className="retroEmptyState">No outbound actions recorded.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Policy</th>
-                    <th>Action</th>
-                    <th>Verdict</th>
-                    <th>Result</th>
+            <RetroTable label="Outbound actions">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Policy</th>
+                  <th>Action</th>
+                  <th>Verdict</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {actions.slice(0, 12).map((action, index) => (
+                  <tr key={`${action.timestamp}-${index}`}>
+                    <td>{formatTimestamp(action.timestamp)}</td>
+                    <td>{action.policy_name}</td>
+                    <td>{action.action_type}</td>
+                    <td>{action.verdict}</td>
+                    <td>{action.result}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {actions.slice(0, 12).map((action, index) => (
-                    <tr key={`${action.timestamp}-${index}`}>
-                      <td>{formatTimestamp(action.timestamp)}</td>
-                      <td>{action.policy_name}</td>
-                      <td>{action.action_type}</td>
-                      <td>{action.verdict}</td>
-                      <td>{action.result}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>
@@ -317,32 +312,30 @@ export default async function RetroOperationsPage(props) {
         {entities.length === 0 ? (
           <div className="retroEmptyState">No entities ingested yet.</div>
         ) : (
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>Entity</th>
-                  <th>Name</th>
-                  <th>Class</th>
-                  <th>State</th>
-                  <th>Area</th>
-                  <th>Last Seen</th>
+          <RetroTable label="HA entities">
+            <thead>
+              <tr>
+                <th>Entity</th>
+                <th>Name</th>
+                <th>Class</th>
+                <th>State</th>
+                <th>Area</th>
+                <th>Last Seen</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entities.slice(0, 20).map((entity) => (
+                <tr key={entity.entity_id}>
+                  <td>{entity.entity_id}</td>
+                  <td>{entity.friendly_name || "—"}</td>
+                  <td>{CLASS_LABELS[entity.entity_class] || entity.entity_class}</td>
+                  <td>{entity.last_state ?? "—"}</td>
+                  <td>{entity.area || "—"}</td>
+                  <td>{formatTimestamp(entity.last_seen)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {entities.slice(0, 20).map((entity) => (
-                  <tr key={entity.entity_id}>
-                    <td>{entity.entity_id}</td>
-                    <td>{entity.friendly_name || "—"}</td>
-                    <td>{CLASS_LABELS[entity.entity_class] || entity.entity_class}</td>
-                    <td>{entity.last_state ?? "—"}</td>
-                    <td>{entity.area || "—"}</td>
-                    <td>{formatTimestamp(entity.last_seen)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </RetroTable>
         )}
       </article>
     </RetroShell>
