@@ -5,17 +5,17 @@ import { AnswerForm, confirmHref } from "@/components/own-accounts";
 
 /** The open own-account questions, answered by the routes /review uses. */
 export function Questions({ t, questions, canAnswer, failed }) {
-  if (failed) return <p className="alert">{t.questionsUnread}</p>;
+  if (failed) return <p className="errorBanner">{t.questionsUnread}</p>;
   if (!questions.length) return null;
   return (
-    <section aria-labelledby="questions">
+    <section className="panel section" aria-labelledby="questions">
       <h2 id="questions">{t.questions(questions.length)}</h2>
       <ul className="list">
         {questions.map((question) => (
-          <li key={`${question.run_id}-${question.row_number}`} className="vst">
+          <li key={`${question.run_id}-${question.row_number}`} className="stack compactStack">
             <h3>{t.isItYours(question.ends)}</h3>
             {question.accounts.map((account) => (
-              <p key={account.account_id} className="soft">
+              <p key={account.account_id} className="muted">
                 {t.paymentsMatch(
                   account.count,
                   question.payee,
@@ -24,11 +24,11 @@ export function Questions({ t, questions, canAnswer, failed }) {
                 )}
               </p>
             ))}
-            <p className="soft">{t.twice}</p>
+            <p className="muted">{t.twice}</p>
             {canAnswer ? (
-              <div className="row">
+              <div className="buttonRow">
                 {question.accounts.map((account) => (
-                  <Link key={account.account_id} className="button" href={confirmHref(question, account.account_id)}>
+                  <Link key={account.account_id} className="ghostButton" href={confirmHref(question, account.account_id)}>
                     {t.yes(account.account_id)}
                   </Link>
                 ))}

@@ -507,6 +507,56 @@ def test_smoke_cancellation_during_build_settles_build_and_backend_groups(
     backend.wait(timeout=2)
 
 
+def test_smoke_cleanup_finds_a_child_started_while_the_launcher_got_its_group(
+    tmp_path: Path,
+) -> None:
+    """The launcher has no group when looked at, then gets one and starts a child."""
+    _copy_entrypoints(tmp_path)
+    ready, child_pid_file = tmp_path / "ready", tmp_path / "child.pid"
+    launcher = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import os, pathlib, signal, subprocess, sys, time\n"
+            "def stop(*_):\n"
+            "    os.setpgid(0, 0)\n"
+            "    child = subprocess.Popen(['sleep', '30'])\n"
+            "    pathlib.Path(sys.argv[2]).write_text(str(child.pid))\n"
+            "    os._exit(0)\n"
+            "signal.signal(signal.SIGTERM, stop)\n"
+            "pathlib.Path(sys.argv[1]).touch()\n"
+            "time.sleep(30)\n",
+            str(ready),
+            str(child_pid_file),
+        ],
+    )
+    # Reaped at once, as the shell that started it would.
+    threading.Thread(target=launcher.wait, daemon=True).start()
+    deadline = time.monotonic() + 5
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    try:
+        result = subprocess.run(
+            [
+                shutil.which("bash") or "/bin/bash",
+                "-c",
+                'source "$1"; dev_stop_process_group "$2" 20 20 0.2',
+                "smoke-late-group-test",
+                str(tmp_path / "tools/dev-smoke-process.sh"),
+                str(launcher.pid),
+            ],
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert not _process_is_running(int(child_pid_file.read_text()))
+    finally:
+        if child_pid_file.exists() and _process_is_running(int(child_pid_file.read_text())):
+            os.kill(int(child_pid_file.read_text()), signal.SIGKILL)
+
+
 def test_smoke_cancellation_before_setsid_settles_launcher_tree(tmp_path: Path) -> None:
     _copy_entrypoints(tmp_path)
     backend, backend_child = _start_smoke_group(tmp_path, ignore_child_term=False)

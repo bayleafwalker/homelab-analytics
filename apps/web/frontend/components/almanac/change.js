@@ -50,7 +50,7 @@ export function ChangeTable({ t, preview }) {
       <thead>
         <tr>
           <th scope="col">
-            <span className="sr">{t.figure}</span>
+            <span className="srOnly">{t.figure}</span>
           </th>
           <th scope="col" className="n">
             {t.now}

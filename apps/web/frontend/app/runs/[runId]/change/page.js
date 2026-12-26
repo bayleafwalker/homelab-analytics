@@ -54,28 +54,36 @@ export default async function ImportChangePage({ params, searchParams }) {
   const translated = refusal ? t.refusal(blockedReason, blockedByRunId) : null;
 
   return (
-    <AlmanacShell user={user} t={t} href={href} current="history">
-      <div>
-        <h1>{t.changeTitle(takeBack, run.file_name)}</h1>
-        {imported ? (
-          <p>
-            {t.action.imported} {t.when(imported.at, history.timezone)}.{" "}
-            {imported.actor ? t.by(imported.actor) : t.byUnknown}
-          </p>
-        ) : null}
-        <p>
-          {takeBack
-            ? run.file_unreadable
-              ? t.fileUnreadable
-              : t.fileKept
-            : refusal
-              ? t.cantNow
-              : t.countsAgain}
-        </p>
-      </div>
-      <div className="sheet">
+    <AlmanacShell
+      user={user}
+      t={t}
+      href={href}
+      currentPath="/runs/changes"
+      title={t.changeTitle(takeBack, run.file_name)}
+      eyebrow={t.historyTitle}
+      lede={
+        <>
+          {imported ? (
+            <div>
+              {t.action.imported} {t.when(imported.at, history.timezone)}.{" "}
+              {imported.actor ? t.by(imported.actor) : t.byUnknown}
+            </div>
+          ) : null}
+          <div>
+            {takeBack
+              ? run.file_unreadable
+                ? t.fileUnreadable
+                : t.fileKept
+              : refusal
+                ? t.cantNow
+                : t.countsAgain}
+          </div>
+        </>
+      }
+    >
+      <article className="panel section stack">
         {refusal ? (
-          <p className="alert" lang={translated ? undefined : "en"}>
+          <p className="errorBanner" lang={translated ? undefined : "en"}>
             {translated || refusal}
           </p>
         ) : null}
@@ -89,7 +97,7 @@ export default async function ImportChangePage({ params, searchParams }) {
           <BlockedByNotice blockedBy={blockedBy} reason={blockedReason} canChange words={t.files} />
         ) : null}
         {blockedBy?.can_take_back && blockedReason !== "unreadable" ? (
-          <div className="vst" data-testid="blocked-by">
+          <div className="stack compactStack" data-testid="blocked-by">
             <p>{t.takeFirst(blockedBy.file_name)}</p>
             <ImportChangeButton
               runId={blockedBy.run_id}
@@ -101,7 +109,7 @@ export default async function ImportChangePage({ params, searchParams }) {
           </div>
         ) : null}
         {calendarFailed ? <p>{calendarFailed === "updating" ? t.updating : t.unread}</p> : null}
-        <div className={`two${picture ? "" : " one"}`}>
+        <div className={picture ? "almanacColumns" : undefined}>
           {picture ? (
             <ChangePicture
               t={t}
@@ -112,7 +120,7 @@ export default async function ImportChangePage({ params, searchParams }) {
               caption={hatched ? t.hatched(hatched, takeBack) : null}
             />
           ) : null}
-          <div className="slip">
+          <div className="stack compactStack">
             {preview ? (
               <>
                 <h2>{t.will}</h2>
@@ -136,17 +144,17 @@ export default async function ImportChangePage({ params, searchParams }) {
                 })}
               </>
             ) : null}
-            <div className="row acts">
+            <div className="buttonRow">
               {preview ? (
                 <ImportChangeButton runId={run.run_id} action={action} label={verb} lang={asked} primary />
               ) : null}
-              <Link className="button" href={href("/runs/changes")}>
+              <Link className="ghostButton" href={href("/runs/changes")}>
                 {t.leaveIt}
               </Link>
             </div>
           </div>
         </div>
-      </div>
+      </article>
     </AlmanacShell>
   );
 }

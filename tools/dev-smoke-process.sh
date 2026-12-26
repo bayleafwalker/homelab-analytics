@@ -189,8 +189,17 @@ dev_stop_process_group() {
           return 1
         fi
         if [[ "$process_group" != "$pgid" ]]; then
-          dev_stop_unestablished_process "$pgid" "$term_checks" "$kill_checks" "$interval"
-          return $?
+          dev_stop_unestablished_process "$pgid" "$term_checks" "$kill_checks" "$interval" \
+            || return 1
+          # It may have got its own group meanwhile, and started a child there.
+          if dev_process_group_state "$pgid"; then
+            :
+          else
+            state=$?
+            [[ "$state" == 1 ]] && return 0
+            printf 'dev smoke cleanup error: could not inspect process group %s\n' "$pgid" >&2
+            return 1
+          fi
         fi
         if dev_process_group_state "$pgid"; then
           group_visible=1

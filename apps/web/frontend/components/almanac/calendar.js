@@ -93,7 +93,7 @@ export function Calendar({ t, view, currency, chosen, hrefFor, parts, caption })
           {t.weekdaysShort.map((short, index) => (
             <th key={short} scope="col" className={index === 6 ? "red" : undefined} abbr={t.weekdays[index]}>
               <span aria-hidden="true">{short}</span>
-              <span className="sr">{t.weekdays[index]}</span>
+              <span className="srOnly">{t.weekdays[index]}</span>
             </th>
           ))}
         </tr>
@@ -102,7 +102,7 @@ export function Calendar({ t, view, currency, chosen, hrefFor, parts, caption })
         {weeksOf(view.days).map((week) => (
           <tr key={week.find(Boolean).date}>
             <th scope="row" className="wk">
-              <span className="sr">{t.week} </span>
+              <span className="srOnly">{t.week} </span>
               {weekOf(week.find(Boolean).date)}
             </th>
             {week.map((day, index) => {
@@ -130,7 +130,7 @@ export function Calendar({ t, view, currency, chosen, hrefFor, parts, caption })
                   ) : (
                     <>
                       <span className="day">{inside}</span>
-                      <span className="sr">{label}</span>
+                      <span className="srOnly">{label}</span>
                     </>
                   )}
                 </td>
@@ -162,7 +162,7 @@ export function CalendarKey({ t, view, currency, hatched, chosen }) {
     ],
     money.some((found) => found.moveOnly) && ["move", <i key="m" className="move" />],
     view.days.some((day) => day.date === view.today) && ["today", <i key="m" className="chip bar" />],
-    ["holiday", <b key="m" className="num red">7</b>],
+    ["holiday", <b key="m" className="numMono red">7</b>],
     view.days.some((day) => day.date === chosen) && ["chosen", <i key="m" className="chip chosen" />],
     states.has("known") && ["all", <i key="m" className="chip all" />],
     states.has("some") && ["some", <i key="m" className="chip some" />],
