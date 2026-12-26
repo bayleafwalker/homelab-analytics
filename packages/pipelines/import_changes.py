@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from contextlib import suppress
 from datetime import date
-from types import SimpleNamespace
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
@@ -34,7 +33,7 @@ from packages.domains.finance.pipelines.transaction_recompute import (
     write_import_mark,
 )
 from packages.pipelines.account_overlap import books_accounts
-from packages.pipelines.almanac_reporting import read_household
+from packages.pipelines.almanac_reporting import household_of
 from packages.pipelines.household_packages import (
     BUILTIN_TRANSFORMATION_PACKAGE_SPECS,
     get_builtin_transformation_package_spec,
@@ -316,9 +315,7 @@ def preview_import_change(
             }
 
         def calendar() -> tuple[Household, dict[tuple[date, str], tuple[Any, Any]]]:
-            live = SimpleNamespace(get_account_coverage=lambda: live_coverage(store))
-            household = read_household(cast(Any, live), cast(Any, metadata_repository), zone)
-            return household, live_day_sums(store)
+            return household_of(live_coverage(store), zone), live_day_sums(store)
 
         with suppress(_Undo), store.atomic():
             taken_back = import_state(metadata_repository).taken_back

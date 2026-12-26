@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from packages.domains.finance.pipelines.almanac_coverage import FileName
+from packages.domains.finance.pipelines.almanac_coverage import stated_period
 from packages.domains.finance.pipelines.almanac_figures import (
     Held,
     Household,
@@ -21,6 +21,8 @@ from packages.domains.finance.pipelines.almanac_figures import (
 
 D = date.fromisoformat
 TODAY = D("2026-12-26")
+#: A landing day late enough to cut nothing off.
+_LATE = D("2027-06-01")
 
 
 def _row(
@@ -47,9 +49,9 @@ def _household(
                 if r.account_id == account and r.currency == currency
             )
             held.append(
-                Held(str(index), account.lower(), account, D(start), D(end), currency, spends)
+                Held(str(index), account.lower(), account, D(start), D(end), None, _LATE, currency, spends)
             )
-    return Household(held, {})
+    return Household(held)
 
 
 def _view(household: Household, rows: list[Row], month: str, today: date = TODAY) -> dict:
@@ -121,7 +123,7 @@ def test_a_month_no_account_of_that_currency_knows_has_no_figure() -> None:
 
 
 def test_an_empty_install_has_no_figures() -> None:
-    view = _view(Household([], {}), [], "2026-12")
+    view = _view(Household([]), [], "2026-12")
     assert (view["accounts"], view["currencies"], view["totals"], view["months"]) == (
         [], [], {}, {},
     )
@@ -231,8 +233,8 @@ def test_handover_now_after_joint_is_brought_in() -> None:
 
 def test_the_periods_and_basis_of_every_account_are_told() -> None:
     household = Household(
-        [Held("1", "current", "Current", D("2026-01-05"), D("2026-01-20"), "EUR", True)],
-        {"1": [FileName("x20260101-20260131.csv", D("2026-02-02"))]},
+        [Held("1", "current", "Current", D("2026-01-05"), D("2026-01-20"),
+              stated_period("x20260101-20260131.csv"), D("2026-02-02"), "EUR", True)]
     )
     (account,) = _view(household, [], "2026-01")["accounts"]
     assert account == {
@@ -266,11 +268,10 @@ def test_a_gap_in_the_previous_stretch_leaves_an_account_out() -> None:
     rows = [*_spending("Current", "-10"), *_spending("Joint", "-7")]
     household = Household(
         [
-            Held("1", "current", "Current", D("2026-11-01"), D("2026-12-18"), "EUR", True),
-            Held("2", "joint", "Joint", D("2026-11-01"), D("2026-11-05"), "EUR", True),
-            Held("3", "joint", "Joint", D("2026-11-20"), D("2026-12-18"), "EUR", True),
-        ],
-        {},
+            Held("1", "current", "Current", D("2026-11-01"), D("2026-12-18"), None, _LATE, "EUR", True),
+            Held("2", "joint", "Joint", D("2026-11-01"), D("2026-11-05"), None, _LATE, "EUR", True),
+            Held("3", "joint", "Joint", D("2026-11-20"), D("2026-12-18"), None, _LATE, "EUR", True),
+        ]
     )
     assert _view(household, rows, "2026-12")["comparison"]["EUR"]["accounts"] == ["Current"]
 
@@ -280,3 +281,28 @@ def test_a_whole_month_is_compared_with_the_whole_month_before() -> None:
     household = _household({"Current": "2026-12-18"}, rows)
     compared = _view(household, rows, "2026-11")["comparison"]["EUR"]
     assert (compared["previous_to"], compared["previous_out"]) == (D("2026-10-31"), 9)
+
+
+def test_a_day_with_a_booking_no_file_had_seen_is_partly_known() -> None:
+    rows = [_row("2026-12-01", "-1"), _row("2026-12-20", "-700")]
+    household = Household(
+        [Held("1", "current", "Current", D("2026-12-01"), D("2026-12-20"), None,
+              D("2026-12-10"), "EUR", True)]
+    )
+    view = _view(household, rows, "2026-12")
+    assert [_day(view, f"2026-12-{d:02d}")["state"] for d in (9, 10, 20)] == [
+        "known", "none", "some",
+    ]
+    assert _day(view, "2026-12-20")["figures"]["EUR"]["out"] == 700
+    assert day_view(household, rows, D("2026-12-20"), TODAY, {})["state"] == "some"
+
+
+def test_a_month_that_ends_where_the_rows_end_is_not_complete() -> None:
+    rows = [_row("2026-11-30", "-1")]
+    ends_at_its_rows = _household({"Current": "2026-11-30"}, rows)
+    assert _view(ends_at_its_rows, rows, "2026-11")["totals"]["EUR"]["complete"] is False
+    stated = Household(
+        [Held("1", "current", "Current", D("2026-11-30"), D("2026-11-30"),
+              stated_period("a20261101-20261130.csv"), D("2026-12-05"), "EUR", True)]
+    )
+    assert _view(stated, rows, "2026-11")["totals"]["EUR"]["complete"] is True

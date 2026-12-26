@@ -1505,6 +1505,26 @@
         "title": "AlmanacMonthResponse",
         "type": "object"
       },
+      "AlmanacUpdatingResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": "calendar_updating",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "AlmanacUpdatingResponse",
+        "type": "object"
+      },
       "AnswerConfidenceSummary": {
         "additionalProperties": false,
         "properties": {
@@ -23729,6 +23749,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlmanacUpdatingResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Get Almanac Day"
@@ -23775,6 +23805,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlmanacUpdatingResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Get Almanac Month"

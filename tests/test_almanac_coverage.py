@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -10,7 +11,6 @@ import pytest
 from packages.domains.finance.pipelines.almanac_coverage import (
     ROWS,
     STATED,
-    FileName,
     FileRows,
     Period,
     coverage,
@@ -23,12 +23,24 @@ from packages.shared.household_time import local_date
 D = date.fromisoformat
 
 
+#: The landing day of a file whose test is not about it.
+_LATE = "2027-06-01"
+
+
 def _rows(run: str | None, first: str, last: str, account: str = "Current") -> FileRows:
-    return FileRows(run, account.lower(), account, D(first), D(last))
+    return FileRows(run, account.lower(), account, D(first), D(last), None, D(_LATE))
 
 
-def _file(name: str, landed: str) -> FileName:
-    return FileName(name, D(landed))
+def _file(name: str, landed: str) -> tuple[str, str]:
+    return name, landed
+
+
+def _named(row: FileRows, file: tuple[str, str]) -> FileRows:
+    return replace(row, stated=stated_period(file[0]), landed=D(file[1]))
+
+
+def _with(rows: list[FileRows], files: dict[str, tuple[str, str]]) -> list[FileRows]:
+    return [_named(r, files[r.run_id]) if r.run_id in files else r for r in rows]
 
 
 def _period(start: str, end: str, basis: str) -> Period:
@@ -64,32 +76,46 @@ _JAN = "a20260101-20260131.csv"
         # A row outside the stated period: the name is not believed.
         (("2025-12-31", "2026-01-20"), _JAN, "2026-02-03", ("2025-12-31", "2026-01-20", ROWS)),
         (("2026-01-05", "2026-02-01"), _JAN, "2026-02-03", ("2026-01-05", "2026-02-01", ROWS)),
-        # Landed on the last stated day: up to the day before.
+        # Landed on the last stated day: up to the day before, whatever its rows say.
         (("2026-01-05", "2026-01-20"), _JAN, "2026-01-31", ("2026-01-01", "2026-01-30", STATED)),
-        # ... but never less than the last row.
-        (("2026-01-05", "2026-01-31"), _JAN, "2026-01-31", ("2026-01-01", "2026-01-31", ROWS)),
-        (("2026-01-05", "2026-01-30"), _JAN, "2026-01-31", ("2026-01-01", "2026-01-30", STATED)),
+        (("2026-01-05", "2026-01-31"), _JAN, "2026-01-31", ("2026-01-01", "2026-01-30", STATED)),
         # The end is later than the landing day: not stated.
         (("2026-01-05", "2026-01-20"), _JAN, "2026-01-30", ("2026-01-05", "2026-01-20", ROWS)),
         (("2026-01-05", "2026-01-20"), "export.csv", "2026-02-03",
          ("2026-01-05", "2026-01-20", ROWS)),
+        # A booking dated ahead shows nothing about the days it has not seen.
+        (("2026-01-05", "2027-01-31"), "export.csv", "2026-02-03",
+         ("2026-01-05", "2026-02-02", ROWS)),
+        (("2026-01-05", "2026-02-03"), "export.csv", "2026-02-03",
+         ("2026-01-05", "2026-02-02", ROWS)),
+        (("2026-02-03", "2027-01-31"), "export.csv", "2026-02-03", None),
+        # Five years can be stated; longer is more likely a typed year.
+        (("2025-01-05", "2025-01-20"), "a20210101-20251231.csv", "2026-02-03",
+         ("2021-01-01", "2025-12-31", STATED)),
+        (("2025-01-05", "2025-01-20"), "a20210101-20260101.csv", "2026-02-03",
+         ("2025-01-05", "2025-01-20", ROWS)),
     ],
 )
 def test_period_of_one_file(
-    rows: tuple[str, str], name: str, landed: str, expected: tuple[str, str, str]
+    rows: tuple[str, str], name: str, landed: str, expected: tuple[str, str, str] | None
 ) -> None:
-    assert file_period(D(rows[0]), D(rows[1]), _file(name, landed)) == _period(*expected)
+    found = file_period(D(rows[0]), D(rows[1]), stated_period(name), D(landed))
+    assert found == (None if expected is None else _period(*expected))
 
 
-def test_a_file_without_a_run_record_counts_by_its_rows() -> None:
-    assert file_period(D("2026-01-05"), D("2026-01-20"), None) == _period(
-        "2026-01-05", "2026-01-20", ROWS
-    )
+def _periods(
+    rows: list[FileRows], files: dict[str, tuple[str, str]]
+) -> dict[str, list[Period]]:
+    return {a.name: list(a.periods) for a in coverage(_with(rows, files))}
 
 
-def _periods(rows: list[FileRows], files: dict[str, FileName]) -> dict[str, list[Period]]:
-    named = {run: [name] for run, name in files.items()}
-    return {a.name: list(a.periods) for a in coverage(rows, named)}
+def test_a_file_with_several_accounts_stops_before_its_landing_day_too() -> None:
+    rows = [_rows("1", "2026-01-05", "2027-01-10"), _rows("1", "2026-03-01", "2026-03-02", "Joint")]
+    assert _periods(rows, {"1": _file("a.csv", "2026-02-01")}) == {
+        "Current": [_period("2026-01-05", "2026-01-31", ROWS)],
+        # Known on no day, and still an account of the household.
+        "Joint": [],
+    }
 
 
 @pytest.mark.parametrize(
@@ -149,7 +175,7 @@ def _periods(rows: list[FileRows], files: dict[str, FileName]) -> dict[str, list
     ],
 )
 def test_periods_join(
-    rows: list[FileRows], files: dict[str, FileName], expected: list[Period]
+    rows: list[FileRows], files: dict[str, tuple[str, str]], expected: list[Period]
 ) -> None:
     assert _periods(rows, files)["Current"] == expected
 
@@ -163,16 +189,12 @@ def test_a_file_in_several_currencies_is_one_account() -> None:
 
 def test_another_case_or_spacing_is_the_same_account() -> None:
     rows = [
-        FileRows("1", "joint account", "joint  account", D("2026-01-01"), D("2026-01-05")),
-        FileRows("2", "joint account", "Joint Account", D("2026-01-06"), D("2026-01-09")),
+        FileRows("1", "joint account", "joint  account", D("2026-01-01"), D("2026-01-05"),
+                 None, D(_LATE)),
+        FileRows("2", "joint account", "Joint Account", D("2026-01-06"), D("2026-01-09"),
+                 None, D(_LATE)),
     ]
-    assert [(a.name, len(a.periods)) for a in coverage(rows, {})] == [("Joint Account", 1)]
-
-
-def test_a_second_copy_of_the_same_file_states_a_later_end() -> None:
-    names = {"1": [_file(_JAN, "2026-02-03"), _file("a20260101-20260228.csv", "2026-03-02")]}
-    (account,) = coverage([_rows("1", "2026-01-05", "2026-01-20")], names)
-    assert account.periods == (_period("2026-01-01", "2026-02-28", STATED),)
+    assert [(a.name, len(a.periods)) for a in coverage(rows)] == [("Joint Account", 1)]
 
 
 def _household() -> list:
@@ -182,8 +204,7 @@ def _household() -> list:
             _rows("1", "2026-01-01", "2026-12-18"),
             _rows("2", "2026-01-01", "2026-11-30", "Joint"),
             _rows("3", "2026-01-01", "2026-12-19", "Savings"),
-        ],
-        {},
+        ]
     )
 
 
@@ -211,8 +232,7 @@ def test_a_missing_account_says_until_and_from_when_it_is_known() -> None:
             _rows("1", "2026-01-01", "2026-01-10"),
             _rows("2", "2026-02-01", "2026-02-10"),
             _rows("3", "2026-01-01", "2026-03-01", "Joint"),
-        ],
-        {},
+        ]
     )
     _, (gap,) = day_state(accounts, D("2026-01-20"), D("2026-12-26"))
     assert (gap.known_to, gap.known_to_basis, gap.known_from) == (
@@ -222,13 +242,13 @@ def test_a_missing_account_says_until_and_from_when_it_is_known() -> None:
     assert (ended.known_to, ended.known_from) == (D("2026-02-10"), None)
 
 
-def test_today_is_known_only_if_a_file_reaches_it() -> None:
+def test_the_landing_day_is_never_known() -> None:
     today = D("2026-01-31")
-    stated = coverage([_rows("1", "2026-01-05", "2026-01-20")], {"1": [_file(_JAN, "2026-01-31")]})
-    assert day_state(stated, today, today)[0] == "none"
-    assert day_state(stated, D("2026-01-30"), today)[0] == "known"
-    by_rows = coverage([_rows("1", "2026-01-05", "2026-01-31")], {})
-    assert day_state(by_rows, today, today)[0] == "known"
+    stated = coverage(_with([_rows("1", "2026-01-05", "2026-01-20")], {"1": (_JAN, "2026-01-31")}))
+    by_rows = coverage(_with([_rows("1", "2026-01-05", "2026-01-31")], {"1": ("a", "2026-01-31")}))
+    for accounts in (stated, by_rows):
+        assert day_state(accounts, today, today)[0] == "none"
+        assert day_state(accounts, D("2026-01-30"), today)[0] == "known"
 
 
 def test_no_account_means_nothing_is_known() -> None:
@@ -247,5 +267,5 @@ def test_no_account_means_nothing_is_known() -> None:
 )
 def test_the_landing_day_is_the_households(landed_utc: str, end: str) -> None:
     landed = local_date(datetime.fromisoformat(landed_utc), ZoneInfo("Europe/Helsinki"))
-    period = file_period(D("2026-01-05"), D("2026-01-20"), FileName(_JAN, landed))
+    period = file_period(D("2026-01-05"), D("2026-01-20"), stated_period(_JAN), landed)
     assert period.end == D(end)

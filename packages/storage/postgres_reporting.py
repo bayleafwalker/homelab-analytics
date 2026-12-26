@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from typing import Any
 
-from psycopg import sql
+from psycopg import IsolationLevel, sql
 from psycopg.rows import dict_row
 
 from packages.storage.postgres_support import (
@@ -103,6 +104,46 @@ class PostgresReportingStore:
             if values:
                 with connection.cursor() as cursor:
                     cursor.executemany(insert_sql, values)
+
+    def replace_together(
+        self,
+        name: str,
+        tables: Callable[
+            [], Iterable[tuple[str, list[tuple[str, str]], list[dict[str, Any]]]]
+        ],
+    ) -> None:
+        """Replace several tables in one transaction, one writer at a time.
+
+        ``tables`` is read under the lock, so an older read cannot be written
+        last. Rows are deleted, not truncated: a truncated table looks empty to
+        a reader whose snapshot is older.
+        """
+        with self._connect() as connection:
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"{self.schema}.{name}",)
+            )
+            for table_name, columns, rows in tables():
+                table_name = validate_identifier(table_name, kind="table")
+                names = [validate_identifier(c, kind="column") for c, _ in columns]
+                ddl = ", ".join(f"{c} {_postgres_dtype(dtype)}" for c, dtype in columns)
+                connection.execute(f"CREATE TABLE IF NOT EXISTS {table_name} ({ddl})")
+                connection.execute(f"DELETE FROM {table_name}")
+                if rows:
+                    with connection.cursor() as cursor:
+                        cursor.executemany(
+                            f"INSERT INTO {table_name} ({', '.join(names)}) "
+                            f"VALUES ({', '.join('%s' for _ in names)})",
+                            [[row.get(c) for c in names] for row in rows],
+                        )
+
+    def fetch_together(
+        self, queries: list[tuple[str, list[Any]]]
+    ) -> list[list[dict[str, Any]]]:
+        """Run the queries against one snapshot."""
+        with self._connect(row_factory=dict_row) as connection:
+            connection.commit()
+            connection.isolation_level = IsolationLevel.REPEATABLE_READ
+            return [list(connection.execute(q, params).fetchall()) for q, params in queries]
 
     def fetchall_dicts(
         self,

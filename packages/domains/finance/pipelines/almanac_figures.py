@@ -15,8 +15,10 @@ from decimal import Decimal
 from typing import Any
 
 from packages.domains.finance.pipelines.almanac_coverage import (
+    NONE,
+    ROWS,
+    SOME,
     Account,
-    FileName,
     FileRows,
     coverage,
     day_state,
@@ -56,10 +58,8 @@ class Held(FileRows):
 class Household:
     """Every account with rows, what is known of each, and in which currencies."""
 
-    def __init__(
-        self, held: Sequence[Held], names: Mapping[str, Sequence[FileName]]
-    ) -> None:
-        self.accounts: list[Account] = coverage(held, names)
+    def __init__(self, held: Sequence[Held]) -> None:
+        self.accounts: list[Account] = coverage(held)
         self.holders: dict[str, set[str]] = defaultdict(set)
         self.spenders: dict[str, set[str]] = defaultdict(set)
         for item in held:
@@ -182,7 +182,12 @@ def _month(
         "accounts_whole": whole,
         "accounts_partly": partly,
         "accounts_total": total,
-        "complete": last < today and whole == total > 0,
+        # Rows that stop on the last day do not show that the day was over.
+        "complete": last < today
+        and whole == total > 0
+        and not any(
+            p.end == last and p.basis == ROWS for a in household.accounts for p in a.periods
+        ),
     }
 
 
@@ -247,9 +252,11 @@ def _account_periods(household: Household) -> list[dict[str, Any]]:
 
 
 def _day(
-    household: Household, day: date, today: date, holidays: Holidays
+    household: Household, day: date, today: date, holidays: Holidays, *, booked: bool
 ) -> dict[str, Any]:
     state, missing = day_state(household.accounts, day, today)
+    if booked and state == NONE:
+        state = SOME  # A day with bookings is never shown as one nothing is known of.
     return {
         "date": day,
         "state": state,
@@ -288,7 +295,7 @@ def month_view(
         "currencies": household.currencies,
         "days": [
             {
-                **_day(household, day, today, holidays),
+                **_day(household, day, today, holidays, booked=day in days),
                 "figures": {
                     currency: figures.as_dict()
                     for currency, figures in sorted(days.get(day, {}).items())
@@ -348,7 +355,7 @@ def day_view(
         key=lambda r: (r.own_move, -abs(r.amount), r.currency, r.account_key, r.payee, r.amount),
     )
     return {
-        **_day(household, day, today, holidays),
+        **_day(household, day, today, holidays, booked=bool(found)),
         "today": today,
         "count": len(found),
         "rows": [

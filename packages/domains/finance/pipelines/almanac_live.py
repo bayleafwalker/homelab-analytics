@@ -6,9 +6,9 @@ from datetime import date
 from typing import Any
 
 from packages.domains.finance.pipelines.almanac_marts import (
-    _COVERAGE_SOURCE,
-    _TRANSACTION_SOURCE,
     ACCOUNT_COVERAGE_ORDER,
+    COVERAGE_SOURCE,
+    TRANSACTION_SOURCE,
 )
 from packages.domains.finance.pipelines.own_number_links import (
     account_identity,
@@ -23,7 +23,7 @@ from packages.storage.duckdb_store import DuckDBStore
 
 def live_coverage(store: DuckDBStore) -> list[dict[str, Any]]:
     """``mart_account_coverage`` as it would be now, inside a change too."""
-    return store.fetchall_dicts(f"{_COVERAGE_SOURCE} ORDER BY {ACCOUNT_COVERAGE_ORDER}")
+    return store.fetchall_dicts(f"{COVERAGE_SOURCE} ORDER BY {ACCOUNT_COVERAGE_ORDER}")
 
 
 def live_day_sums(store: DuckDBStore) -> dict[tuple[date, str], tuple[Any, Any]]:
@@ -35,7 +35,7 @@ def live_day_sums(store: DuckDBStore) -> dict[tuple[date, str], tuple[Any, Any]]
             "SELECT booked_at, currency, "
             "coalesce(sum(amount) FILTER (WHERE amount > 0), 0) AS money_in, "
             "coalesce(-sum(amount) FILTER (WHERE amount < 0), 0) AS money_out "
-            f"FROM ({_TRANSACTION_SOURCE}) WHERE NOT own_move GROUP BY ALL"
+            f"FROM ({TRANSACTION_SOURCE}) WHERE NOT own_move GROUP BY ALL"
         )
     }
 

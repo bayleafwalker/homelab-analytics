@@ -27,6 +27,7 @@ from packages.pipelines.account_overlap import (
     own_file_refusal,
     read_stored_files,
 )
+from packages.pipelines.almanac_reporting import catch_up_almanac
 from packages.pipelines.import_changes import (
     can_be_taken_back,
     preview_import_change,
@@ -86,12 +87,18 @@ class ImportChanges:
         self._runs = service.metadata_repository
         self._transformation = transformation_service
         self._reporting = reporting_service
+        # A substitute that only publishes has no calendar to keep current.
+        self._calendar = (
+            reporting_service if hasattr(reporting_service, "calendar_behind") else None
+        )
         self._unfinished = unfinished_imports
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._thread_lock = threading.Lock()
         self._more_to_settle = False
+        if self._calendar is not None:
+            self._calendar.on_calendar_lag = self._continue_later
 
     # -- changing ----------------------------------------------------------
 
@@ -233,9 +240,15 @@ class ImportChanges:
             # Likewise the rows of files that an earlier release loaded.
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
             reopen_stale_figures(self._transformation, self._runs)
-            return settle_import_changes(self._transformation, self._reporting, self._runs)
+            updated = settle_import_changes(self._transformation, self._reporting, self._runs)
+            self._catch_up_calendar()
+            return updated
         finally:
             self._lock.release()
+
+    def _catch_up_calendar(self) -> None:
+        if self._calendar is not None and self._calendar.calendar_lags:
+            catch_up_almanac(self._transformation, self._calendar)
 
     def follow(self) -> bool:
         """Bring the figures up to a change that was just recorded."""
@@ -283,8 +296,20 @@ class ImportChanges:
     def start(self) -> None:
         """Finish what an earlier process was stopped in; never fails."""
         self._stopped.clear()
-        if self._transformation is not None and import_state(self._runs).seq:
+        if self._transformation is None:
+            return
+        if self._calendar is not None:
+            # Until looked at: an upgrade or an older release may have left it behind.
+            self._calendar.calendar_behind(retry=False)
+        if import_state(self._runs).seq:
             self._settle_or_continue_later()
+            return
+        try:
+            with self._lock:
+                self._catch_up_calendar()
+        except Exception:
+            logger.warning("calendar not current yet; trying again", exc_info=True)
+            self._continue_later()
 
     def stop(self) -> None:
         self._stopped.set()
