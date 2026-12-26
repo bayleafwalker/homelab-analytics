@@ -338,7 +338,11 @@ def _start_smoke_group(
         f"ready = pathlib.Path({str(child_ready_file)!r}); "
         "deadline = time.monotonic() + 5; "
         "exec('while not ready.exists() and time.monotonic() < deadline: time.sleep(0.01)'); "
-        f"pathlib.Path({str(child_pid_file)!r}).write_text(str(child.pid)); "
+        "assert ready.exists(), 'child did not become ready'; "
+        f"pid_file = pathlib.Path({str(child_pid_file)!r}); "
+        # Publish only after the complete PID is written and the child has set its signal handler.
+        "pid_tmp = pid_file.with_suffix('.tmp'); pid_tmp.write_text(str(child.pid)); "
+        "pid_tmp.replace(pid_file); "
         "signal.signal(signal.SIGTERM, signal.SIG_DFL); time.sleep(120)"
     )
     process = subprocess.Popen(
@@ -347,11 +351,20 @@ def _start_smoke_group(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    deadline = time.monotonic() + 5
-    while not child_pid_file.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert child_pid_file.exists(), "smoke process group did not create its child"
-    return process, int(child_pid_file.read_text())
+    try:
+        deadline = time.monotonic() + 5
+        while not child_pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert child_pid_file.exists(), "smoke process group did not create its child"
+        return process, int(child_pid_file.read_text())
+    except BaseException:
+        # Failed startup still owns the new session, including descendants ignoring SIGTERM.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=2)
+        raise
 
 
 def _process_is_running(pid: int) -> bool:
@@ -469,7 +482,8 @@ def test_smoke_cancellation_during_build_settles_build_and_backend_groups(
         'source "$1"; backend_pid="$2"; '
         'dev_smoke_install_traps; '
         'dev_smoke_launch "$3" "$4" "$5" http://127.0.0.1:1 sleep 30 & '
-        'build_pid=$!; printf "%s\\n" "$build_pid" > "$6"; wait "$build_pid"'
+        'build_pid=$!; printf "%s\\n" "$build_pid" > "$6.tmp"; '
+        'mv "$6.tmp" "$6"; wait "$build_pid"'
     )
     manager = subprocess.Popen(
         [
@@ -521,7 +535,10 @@ def test_smoke_cleanup_finds_a_child_started_while_the_launcher_got_its_group(
             "def stop(*_):\n"
             "    os.setpgid(0, 0)\n"
             "    child = subprocess.Popen(['sleep', '30'])\n"
-            "    pathlib.Path(sys.argv[2]).write_text(str(child.pid))\n"
+            "    pid_file = pathlib.Path(sys.argv[2])\n"
+            "    pid_tmp = pid_file.with_suffix('.tmp')\n"
+            "    pid_tmp.write_text(str(child.pid))\n"
+            "    pid_tmp.replace(pid_file)\n"
             "    os._exit(0)\n"
             "signal.signal(signal.SIGTERM, stop)\n"
             "pathlib.Path(sys.argv[1]).touch()\n"
@@ -577,9 +594,11 @@ def test_smoke_cancellation_before_setsid_settles_launcher_tree(tmp_path: Path) 
     fake_setsid = fake_bin / "setsid"
     fake_setsid.write_text(
         "#!/usr/bin/env bash\n"
-        f"printf '%s\\n' \"$$\" > {str(launch_started)!r}\n"
+        f"printf '%s\\n' \"$$\" > {str(launch_started.with_suffix('.tmp'))!r}\n"
+        f"mv {str(launch_started.with_suffix('.tmp'))!r} {str(launch_started)!r}\n"
         "bash -c 'trap \"\" TERM; exec sleep 120' & child=$!\n"
-        f"printf '%s\\n' \"$child\" > {str(sleep_pid_file)!r}\n"
+        f"printf '%s\\n' \"$child\" > {str(sleep_pid_file.with_suffix('.tmp'))!r}\n"
+        f"mv {str(sleep_pid_file.with_suffix('.tmp'))!r} {str(sleep_pid_file)!r}\n"
         "wait \"$child\"\n"
         f"while [[ ! -e {str(release)!r} ]]; do sleep 0.05; done\n"
         f"exec {real_setsid!r} \"$@\"\n"
@@ -587,11 +606,12 @@ def test_smoke_cancellation_before_setsid_settles_launcher_tree(tmp_path: Path) 
     fake_setsid.chmod(0o755)
     manager_script = (
         "python3 -c 'import signal,time; signal.signal(signal.SIGHUP,signal.SIG_IGN); time.sleep(120)' 2>/dev/null & "
-        'guard_pid=$!; printf "%s\\n" "$guard_pid" > "$7"; '
+        'guard_pid=$!; printf "%s\\n" "$guard_pid" > "$7.tmp"; mv "$7.tmp" "$7"; '
         'source "$1"; backend_pid="$2"; '
         'dev_smoke_install_traps; '
         'dev_smoke_launch "$3" "$4" "$5" http://127.0.0.1:1 sleep 30 & '
-        'build_pid=$!; printf "%s\\n" "$build_pid" > "$6"; wait "$build_pid"'
+        'build_pid=$!; printf "%s\\n" "$build_pid" > "$6.tmp"; '
+        'mv "$6.tmp" "$6"; wait "$build_pid"'
     )
     with manager_log.open("wb") as manager_output:
         manager = subprocess.Popen(
