@@ -1422,10 +1422,8 @@ th {
   font-family: inherit;
 }
 
-@media (min-width: 601px) {
-  .retroTable .figure {
-    white-space: nowrap;
-  }
+.retroTable .figure {
+  white-space: nowrap;
 }
 
 @media (max-width: 600px) {
