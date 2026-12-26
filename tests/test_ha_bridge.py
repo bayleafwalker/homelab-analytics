@@ -1,13 +1,13 @@
 """Tests for HaBridgeWorker — WebSocket bridge event handling and status.
 
-These tests exercise the synchronous parts of the bridge (event handler,
-status reporting, WS URL construction) without requiring a live HA instance
-or a real WebSocket connection.
+No live HA instance is needed: events are handed to the bridge directly, or come
+from a WebSocket server in the test.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 import unittest
 
@@ -17,6 +17,11 @@ import websockets
 
 import packages.domains.homelab.pipelines.ha_bridge as ha_bridge
 from packages.domains.homelab.pipelines.ha_bridge import HaBridgeWorker, _ws_url_from_ha_url
+from packages.pipelines.warehouse_session import (
+    WarehouseSessionManager,
+    WarehouseSessionTransformationService,
+    build_read_only_aware_service_factory,
+)
 from packages.storage.duckdb_store import WarehouseBusyError, WarehouseInUseError
 
 
@@ -46,6 +51,18 @@ def _bridge(ingest_fn=None) -> HaBridgeWorker:
         ha_url="http://homeassistant.local:8123",
         ha_token="test-token",
     )
+
+
+def _handle(bridge: HaBridgeWorker, *messages: dict) -> None:
+    """Hand the messages to the bridge and wait until they are stored."""
+
+    async def run() -> None:
+        for message in messages:
+            bridge._handle_event(message)
+        if bridge._storing is not None:
+            await bridge._storing
+
+    asyncio.run(run())
 
 
 class WsUrlConstructionTests(unittest.TestCase):
@@ -97,7 +114,7 @@ class HandleEventTests(unittest.TestCase):
             return len(states)
 
         bridge = _bridge(fake_ingest)
-        bridge._handle_event(_make_state_changed_msg("sensor.temp", "21.5"))
+        _handle(bridge, _make_state_changed_msg("sensor.temp", "21.5"))
 
         self.assertEqual(1, len(ingested))
         self.assertEqual("sensor.temp", ingested[0]["entity_id"])
@@ -111,13 +128,13 @@ class HandleEventTests(unittest.TestCase):
             return len(states)
 
         bridge = _bridge(fake_ingest)
-        bridge._handle_event(_make_state_changed_msg())
+        _handle(bridge, _make_state_changed_msg())
         self.assertEqual(["ha_websocket"], captured)
 
     def test_last_sync_at_updated_on_event(self) -> None:
         bridge = _bridge()
         self.assertIsNone(bridge.last_sync_at)
-        bridge._handle_event(_make_state_changed_msg())
+        _handle(bridge, _make_state_changed_msg())
         self.assertIsNotNone(bridge.last_sync_at)
 
     def test_non_event_message_ignored(self) -> None:
@@ -128,7 +145,7 @@ class HandleEventTests(unittest.TestCase):
             return len(states)
 
         bridge = _bridge(fake_ingest)
-        bridge._handle_event({"type": "result", "success": True})
+        _handle(bridge, {"type": "result", "success": True})
         self.assertEqual([], ingested)
 
     def test_non_state_changed_event_type_ignored(self) -> None:
@@ -139,7 +156,7 @@ class HandleEventTests(unittest.TestCase):
             return len(states)
 
         bridge = _bridge(fake_ingest)
-        bridge._handle_event({
+        _handle(bridge, {
             "type": "event",
             "event": {"event_type": "call_service", "data": {}},
         })
@@ -153,7 +170,7 @@ class HandleEventTests(unittest.TestCase):
             return len(states)
 
         bridge = _bridge(fake_ingest)
-        bridge._handle_event({
+        _handle(bridge, {
             "type": "event",
             "event": {
                 "event_type": "state_changed",
@@ -171,8 +188,11 @@ class HandleEventTests(unittest.TestCase):
             return len(states)
 
         bridge = _bridge(fake_ingest)
-        bridge._handle_event(_make_state_changed_msg("sensor.a", "1"))
-        bridge._handle_event(_make_state_changed_msg("sensor.b", "2"))
+        _handle(
+            bridge,
+            _make_state_changed_msg("sensor.a", "1"),
+            _make_state_changed_msg("sensor.b", "2"),
+        )
 
         self.assertEqual(2, len(run_ids))
         self.assertNotEqual(run_ids[0], run_ids[1])
@@ -185,14 +205,10 @@ class HandleEventTests(unittest.TestCase):
             return len(states)
 
         bridge = _bridge(fake_ingest)
-        bridge._handle_event(
-            _make_state_changed_msg("sensor.temp", "22", attrs={"unit_of_measurement": "°C"})
+        _handle(
+            bridge, _make_state_changed_msg("sensor.temp", "22", attrs={"unit_of_measurement": "°C"})
         )
         self.assertEqual({"unit_of_measurement": "°C"}, ingested[0]["attributes"])
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestBusyWarehouse:
@@ -283,6 +299,7 @@ class TestBusyWarehouse:
                 50 - len(stored)
             ]
             bridge._handle_event(_make_state_changed_msg(state="after"))
+            await bridge._storing
             assert stored[-1] == "after"
 
         asyncio.run(run())
@@ -299,6 +316,7 @@ class TestBusyWarehouse:
                 bridge._handle_event(_make_state_changed_msg(state=state))
             assert [states[0]["state"] for _, _, states in bridge._waiting] == ["2", "3"]
             await bridge.stop()
+            assert not bridge._waiting
 
         asyncio.run(run())
         assert "HA bridge event dropped" in [r.message for r in caplog.records]
@@ -311,9 +329,9 @@ class TestBusyWarehouse:
                 raise ValueError("no such column")
             stored.append(states[0]["state"])
 
-        bridge = _bridge(ingest)
-        bridge._handle_event(_make_state_changed_msg(state="1"))
-        bridge._handle_event(_make_state_changed_msg(state="2"))
+        _handle(
+            _bridge(ingest), _make_state_changed_msg(state="1"), _make_state_changed_msg(state="2")
+        )
         assert stored == ["2"]
         assert [r.message for r in caplog.records] == ["HA bridge event error"]
 
@@ -355,3 +373,91 @@ class TestBusyWarehouse:
 
         asyncio.run(run())
         assert stored == [state]
+
+
+class TestSlowDisk:
+    """Storing one event takes seconds: health checks are answered all the same."""
+
+    def test_the_event_loop_is_free_while_an_event_is_stored(self) -> None:
+        release, started, stored = threading.Event(), threading.Event(), []
+
+        def ingest(states, **_):
+            started.set()
+            assert release.wait(10)
+            stored.append(states[0]["state"])
+
+        async def run() -> None:
+            bridge = _bridge(ingest)
+            for state in "123":
+                bridge._handle_event(_make_state_changed_msg(state=state))
+            async with asyncio.timeout(5):
+                while not started.is_set():
+                    await asyncio.sleep(0.01)
+            assert stored == []  # The loop runs, and the first event is still being stored.
+            release.set()
+            await bridge._storing
+            assert stored == ["1", "2", "3"]
+
+        asyncio.run(run())
+
+    def test_requests_come_and_go_while_the_warehouse_is_written(self, tmp_path) -> None:
+        manager = WarehouseSessionManager(
+            tmp_path / "warehouse.duckdb", build_read_only_aware_service_factory()
+        )
+        service = WarehouseSessionTransformationService(manager)
+        release, started = threading.Event(), threading.Event()
+
+        def ingest(states, **kwargs):
+            def slowly(warehouse) -> int:
+                started.set()
+                assert release.wait(10)
+                return warehouse.ingest_ha_states(states, **kwargs)
+
+            return manager.call("ingest_ha_states", slowly, write=True)
+
+        async def run() -> None:
+            bridge = _bridge(ingest)
+            bridge._handle_event(_make_state_changed_msg())
+            async with asyncio.timeout(10):
+                while not started.is_set():
+                    await asyncio.sleep(0.01)
+            begun = time.monotonic()
+            manager.begin_request()
+            manager.end_request()
+            assert time.monotonic() - begun < 1
+            release.set()
+            await bridge._storing
+
+        asyncio.run(run())
+        assert manager.mode is None  # Closed after the event: the worker gets its turn.
+        assert service.store.fetchall("SELECT state FROM fact_ha_state_change") == [("21.5",)]
+        manager.close()
+
+    @pytest.mark.parametrize("ends_in_time", [True, False])
+    def test_a_stop_waits_for_the_event_being_stored_but_not_for_long(
+        self, monkeypatch, caplog, ends_in_time: bool
+    ) -> None:
+        monkeypatch.setattr(ha_bridge, "_STOP_SECONDS", 5 if ends_in_time else 0.05)
+        release, started, stored = threading.Event(), threading.Event(), []
+
+        def ingest(states, **_):
+            started.set()
+            release.wait(0.2 if ends_in_time else 10)
+            stored.append(states[0]["state"])
+
+        async def run() -> None:
+            bridge = _bridge(ingest)
+            for state in "12":
+                bridge._handle_event(_make_state_changed_msg(state=state))
+            async with asyncio.timeout(5):
+                while not started.is_set():
+                    await asyncio.sleep(0.01)
+            begun = time.monotonic()
+            await bridge.stop()
+            assert time.monotonic() - begun < 2
+            release.set()
+
+        asyncio.run(run())
+        lost = [r.count for r in caplog.records if r.message == "HA bridge events dropped"]
+        # Each event once at most, and in order; what is not known to be stored is named.
+        assert (stored, lost) == ((["1", "2"], []) if ends_in_time else (["1"], [2]))

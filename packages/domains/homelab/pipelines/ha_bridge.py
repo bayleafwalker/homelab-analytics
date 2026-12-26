@@ -10,6 +10,8 @@ Resilience model (from architecture doc):
 - Short gap (< ``_GAP_REPLAY_SECONDS``): replay missed states via HA
   history REST endpoint before resuming the WS subscription.
 - Long gap: full state resync via ``GET /api/states``.
+- States are stored in a thread, one batch at a time and in order: on a slow disk that
+  takes seconds, and the event loop also answers requests and health checks.
 
 Configuration (via AppSettings):
     HOMELAB_ANALYTICS_HA_URL   — e.g. ``http://homeassistant.local:8123``
@@ -20,9 +22,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 import uuid
 from collections import deque
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any, Callable
 
@@ -82,6 +84,7 @@ class HaBridgeWorker:
         self._task: asyncio.Task | None = None
         self._waiting: deque[tuple[str, str, list[dict[str, Any]]]] = deque()
         self._storing: asyncio.Task | None = None
+        self._stopping = asyncio.Event()
 
         # Status fields — read by get_status()
         self.connected: bool = False
@@ -107,13 +110,15 @@ class HaBridgeWorker:
                 await self._task
             except asyncio.CancelledError:
                 pass
-        if self._storing is not None:
-            self._storing.cancel()
-            self._storing = None
+        storing = self._storing
+        if storing is not None:
+            self._stopping.set()
             # Not longer: the container is killed if the app does not stop soon.
-            end = time.monotonic() + _STOP_SECONDS
-            while self._waiting and time.monotonic() < end and self._store_next():
-                pass
+            await asyncio.wait({storing}, timeout=_STOP_SECONDS)
+            storing.cancel()
+            await asyncio.wait({storing})
+            self._storing = None
+            self._stopping.clear()
             if self._waiting:
                 logger.warning("HA bridge events dropped", extra={"count": len(self._waiting)})
                 self._waiting.clear()
@@ -232,27 +237,35 @@ class HaBridgeWorker:
         """Store states in order. While the warehouse is in use they wait here, so
         that the socket is still read: a connection that is not read breaks off."""
         self._waiting.append((source, run_id, states))
-        if self._storing is not None:
-            if len(self._waiting) > _MAX_WAITING:
-                self._waiting.popleft()
-                logger.warning("HA bridge event dropped")
-        elif not self._store_next():
-            self._storing = asyncio.create_task(self._store_when_free(), name="ha_bridge_store")
+        if len(self._waiting) > _MAX_WAITING:
+            self._waiting.popleft()
+            logger.warning("HA bridge event dropped")
+        if self._storing is None:
+            self._storing = asyncio.create_task(self._store_waiting(), name="ha_bridge_store")
 
-    async def _store_when_free(self) -> None:
+    async def _store_waiting(self) -> None:
         wait = _BACKOFF_BASE
         while self._waiting:
-            if self._store_next():
+            batch = self._waiting.popleft()
+            stored = False
+            try:
+                # A thread call for each: requests get the warehouse in between.
+                stored = await asyncio.to_thread(self._store_batch, *batch)
+            finally:
+                if not stored:  # Busy, or stopped: then it may still be stored.
+                    self._waiting.appendleft(batch)
+            if stored:
                 wait = _BACKOFF_BASE
-                await asyncio.sleep(0)  # Requests get their turn.
+            elif self._stopping.is_set():
+                return
             else:
-                await asyncio.sleep(wait)
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(self._stopping.wait(), wait)
                 wait = min(wait * 2, _BUSY_WAIT_MAX)
         self._storing = None
 
-    def _store_next(self) -> bool:
+    def _store_batch(self, source: str, run_id: str, states: list[dict[str, Any]]) -> bool:
         """False if the warehouse is in use: nothing was written then."""
-        source, run_id, states = self._waiting[0]
         try:
             self._ingest_fn(states, run_id=run_id, source_system=source)
             self.last_sync_at = datetime.now(UTC).isoformat()
@@ -260,7 +273,6 @@ class HaBridgeWorker:
             return False
         except Exception as exc:
             logger.warning("HA bridge event error", extra={"error": str(exc)})
-        self._waiting.popleft()
         return True
 
     # ------------------------------------------------------------------
