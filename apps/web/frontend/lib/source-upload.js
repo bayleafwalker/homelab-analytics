@@ -10,6 +10,7 @@ const UNKNOWN_OUTCOME_MESSAGE =
 
 const DEFAULT_MESSAGES = {
   landed: "The file landed.",
+  empty: "The file has no data rows.",
   rejected: "The file was rejected. Nothing was added to reporting.",
   duplicate: "This file was already ingested, so it was not loaded again.",
   refused: "The API refused the upload. Nothing was ingested.",
@@ -44,7 +45,7 @@ export async function requestDryRun({ file, uploadPath, sourceAssetId = "", fetc
 export function normalizeUploadOutcome(payload) {
   const known = payload && Object.hasOwn(DEFAULT_MESSAGES, String(payload.outcome));
   const run = payload?.run?.run_id ? payload.run : null;
-  const outcome = known && (payload.outcome !== "landed" || run) ? payload.outcome : "unconfirmed";
+  const outcome = known && ((payload.outcome !== "landed" && payload.outcome !== "empty") || run) ? payload.outcome : "unconfirmed";
   const message =
     outcome === payload?.outcome && typeof payload.message === "string" ? payload.message.trim() : "";
   return {

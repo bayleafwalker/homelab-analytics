@@ -9,10 +9,13 @@ import { DryRunPreview } from "@/components/dry-run-preview";
 import { describeRowUpdate, sourceUploadController } from "@/lib/source-upload";
 
 function UploadOutcome({ outcome, rowUpdate, onRefresh }) {
-  const landed = outcome.outcome === "landed";
+  const bannerClass = {
+    landed: "successBanner",
+    empty: "warnText",
+  }[outcome.outcome] || "errorBanner sourceUploadBanner";
   return (
     <div className="stack compactStack">
-      <div className={landed ? "successBanner" : "errorBanner sourceUploadBanner"}>{outcome.message}</div>
+      <div className={bannerClass}>{outcome.message}</div>
       {outcome.qualification ? <div className="warnText">{outcome.qualification}</div> : null}
       {outcome.detail && !outcome.message.includes(outcome.detail) ? (
         <div className="muted">{outcome.detail}</div>
