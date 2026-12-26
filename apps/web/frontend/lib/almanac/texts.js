@@ -162,6 +162,12 @@ const en = {
   // History
   historyTitle: "History",
   historyLead: "Every file and every answer about an account, newest first.",
+  ownError: {
+    answered: "This was already answered.",
+    changed: "This was already changed.",
+    gone: "There is no question about this payment any more.",
+    failed: "It could not be saved. Try again."
+  },
   historyEmpty: "Nothing has happened yet",
   historyEmptyLead: "Each file and answer gets a line here.",
   allRuns: "All runs, also refused files",
@@ -349,6 +355,12 @@ const fi = {
 
   historyTitle: "Historia",
   historyLead: "Jokainen tiedosto ja jokainen vastaus tileistä, uusin ensin.",
+  ownError: {
+    answered: "Tähän on jo vastattu.",
+    changed: "Tämä on jo muutettu.",
+    gone: "Tästä maksusta ei ole enää kysymystä.",
+    failed: "Tallennus ei onnistunut. Yritä uudelleen."
+  },
   historyEmpty: "Mitään ei ole vielä tapahtunut",
   historyEmptyLead: "Jokainen tiedosto ja vastaus saa tähän oman rivin.",
   allRuns: "Kaikki ajot, myös hylätyt tiedostot",

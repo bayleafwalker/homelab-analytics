@@ -250,3 +250,9 @@ html:has(.alm){scroll-padding:var(--s3) 0}
 @media (max-width:860px){.alm .amts{font-size:var(--t-least);letter-spacing:-.02em}}
 @media (max-width:860px){.alm .months tbody td,.alm .mn{white-space:nowrap}}
 @media (max-width:374px){.alm .mn small{white-space:normal}}
+/* Take back and bring back: the older buttons, in this look. */
+.alm .primaryButton,.alm .ghostButton{border-radius:0;box-shadow:none;font-weight:var(--semi);min-height:var(--tap)}
+.alm .primaryButton{background:var(--act);border-color:var(--act);color:var(--on-act)}
+.alm .ghostButton{background:var(--sheet);border:1.5px solid var(--edge);color:var(--act)}
+.alm .acts{margin-top:var(--s3)}
+.alm .pale .sq:not(:has(.doubt)),.alm .pale .move{opacity:.35}.alm .pale .key .sq{opacity:1}

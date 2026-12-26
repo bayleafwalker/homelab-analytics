@@ -32,12 +32,6 @@ function noticeCopy(notice) {
       return "Import finished. The rows are in your reports.";
     case "retry-created":
       return "Retry landed successfully. Review the new run context and source freshness signals below.";
-    case "brought-back":
-      return "Brought back. Its rows are in your figures again.";
-    case "taken-back-later":
-      return "The figures will follow in a moment.";
-    case "brought-back-later":
-      return "Brought back. The figures will follow in a moment.";
     default:
       return "";
   }

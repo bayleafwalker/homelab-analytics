@@ -25,8 +25,11 @@ export async function changeImport(request, runId, action) {
   const page = `/runs/${encodeURIComponent(runId)}`;
   if (response.ok) {
     const done = action === "take-back" ? "taken-back" : "brought-back";
-    const notice = data?.figures_updated ? done : `${done}-later`;
-    return redirectTo(`${page}?notice=${notice}`, { status: 303 });
+    const result = new URLSearchParams({ did: done });
+    if (!data?.figures_updated) result.set("later", "1");
+    const lang = String(form.get("lang") || "");
+    if (lang) result.set("lang", lang);
+    return redirectTo(`${page}/changed?${result}`, { status: 303 });
   }
   const { blocked_by_run_id: blockedBy, blocked_reason: reason } = /** @type {any} */ (error || {});
   if (reason === "unreadable" && !blockedBy) {

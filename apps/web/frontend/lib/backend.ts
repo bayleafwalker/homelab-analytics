@@ -613,9 +613,13 @@ export async function getOwnAccountPreview(runId: string, rowNumber: number, acc
   return response.ok && data ? data.months : null;
 }
 
+// Every change to a file, newest first, and the household clock to show it on.
 export async function getImportHistory() {
   const payload = await backendGet("/runs/changes");
-  return getResponseArray(payload, "entries");
+  return {
+    entries: getResponseArray(payload, "entries"),
+    timezone: getResponseField(payload, "timezone")
+  };
 }
 
 // The preview, or why the change would be refused.

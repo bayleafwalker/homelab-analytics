@@ -7,10 +7,11 @@ const ACTIONS = { taken_back: "Taken back", brought_back: "Brought back", import
  * One button. The id is made when the page is drawn, so a double click or a
  * reload of the answer is one change.
  */
-export function ImportChangeButton({ runId, action, label, primary = false }) {
+export function ImportChangeButton({ runId, action, label, primary = false, lang }) {
   return (
     <form action={`/runs/${runId}/${action}`} method="post">
       <input type="hidden" name="request_id" value={crypto.randomUUID()} />
+      {lang ? <input type="hidden" name="lang" value={lang} /> : null}
       <button className={primary ? "primaryButton inlineButton" : "ghostButton"} type="submit">
         {label}
       </button>

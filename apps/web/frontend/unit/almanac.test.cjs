@@ -46,6 +46,8 @@ function load(rel) {
 
 const { TEXTS } = load("lib/almanac/texts.js");
 const { Calendar, CalendarKey, dayLabel } = load("components/almanac/calendar.js");
+const { ChangeTable } = load("components/almanac/change.js");
+const { newlyMissing, withFileRows } = load("lib/almanac/change.js");
 const { DayPanel } = load("components/almanac/day-panel.js");
 const { knownBetween, squareOf } = load("lib/almanac/model.js");
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
@@ -126,4 +128,26 @@ test("dates and money follow the language", () => {
   assert.equal(plain(fi.money("-2", "EUR", { signed: true })), "−2,00 €");
   assert.equal(fi.dayShort("2026-12-18"), "18.12.");
   assert.equal(en.dayShort("2026-12-18"), "18 Dec");
+});
+
+test("a month nothing will be known about reads not known, never zero", () => {
+  const month = {
+    month: "2026-11", currency: "EUR", income_before: "0", income_after: "0",
+    expense_before: "40", expense_after: "0", known_before: true, known_after: false,
+    missing_before: [], missing_after: ["Current", "Joint"]
+  };
+  const html = render(ChangeTable, { t: en, preview: { months: [month] } });
+  assert.match(html, /November 2026 out<\/th><td class="n">€40\.00<\/td><td class="n"><b>not known<\/b>/);
+  assert.doesNotMatch(html, /<b>€0\.00/);
+  assert.deepEqual(newlyMissing(month, ["Joint"]), ["Current"]);
+  const other = render(ChangeTable, {
+    t: en,
+    preview: { months: [], headline: [{ label: "Budget for 2026-12", before: "730", after: "640", currency: "EUR" }] }
+  });
+  assert.match(other, /Budget for 2026-12.*€730\.00.*€640\.00/);
+});
+
+test("the picture hatches the share that is the file's", () => {
+  const days = [{ date: "2026-12-01", currency: "EUR", in_before: "4", in_after: "0", out_before: "30", out_after: "20" }];
+  assert.deepEqual(withFileRows(view, days, "EUR", false).parts, { "2026-12-01": { in: 4, out: 10 } });
 });
