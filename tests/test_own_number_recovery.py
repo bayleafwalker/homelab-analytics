@@ -65,7 +65,7 @@ def test_a_stop_anywhere_is_finished_after_a_restart(
     if not undo:
         other.answered()
     # No background thread: the process is gone.
-    monkeypatch.setattr("apps.api.import_changes.ImportChanges._continue_later", lambda self: None)
+    monkeypatch.setattr("apps.api.import_changes.ImportChanges._catch_up", lambda self: None)
     target, name = _STOPS[stop]
     if stop == "while publishing":
         original, calls = DuckPublicationStore.replace_rows, []
@@ -163,7 +163,7 @@ def test_figures_an_earlier_release_computed_are_computed_again_at_start(
 
     if stop:
         monkeypatch.setattr(
-            "apps.api.import_changes.ImportChanges._continue_later", lambda self: None
+            "apps.api.import_changes.ImportChanges._catch_up", lambda self: None
         )
         target, name = _STOPS[stop]
         _fail_once(monkeypatch, target, name, RuntimeError("killed"))
