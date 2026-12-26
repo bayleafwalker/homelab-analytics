@@ -91,7 +91,7 @@ export default async function FirstAnswerPage() {
                 <div className="eyebrow">Cashflow</div>
                 <h2>{latestCashflow?.booking_month}: Net by currency</h2>
               </div>
-              <Link className="inlineLink" href="/">
+              <Link className="inlineLink" href="/overview">
                 Full dashboard
               </Link>
             </div>

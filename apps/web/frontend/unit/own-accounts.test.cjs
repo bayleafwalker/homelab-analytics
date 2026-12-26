@@ -115,19 +115,21 @@ test("History shows each change, and offers a change on the newest only", async 
   ];
   const page = load("app/runs/changes/page.js", {
     "next/link": { __esModule: true, default: Link },
-    "@/components/app-shell": { AppShell: ({ children }) => children },
-    "@/components/take-back": { actionLabel: (a) => a, formatWhen: (at) => at },
-    "@/components/own-accounts": view,
+    "@/components/almanac/shell": { AlmanacShell: ({ children }) => children },
+    "@/lib/almanac/texts": load("lib/almanac/texts.js"),
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
-      getImportHistory: async () => [
-        { run_id: "r1", seq: 2, action: "imported", at: "2026-12-25T10:00:00Z", file_name: "a.csv" }
-      ],
+      getImportHistory: async () => ({
+        timezone: "UTC",
+        entries: [
+          { run_id: "r1", seq: 2, action: "imported", at: "2026-12-25T10:00:00Z", file_name: "a.csv" }
+        ]
+      }),
       getOwnAccounts: async () => ({ answers: [{ ...answer, taken_back: true, changes }] })
     }
   });
   const html = renderToStaticMarkup(await page.default({ searchParams: {} }));
-  const order = ["Answer taken back", "a.csv", "Answered: yours, Card"].map((t) => html.indexOf(t));
+  const order = ["Took back the answer", "a.csv", "Answered: Account ending"].map((t) => html.indexOf(t));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.equal(html.match(/<form/g).length, 1);
   assert.match(html, /action="\/review\/own-account\/a1\/bring-back"/);

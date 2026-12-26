@@ -28,6 +28,7 @@ from apps.api.routes.agent_routes import (
     publication_display_names,
     register_agent_routes,
 )
+from apps.api.routes.almanac_routes import register_almanac_routes
 from apps.api.routes.assistant_routes import register_assistant_routes
 from apps.api.routes.attention_record_routes import register_attention_record_routes
 from apps.api.routes.auth_routes import register_auth_routes
@@ -719,6 +720,7 @@ def create_app(
         transformation_service=transformation_service,
         reporting_service=reporting_service,
         unfinished_imports=unfinished_imports,
+        household_timezone=household_zone(resolved_household_timezone),
     )
 
     def respond_finishing_saved(run, *, promotion=None):
@@ -769,6 +771,7 @@ def create_app(
         serialize_run_detail=serialize_run_detail,
         build_run_response=build_run_response,
         publish_reporting=publish_reporting,
+        household_timezone=str(resolved_household_timezone),
     )
     register_config_routes(
         app,
@@ -867,6 +870,13 @@ def create_app(
         ),
         record_auth_event=record_auth_event,
         to_jsonable=to_jsonable,
+    )
+    register_almanac_routes(
+        app,
+        reporting_service=reporting_service,
+        household_timezone=household_zone(resolved_household_timezone),
+        holiday_country=container.settings.holiday_country,
+        asked=import_changes.check_calendar_soon,
     )
     register_report_routes(
         app,

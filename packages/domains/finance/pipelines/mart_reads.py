@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from packages.domains.finance.pipelines.almanac_marts import (
+    MART_ACCOUNT_COVERAGE_TABLE,
+    MART_ALMANAC_TRANSACTION_TABLE,
+    get_account_coverage,
+    get_almanac_transactions,
+)
 from packages.domains.finance.pipelines.budget_models import (
     MART_BUDGET_ENVELOPE_DRIFT_TABLE,
     MART_BUDGET_PROGRESS_CURRENT_TABLE,
@@ -72,6 +78,8 @@ FINANCE_MART_READERS: dict[str, MartReader] = {
     MART_ACCOUNT_BALANCE_TREND_TABLE: get_account_balance_trend,
     MART_SPEND_BY_WEEKDAY_HOUR_TABLE: get_spend_by_weekday_hour,
     MART_OWN_ACCOUNT_TRANSFERS_TABLE: get_own_account_transfers,
+    MART_ACCOUNT_COVERAGE_TABLE: get_account_coverage,
+    MART_ALMANAC_TRANSACTION_TABLE: get_almanac_transactions,
     MART_TRANSACTION_ANOMALIES_CURRENT_TABLE: get_transaction_anomalies_current,
     TRANSFORMATION_AUDIT_TABLE: get_transformation_audit,
     MART_SUBSCRIPTION_SUMMARY_TABLE: get_subscription_summary,

@@ -32,12 +32,6 @@ function noticeCopy(notice) {
       return "Import finished. The rows are in your reports.";
     case "retry-created":
       return "Retry landed successfully. Review the new run context and source freshness signals below.";
-    case "brought-back":
-      return "Brought back. Its rows are in your figures again.";
-    case "taken-back-later":
-      return "The figures will follow in a moment.";
-    case "brought-back-later":
-      return "Brought back. The figures will follow in a moment.";
     default:
       return "";
   }
@@ -85,6 +79,8 @@ export default async function RunDetailPage({ params, searchParams }) {
   const notice = noticeCopy(searchParams?.notice);
   const error = errorCopy(searchParams?.error);
   const contextRows = contextEntries(run.context);
+  // The household clock, so this page and History give the same times.
+  const timeZone = run.timezone;
   const retrySupported = Boolean(run.recovery?.retry_supported);
   const canChange = user.role !== "reader";
   const canRetry = retrySupported && canChange && !run.taken_back && !run.file_unreadable;
@@ -210,7 +206,7 @@ export default async function RunDetailPage({ params, searchParams }) {
                 <h2>What was done with this file</h2>
               </div>
             </div>
-            <ImportChangeList run={run} />
+            <ImportChangeList run={run} timeZone={timeZone} />
             {run.can_take_back || run.can_bring_back ? null : (
               <div className="muted">This kind of import can&apos;t be taken back yet.</div>
             )}

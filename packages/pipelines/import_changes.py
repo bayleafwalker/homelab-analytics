@@ -8,8 +8,18 @@ It repeats safely, so whatever stopped it, calling it again finishes the work.
 from __future__ import annotations
 
 from contextlib import suppress
+from datetime import date
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
+from packages.domains.finance.pipelines.almanac_coverage import knows_all
+from packages.domains.finance.pipelines.almanac_figures import (
+    Household,
+    has_figures,
+    month_bounds,
+    months_shown,
+)
+from packages.domains.finance.pipelines.almanac_live import live_coverage, live_day_sums
 from packages.domains.finance.pipelines.own_numbers import answered_since, figures_seq
 from packages.domains.finance.pipelines.scenario_service import get_latest_transaction_run_id
 from packages.domains.finance.pipelines.subscription_models import (
@@ -18,7 +28,6 @@ from packages.domains.finance.pipelines.subscription_models import (
 from packages.domains.finance.pipelines.transaction_models import (
     FACT_TRANSACTION_CURRENT_TABLE,
     INGEST_BATCH_TABLE,
-    MART_MONTHLY_CASHFLOW_TABLE,
     TRANSACTION_OBSERVATION_TABLE,
 )
 from packages.domains.finance.pipelines.transaction_recompute import (
@@ -28,6 +37,7 @@ from packages.domains.finance.pipelines.transaction_recompute import (
     write_import_mark,
 )
 from packages.pipelines.account_overlap import books_accounts
+from packages.pipelines.almanac_reporting import household_of
 from packages.pipelines.household_packages import (
     BUILTIN_TRANSFORMATION_PACKAGE_SPECS,
     get_builtin_transformation_package_spec,
@@ -279,6 +289,8 @@ def preview_import_change(
     run_id: str,
     *,
     in_force: bool,
+    zone: ZoneInfo,
+    today: date,
 ) -> dict[str, Any]:
     """Make the change in a transaction, read the result, and roll it back."""
     run = cast(Any, metadata_repository).get_run(run_id)
@@ -300,41 +312,103 @@ def preview_import_change(
             )
             return int(found[0][0])
 
-        def months() -> dict[tuple[str, str], tuple[Any, Any]]:
-            return {
-                (row["booking_month"], row["currency"]): (row["income"], row["expense"])
-                for row in store.fetchall_dicts(f"SELECT * FROM {MART_MONTHLY_CASHFLOW_TABLE}")
-            }
+        def calendar() -> tuple[Household, dict[tuple[date, str], tuple[Any, Any]]]:
+            return household_of(live_coverage(store), zone), live_day_sums(store)
 
         with suppress(_Undo), store.atomic():
             taken_back = import_state(metadata_repository).taken_back
             after_change = taken_back - {run_id} if in_force else taken_back | {run_id}
-            rows_before, months_before = rows(), months()
+            rows_before = rows()
+            calendar_before = calendar()
             recompute_transactions(store, {run_id}, after_change)
-            # Not through the service: that would record confidence as well.
-            service.publication_refresh_registry.refresh(service, (MART_MONTHLY_CASHFLOW_TABLE,))
-            rows_after, months_after = rows(), months()
+            rows_after = rows()
             nothing = (0, 0)
+            (before, days_before), (after, days_after) = calendar_before, calendar()
+            names = before.names | after.names
             result = {
+                "accounts_gone": sorted(names[key] for key in before.names.keys() - after.names),
+                "accounts_added": sorted(names[key] for key in after.names.keys() - before.names),
+                "days": [
+                    {
+                        "date": day.isoformat(),
+                        "currency": currency,
+                        "in_before": str(days_before.get((day, currency), nothing)[0]),
+                        "in_after": str(days_after.get((day, currency), nothing)[0]),
+                        "out_before": str(days_before.get((day, currency), nothing)[1]),
+                        "out_after": str(days_after.get((day, currency), nothing)[1]),
+                    }
+                    for day, currency in sorted(days_before.keys() | days_after.keys())
+                    if days_before.get((day, currency), nothing)
+                    != days_after.get((day, currency), nothing)
+                ],
                 "rows_changed": abs(rows_after - rows_before),
                 "rows_unchanged": min(rows_after, rows_before),
-                "months": [
-                    {
-                        "month": key[0],
-                        "currency": key[1],
-                        "income_before": str(months_before.get(key, nothing)[0]),
-                        "income_after": str(months_after.get(key, nothing)[0]),
-                        "expense_before": str(months_before.get(key, nothing)[1]),
-                        "expense_after": str(months_after.get(key, nothing)[1]),
-                    }
-                    for key in sorted(months_before.keys() | months_after.keys())
-                    if months_before.get(key) != months_after.get(key)
-                ],
+                "months": _changed_months(before, days_before, after, days_after, today),
             }
             raise _Undo
         return result
 
     return on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
+
+
+_DaySums = dict[tuple[date, str], tuple[Any, Any]]
+
+
+def _changed_months(
+    before: Household,
+    days_before: _DaySums,
+    after: Household,
+    days_after: _DaySums,
+    today: date,
+) -> list[dict[str, Any]]:
+    """Each month whose sums, or whether it has any, the change alters."""
+
+    def sums(days: _DaySums) -> dict[tuple[str, str], tuple[Any, Any]]:
+        months: dict[tuple[str, str], tuple[Any, Any]] = {}
+        for (day, currency), (money_in, money_out) in days.items():
+            key = (f"{day:%Y-%m}", currency)
+            total_in, total_out = months.get(key, (0, 0))
+            months[key] = (total_in + money_in, total_out + money_out)
+        return months
+
+    def shown(
+        household: Household, months: dict[tuple[str, str], tuple[Any, Any]], key: tuple[str, str]
+    ) -> tuple[bool, Any, Any]:
+        month, currency = key
+        known = has_figures(household, month, today, currency, booked=key in months)
+        return (known, *months.get(key, (0, 0)))
+
+    def missing(household: Household, month: str) -> list[str]:
+        first, last = month_bounds(month)
+        until = max(first, min(last, today))
+        return [a.name for a in household.accounts if not knows_all(a, first, until)]
+
+    old, new = sums(days_before), sums(days_after)
+    changed = []
+    for key in sorted(old.keys() | new.keys() | months_shown(before) | months_shown(after)):
+        known_before, income_before, expense_before = shown(before, old, key)
+        known_after, income_after, expense_after = shown(after, new, key)
+        if (known_before, income_before, expense_before) == (
+            known_after,
+            income_after,
+            expense_after,
+        ):
+            continue
+        changed.append(
+            {
+                "month": key[0],
+                "currency": key[1],
+                "income_before": str(income_before),
+                "income_after": str(income_after),
+                "expense_before": str(expense_before),
+                "expense_after": str(expense_after),
+                "known_before": known_before,
+                "known_after": known_after,
+                "missing_before": missing(before, key[0]),
+                "missing_after": missing(after, key[0]),
+            }
+        )
+    return changed
 
 
 #: The mart and the sum a person would look at first, for each kind.

@@ -19,6 +19,7 @@ _SPEND_MARTS = [
     "mart_household_cost_model",
     "mart_cost_trend_12m",
     "mart_affordability_ratios",
+    "mart_almanac_transaction",
 ]
 #: Built from spend by category; refreshed only once there is a budget.
 _BUDGET_MARTS = [
@@ -48,6 +49,8 @@ def apply_to_reports(
             reporting.publish_publications(marts)
     except Exception:
         logger.warning("saved category change not yet in reports", exc_info=True)
+        if reporting is not None:
+            reporting.calendar_behind()
 
 
 def list_rules(svc: "TransformationService") -> list[dict[str, Any]]:

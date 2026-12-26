@@ -25,8 +25,15 @@ _VARIES = {
     "generated_at",
     "computed_at",
     "contract_version",
+    "landed_at",
 }
-_HISTORY = {"transformation_audit", "reporting_publication_snapshot_closed"}
+#: The stamp covers landing times and run ids, which differ between installs.
+_HISTORY = {
+    "transformation_audit",
+    "reporting_publication_snapshot_closed",
+    "almanac_published_stamp",
+    "almanac_file",
+}
 
 
 def csv(*rows: tuple[str, str, str, str] | tuple[str, str, str, str, str]) -> bytes:

@@ -2,6 +2,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from packages.domains.finance.pipelines.almanac_marts import (
+    ACCOUNT_COVERAGE_ORDER,
+    ALMANAC_TRANSACTION_ORDER,
+    MART_ACCOUNT_COVERAGE_COLUMNS,
+    MART_ACCOUNT_COVERAGE_TABLE,
+    MART_ALMANAC_TRANSACTION_COLUMNS,
+    MART_ALMANAC_TRANSACTION_TABLE,
+)
 from packages.domains.finance.pipelines.asset_models import (
     CURRENT_DIM_ASSET_VIEW,
     DIM_ASSET,
@@ -203,6 +211,16 @@ PUBLICATION_RELATIONS: dict[str, PublicationRelation] = {
         relation_name=MART_OWN_ACCOUNT_TRANSFERS_TABLE,
         columns=MART_OWN_ACCOUNT_TRANSFERS_COLUMNS,
         order_by=OWN_ACCOUNT_TRANSFERS_ORDER,
+    ),
+    MART_ACCOUNT_COVERAGE_TABLE: PublicationRelation(
+        relation_name=MART_ACCOUNT_COVERAGE_TABLE,
+        columns=MART_ACCOUNT_COVERAGE_COLUMNS,
+        order_by=ACCOUNT_COVERAGE_ORDER,
+    ),
+    MART_ALMANAC_TRANSACTION_TABLE: PublicationRelation(
+        relation_name=MART_ALMANAC_TRANSACTION_TABLE,
+        columns=MART_ALMANAC_TRANSACTION_COLUMNS,
+        order_by=ALMANAC_TRANSACTION_ORDER,
     ),
     MART_CASHFLOW_BY_COUNTERPARTY_TABLE: PublicationRelation(
         relation_name=MART_CASHFLOW_BY_COUNTERPARTY_TABLE,

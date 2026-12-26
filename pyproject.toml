@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "homelab-analytics"
-version = "0.2.9"
+version = "0.3.0"
 description = "Self-hosted household and homelab analytics platform."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,8 @@ dependencies = [
     # Change this pin only with the shadow/restore checks in the compatibility runbook.
     "duckdb==2.0.0",
     "fastapi>=0.100",
+    # Public holidays of HOMELAB_ANALYTICS_HOLIDAY_COUNTRY, shipped with the package.
+    "holidays>=0.80",
     "httpx>=0.24",
     "polars>=1.0",
     # Generated OpenAPI contracts are checked byte-for-byte in CI, which installs

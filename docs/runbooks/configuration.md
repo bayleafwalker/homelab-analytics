@@ -55,6 +55,8 @@ Use the profile that matches the operator posture you want to support. The fresh
 | `HOMELAB_ANALYTICS_CONFIG_DATABASE_PATH` | `<data_dir>/config.db` | SQLite local control-plane database path override for bootstrap/dev fallback |
 | `HOMELAB_ANALYTICS_ANALYTICS_DATABASE_PATH` | `<data_dir>/analytics/warehouse.duckdb` | DuckDB warehouse path override for worker and local analytical runs |
 | `HOMELAB_ANALYTICS_HOUSEHOLD_TIMEZONE` | `UTC` | IANA timezone name (for example `Europe/Helsinki`) of the household clock. See [Household timezone](#household-timezone). Helm: `household.timezone` |
+| `HOMELAB_ANALYTICS_HOLIDAY_COUNTRY` | `FI` | Country code whose public holidays the calendar marks, from the `holidays` package (names in Finnish and English where the package has them). Kubernetes: set it in `commonEnv`. |
+| `HOMELAB_ANALYTICS_WEB_LANGUAGE` | `en` | Language of the calendar, History and take-back pages: `en` or `fi`. Set it on the web app. The other pages are in English. |
 
 ### Household timezone
 

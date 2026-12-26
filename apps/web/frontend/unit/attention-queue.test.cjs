@@ -123,7 +123,7 @@ test("record links carry the whole ID and exist only for known kinds", async () 
 });
 
 for (const [name, file, props, labelled] of [
-  ["dashboard", "app/page.js", { searchParams: {} }, FEED.length],
+  ["dashboard", "app/overview/page.js", { searchParams: {} }, FEED.length],
   ["first answer", "app/first-answer/page.js", {}, 6],
   ["ingest summary", "app/ingest-summary/[runId]/page.js", { params: { runId: "r1" }, searchParams: {} }, 5],
   ["review", "app/review/page.js", { searchParams: {} }, FEED.length],
@@ -165,7 +165,7 @@ test("a past month is labelled but does not link to the current record", async (
     "/reports/monthly-cashflow": { body: { rows: [month("2026-01"), month("2026-02")] } },
     "/reports/attention-items": { body: { rows: [item(3, "Old"), item(null, "Unset")], as_of_status: "snapshot" } },
   });
-  const { default: Page } = await load("app/page.js");
+  const { default: Page } = await load("app/overview/page.js");
   const html = renderToStaticMarkup(await Page({ searchParams: { asof: "2026-01" } }));
   assertOrder(html, ["urgent", "Old", "priority unknown", "Unset"]);
   assert.deepEqual(links(html), []);

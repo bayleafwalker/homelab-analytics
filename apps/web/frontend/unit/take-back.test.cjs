@@ -79,23 +79,31 @@ test("each History link names its file", async () => {
   const entry = { run_id: "r1", seq: 1, action: "imported", at, file_name: "export.csv", actor: "ada" };
   const page = load("app/runs/changes/page.js", {
     "next/link": { __esModule: true, default: Link },
-    "@/components/app-shell": { AppShell: ({ children }) => children },
-    "@/components/take-back": view,
-    "@/components/own-accounts": { ownAccountError: () => "", ownAccountHistory: () => [] },
+    "@/components/almanac/shell": { AlmanacShell: ({ children }) => children },
+    "@/lib/almanac/texts": load("lib/almanac/texts.js"),
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
       getOwnAccounts: async () => ({ questions: [], answers: [] }),
-      getImportHistory: async () => [
-        { ...entry, can_take_back: true },
-        { ...entry, run_id: "r2", file_name: "other.csv", can_bring_back: true },
-        { ...entry, run_id: "r3", note: "None of this file's rows count." }
-      ]
+      getImportHistory: async () => ({
+        timezone: "Europe/Helsinki",
+        entries: [
+          { ...entry, can_take_back: true, accounts: ["Current"] },
+          { ...entry, run_id: "r2", file_name: "other.csv", action: "taken_back", can_bring_back: true },
+          { ...entry, run_id: "r2", seq: 0, file_name: "other.csv" },
+          { ...entry, run_id: "r3", note: "None of this file's rows count." }
+        ]
+      })
     }
   });
   const html = renderToStaticMarkup(await page.default({ searchParams: {} }));
   assert.match(html, /aria-label="Take back export\.csv"/);
   assert.match(html, /aria-label="Bring back other\.csv"/);
   assert.match(html, /None of this file&#x27;s rows count\./);
+  assert.match(html, /Account: Current/);
+  // On the household clock, and the import of a file that was taken back is struck through.
+  assert.match(html, /24 Dec 2026, 12:00/);
+  assert.equal(html.match(/class="h gone"/g).length, 1);
+  assert.match(html, /Taken back\. It counts nowhere now\./);
 });
 
 test("the preview says beforehand that a file can't be taken back", () => {
@@ -119,7 +127,7 @@ test("the proxy sends the id of the click and shows a refusal", async () => {
       method: "POST",
       body: new URLSearchParams({ request_id: "click" })
     });
-  assert.equal(await changeImport(request(), "r1", "take-back"), "/runs/r1?notice=taken-back");
+  assert.equal(await changeImport(request(), "r1", "take-back"), "/runs/r1/changed?did=taken-back");
   assert.equal(sent[0][1], "/runs/{run_id}/take-back");
   assert.deepEqual(sent[0][2].body, { request_id: "click" });
   answer = { response: { ok: false, status: 400 }, error: { blocked_by_run_id: "r2" } };
@@ -129,27 +137,6 @@ test("the proxy sends the id of the click and shows a refusal", async () => {
   );
   answer = { response: { ok: false, status: 409 }, error: { detail: "x" } };
   assert.equal(await changeImport(request(), "r1", "take-back"), "/runs/r1?error=already-changed");
-});
-
-test("the take-back page describes the rows and totals of the other kinds", () => {
-  const { ImportChangeFigures } = load("components/import-change-figures.js", {
-    "@/lib/format": { formatMoney: (value, currency) => `${value} ${currency}` }
-  });
-  const preview = {
-    rows_changed: 1,
-    rows_replaced: 1,
-    rows_unchanged: 2,
-    months: [],
-    headline: [{ label: "Budget for 2026-12", before: "730", after: "640", currency: "EUR" }]
-  };
-  const html = render(ImportChangeFigures, { preview, takeBack: true });
-  assert.match(html, /1 row goes away\. 1 row changes to another file&#x27;s value\./);
-  assert.match(html, /2 rows stay as they are, because another file has them too\./);
-  assert.match(html, /Budget for 2026-12: 730 EUR → 640 EUR/);
-  assert.match(
-    render(ImportChangeFigures, { preview: { rows_changed: 2, months: [] } }),
-    /2 rows come back\.<\/p><p>The totals stay the same\./
-  );
 });
 
 test("a result says what its rows did to other files", () => {

@@ -16,7 +16,9 @@
 #          absence cannot be established
 from __future__ import annotations
 
+import functools
 import json
+import threading
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -86,18 +88,30 @@ SOURCE_NAMES = (
 QUOTE = chr(39)
 
 
+def _locked(method: Any) -> Any:
+    @functools.wraps(method)
+    def held(self: Any, *args: Any, **kwargs: Any) -> Any:
+        with self.lock:
+            return method(self, *args, **kwargs)
+
+    return held
+
+
 class DuckPublicationStore:
     # Publication store adapter over a separate DuckDB database. It executes
     # the reporting layer's own SQL; nothing here knows the expected rows.
 
     def __init__(self) -> None:
         self.store = DuckDBStore.memory()
+        # Postgres gives each caller its own connection; this one is shared.
+        self.lock = threading.RLock()
 
     @staticmethod
     def _sql(statement: Any) -> str:
         text = statement if isinstance(statement, str) else statement.as_string(None)
         return text.replace('%%', '<<pct>>').replace('%s', '?').replace('<<pct>>', '%')
 
+    @_locked
     def table_exists(self, table_name: str) -> bool:
         rows = self.store.fetchall(
             'SELECT 1 FROM information_schema.tables WHERE table_name = ?',
@@ -105,15 +119,18 @@ class DuckPublicationStore:
         )
         return bool(rows)
 
+    @_locked
     def column_names(self, table_name: str) -> list[str]:
         if not self.table_exists(table_name):
             return []
         rows = self.store.fetchall(f"PRAGMA table_info('{table_name}')")
         return [str(row[1]) for row in rows]
 
+    @_locked
     def ensure_table(self, table_name: str, columns: list[tuple[str, str]]) -> None:
         self.store.ensure_table(table_name, columns)
 
+    @_locked
     def replace_rows(
         self,
         table_name: str,
@@ -130,13 +147,25 @@ class DuckPublicationStore:
                 [[row.get(name) for name in names] for row in rows],
             )
 
+    @_locked
     def fetchall_dicts(self, sql: Any, params: Any = None) -> list[dict[str, Any]]:
         return self.store.fetchall_dicts(self._sql(sql), list(params or []))
 
+    @_locked
     def execute_statements(self, statements: list[tuple[Any, Any]]) -> None:
         with self.store.atomic():
             for sql, params in statements:
                 self.store.execute(self._sql(sql), list(params or []))
+
+    @_locked
+    def replace_together(self, name: str, tables: Any) -> None:
+        with self.store.atomic():
+            for table, columns, rows in tables():
+                self.replace_rows(table, columns, rows)
+
+    @_locked
+    def fetch_together(self, queries: list[tuple[Any, Any]]) -> list[list[dict[str, Any]]]:
+        return [self.fetchall_dicts(sql, params) for sql, params in queries]
 
 
 def _price(

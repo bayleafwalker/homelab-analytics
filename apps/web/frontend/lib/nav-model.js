@@ -16,7 +16,8 @@ export const NAV_GROUPS = [
 ];
 
 export const NAV_ENTRIES = [
-  { href: "/", label: "Dashboard", group: "today", minRole: "reader", keywords: "home overview start" },
+  { href: "/", label: "Now", group: "today", minRole: "reader", keywords: "home calendar start month" },
+  { href: "/overview", label: "Overview", group: "today", minRole: "reader", keywords: "dashboard home figures" },
   { href: "/operating-picture", label: "Operating picture", group: "today", minRole: "reader", keywords: "summary freshness horizon attention" },
   { href: "/briefing", label: "Morning brief", group: "today", minRole: "reader", keywords: "brief summary daily morning news" },
   { href: "/cashflow", label: "Cashflow map", group: "today", minRole: "reader", keywords: "sankey income spending money flow where" },
@@ -32,6 +33,7 @@ export const NAV_ENTRIES = [
   { href: "/sources", label: "Sources", group: "data", minRole: "operator", keywords: "freshness remediation stale" },
   { href: "/upload", label: "Upload", group: "data", minRole: "operator", keywords: "import statement csv file" },
   { href: "/onboarding", label: "Onboarding", group: "data", minRole: "operator", keywords: "setup getting started" },
+  { href: "/runs/changes", label: "History", group: "data", minRole: "reader", keywords: "take back bring back files" },
   { href: "/runs", label: "Runs", group: "data", minRole: "reader", keywords: "ingestion history" },
   { href: "/review", label: "Review", group: "data", minRole: "reader", keywords: "ingestion review queue" },
   { href: "/control", label: "Control", group: "admin", minRole: "admin", keywords: "security users admin" },

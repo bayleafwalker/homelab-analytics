@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.main import build_app
+from packages.pipelines.transformation_service import TransformationService
 from packages.pipelines.warehouse_session import (
     WarehouseSessionManager,
     WarehouseSessionTransformationService,
@@ -196,6 +197,72 @@ def test_reads_use_read_only_and_writes_read_write_then_release(tmp_path: Path) 
     text = registry.render_prometheus_text()
     assert 'homelab_analytics_api_warehouse_opens_total{mode="read_only"} 1' in text
     assert 'homelab_analytics_api_warehouse_opens_total{mode="read_write"} 1' in text
+
+
+def test_the_schema_is_ensured_once_for_a_file_not_at_every_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a slow disk it takes seconds, and requests wait for an open."""
+    ensured: list[None] = []
+    ensure = TransformationService._ensure_schema
+
+    def counted(self: TransformationService) -> None:
+        ensured.append(None)
+        ensure(self)
+
+    monkeypatch.setattr(TransformationService, "_ensure_schema", counted)
+    manager, _registry = _unit_manager(tmp_path)
+    service = WarehouseSessionTransformationService(manager)
+
+    def write() -> None:
+        manager.begin_request()
+        service.ingest_ha_states([{"entity_id": "sensor.a", "state": "1"}])
+        manager.end_request()
+        assert manager.mode is None
+
+    write()
+    write()
+    write()
+    assert len(ensured) == 1
+
+    (tmp_path / "warehouse.duckdb").rename(tmp_path / "old.duckdb")
+    write()  # Another file: it gets its schema too.
+    assert len(ensured) == 2
+    assert service.count_transactions() == 0
+    manager.close()
+
+
+def test_a_category_change_keeps_the_category_id(tmp_path: Path) -> None:
+    """Without the schema being ensured again, which used to fill it in."""
+    manager, _registry = _unit_manager(tmp_path)
+    service = WarehouseSessionTransformationService(manager)
+    service.load_transactions(
+        [
+            {
+                "booked_at": "2026-03-02T09:15:00Z",
+                "account_id": "CHK-001",
+                "counterparty_name": "Example Bakery",
+                "amount": "-4.50",
+                "currency": "EUR",
+                "description": "",
+            }
+        ]
+    )
+    found = "SELECT category, category_id FROM dim_counterparty WHERE is_current"
+    display_name, category_id = service.store.fetchall(
+        "SELECT display_name, category_id FROM dim_category WHERE is_current ORDER BY 1 LIMIT 1"
+    )[0]
+
+    service.set_category_override(counterparty_name="Example Bakery", category=display_name)
+    assert service.store.fetchall(found) == [(display_name, category_id)]
+    service.remove_category_override(counterparty_name="Example Bakery")
+    assert service.store.fetchall(found) == [(None, None)]
+    service.add_category_rule(rule_id="bakery", pattern="bakery", category=display_name)
+    assert service.store.fetchall(found) == [(display_name, category_id)]
+    service.add_category_rule(rule_id="other", pattern="other", category="Else")
+    service.remove_category_rule(rule_id="other")
+    assert service.store.fetchall(found) == [(display_name, category_id)]
+    manager.close()
 
 
 def test_spend_heatmap_refresh_writes_and_reporting_read_is_read_only(tmp_path: Path) -> None:

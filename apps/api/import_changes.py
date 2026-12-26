@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections import defaultdict
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
@@ -15,6 +18,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
     UploadRefused,
 )
+from packages.domains.finance.pipelines.almanac_live import accounts_of_runs
 from packages.domains.finance.pipelines.bank_references import read_bank_references
 from packages.domains.finance.pipelines.own_numbers import read_own_number_payments
 from packages.pipelines.account_overlap import (
@@ -23,6 +27,10 @@ from packages.pipelines.account_overlap import (
     overlap_refusal,
     own_file_refusal,
     read_stored_files,
+)
+from packages.pipelines.almanac_reporting import (
+    catch_up_almanac,
+    published_calendar_is_stale,
 )
 from packages.pipelines.import_changes import (
     can_be_taken_back,
@@ -50,6 +58,7 @@ from packages.pipelines.runs_in_force import (
     taken_back_run_ids,
 )
 from packages.pipelines.stored_files import OriginalUnreadable
+from packages.shared.household_time import local_date
 from packages.storage.change_record import ChangeConflict, ChangeRecord, ChangeRequest
 from packages.storage.duckdb_store import WarehouseBusyError, WarehouseInUseError
 from packages.storage.run_metadata import IngestionRunRecord
@@ -61,6 +70,8 @@ NOT_YET = "This kind of import can't be taken back yet."
 _RETRY_SECONDS = (2, 5, 15, 60)
 _WAIT_SECONDS = 15.0
 _HISTORY_LIMIT = 200
+#: How often at most being asked for the calendar compares what is published.
+_CHECK_SECONDS = 180
 #: Files people import; readings and other telemetry are not listed.
 _FILE_DATASETS = frozenset(
     {"account_transactions", "subscriptions", "contract_prices", "budgets", "loan_repayments"}
@@ -75,17 +86,26 @@ class ImportChanges:
         transformation_service: Any,
         reporting_service: ReportingService | None,
         unfinished_imports: UnfinishedImports,
+        household_timezone: ZoneInfo,
     ) -> None:
+        self._zone = household_timezone
         self._service = service
         self._runs = service.metadata_repository
         self._transformation = transformation_service
         self._reporting = reporting_service
+        # A substitute that only publishes has no calendar to keep current.
+        self._calendar = (
+            reporting_service if hasattr(reporting_service, "calendar_behind") else None
+        )
         self._unfinished = unfinished_imports
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._thread_lock = threading.Lock()
         self._more_to_settle = False
+        self._next_check = 0.0
+        if self._calendar is not None:
+            self._calendar.on_calendar_lag = self._continue_later
 
     # -- changing ----------------------------------------------------------
 
@@ -140,7 +160,14 @@ class ImportChanges:
         self.settle()
         return {
             "file_name": run.file_name,
-            **preview_import_change(self._transformation, self._runs, run_id, in_force=in_force),
+            **preview_import_change(
+                self._transformation,
+                self._runs,
+                run_id,
+                in_force=in_force,
+                zone=self._zone,
+                today=local_date(datetime.now(UTC), self._zone),
+            ),
         }
 
     def _changeable(self, run_id: str) -> IngestionRunRecord:
@@ -220,9 +247,38 @@ class ImportChanges:
             # Likewise the rows of files that an earlier release loaded.
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
             reopen_stale_figures(self._transformation, self._runs)
-            return settle_import_changes(self._transformation, self._reporting, self._runs)
+            updated = settle_import_changes(self._transformation, self._reporting, self._runs)
+            self._catch_up_calendar()
+            return updated
         finally:
             self._lock.release()
+
+    def _catch_up_calendar(self) -> None:
+        if self._calendar is not None and self._calendar.calendar_lags:
+            catch_up_almanac(self._transformation, self._calendar)
+
+    def check_calendar_soon(self) -> None:
+        """For when the calendar is asked for: looks on the side, and not every time.
+
+        A worker can change the warehouse and fail to publish; only this sees it.
+        """
+        if self._calendar is None or self._transformation is None:
+            return
+        with self._thread_lock:
+            if time.monotonic() < self._next_check:
+                return
+            self._next_check = time.monotonic() + _CHECK_SECONDS
+        threading.Thread(target=self._check_calendar, name="calendar-check", daemon=True).start()
+
+    def _check_calendar(self) -> None:
+        calendar = self._calendar
+        if calendar is None or calendar.calendar_lags:
+            return
+        try:
+            if published_calendar_is_stale(self._transformation, calendar):
+                calendar.calendar_behind()
+        except Exception:
+            logger.warning("calendar not compared", exc_info=True)
 
     def follow(self) -> bool:
         """Bring the figures up to a change that was just recorded."""
@@ -270,8 +326,20 @@ class ImportChanges:
     def start(self) -> None:
         """Finish what an earlier process was stopped in; never fails."""
         self._stopped.clear()
-        if self._transformation is not None and import_state(self._runs).seq:
+        if self._transformation is None:
+            return
+        if self._calendar is not None:
+            # Until looked at: an upgrade or an older release may have left it behind.
+            self._calendar.calendar_behind(retry=False)
+        if import_state(self._runs).seq:
             self._settle_or_continue_later()
+            return
+        try:
+            with self._lock:
+                self._catch_up_calendar()
+        except Exception:
+            logger.warning("calendar not current yet; trying again", exc_info=True)
+            self._continue_later()
 
     def stop(self) -> None:
         self._stopped.set()
@@ -369,11 +437,25 @@ class ImportChanges:
         except (KeyError, WarehouseBusyError):
             return None  # The page is worth showing without it.
 
-    def history(self) -> list[dict[str, Any]]:
-        """What was done with files, newest first."""
+    def _accounts_of_runs(self) -> dict[str, list[str]]:
+        if self._transformation is None:
+            return {}
+        try:
+            return run_on_warehouse(
+                self._transformation,
+                "almanac.accounts_of_runs",
+                accounts_of_runs,
+                write=False,
+            )
+        except WarehouseBusyError:
+            return {}  # History is worth showing without them.
+
+    def history(self) -> dict[str, Any]:
+        """What was done with files, newest first, and how many lines there are."""
         changes: dict[str, list[ChangeRecord]] = defaultdict(list)
         for change in self._runs.list_changes(IMPORT):
             changes[change.target_id].append(change)
+        accounts = self._accounts_of_runs()
         entries = []
         for run in self._runs.list_runs():
             if not run.passed or not (
@@ -403,6 +485,7 @@ class ImportChanges:
                         "run_id": run.run_id,
                         "note": uncounted_outcome(reason)["messages"][0] if reason else None,
                         "file_name": run.file_name,
+                        "accounts": accounts.get(run.run_id, []),
                         "dataset_name": run.dataset_name,
                         # Only the newest line of an import offers a change.
                         "can_take_back": number == len(shown) - 1 and described["can_take_back"],
@@ -410,7 +493,7 @@ class ImportChanges:
                     }
                 )
         entries.sort(key=lambda entry: (entry["at"], entry["seq"] or 0), reverse=True)
-        return entries[:_HISTORY_LIMIT]
+        return {"entries": entries[:_HISTORY_LIMIT], "total": len(entries)}
 
 
 def _describe(run: IngestionRunRecord, changes: list[ChangeRecord]) -> dict[str, Any]:

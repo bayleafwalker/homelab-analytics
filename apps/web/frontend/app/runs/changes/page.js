@@ -1,88 +1,179 @@
 import Link from "next/link";
+import React from "react";
 
-import { AppShell } from "@/components/app-shell";
-import { OwnAccountChangeButton, ownAccountError, ownAccountHistory } from "@/components/own-accounts";
-import { actionLabel, formatWhen } from "@/components/take-back";
+import { AlmanacShell } from "@/components/almanac/shell";
+import { textsFor } from "@/lib/almanac/texts";
 import { getCurrentUser, getImportHistory, getOwnAccounts } from "@/lib/backend";
 
-// What was done with files, newest first. Nothing here is ever removed.
-export default async function ImportHistoryPage({ searchParams }) {
-  const user = await getCurrentUser();
-  const [imports, own] = await Promise.all([getImportHistory(), getOwnAccounts()]);
-  const entries = [...imports, ...ownAccountHistory(own.answers)].sort(
-    (a, b) => Date.parse(b.at) - Date.parse(a.at) || (b.seq || 0) - (a.seq || 0)
-  );
-  const canChange = user.role !== "reader";
-  const ownError = ownAccountError(searchParams?.own_error);
+/** The day and short month of a moment on the household clock. */
+function datePart(t, iso, timeZone) {
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date(iso));
+  return { day: Number(day.slice(8)), month: t.monthShort(day.slice(0, 7)) };
+}
+
+function Line({ t, at, zone, struck, title, children }) {
+  const { day, month } = datePart(t, at, zone);
   return (
-    <AppShell
-      currentPath="/runs"
-      user={user}
-      title="History of files"
-      eyebrow="Files"
-      lede="Every import and every answer about an account, and each time one was taken back or brought back."
+    <li className={`h${struck ? " gone" : ""}`}>
+      <div className="dnum" aria-hidden="true">
+        {day}
+        <small>{month}</small>
+      </div>
+      <div className="vst">
+        <div className="line">
+          <h2 className="ht">{title}</h2>
+          <span className="soft">{t.when(at, zone)}</span>
+        </div>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function FileLine({ t, href, entry, zone, struck, canChange }) {
+  const run = `/runs/${entry.run_id}`;
+  const offer = canChange && (entry.can_take_back || entry.can_bring_back);
+  return (
+    <Line t={t} at={entry.at} zone={zone} struck={struck} title={`${t.action[entry.action]}: ${entry.file_name}`}>
+      {entry.accounts?.length ? <p>{t.account(entry.accounts)}</p> : null}
+      {entry.reason ? <p>{entry.reason}</p> : null}
+      {entry.note ? <p lang="en">{entry.note}</p> : null}
+      {struck ? (
+        <p>
+          <b>{t.isTakenBack}</b>
+        </p>
+      ) : null}
+      <p className="soft">{entry.actor ? t.by(entry.actor) : t.byUnknown}</p>
+      <div className="row">
+        {offer ? (
+          <Link
+            className="button"
+            href={href(`${run}/change`)}
+            prefetch={false}
+            aria-label={`${entry.can_take_back ? t.takeBack : t.bringBack} ${entry.file_name}`}
+          >
+            {entry.can_take_back ? t.takeBackThe : t.bringBackThe}
+          </Link>
+        ) : null}
+        <Link className="tl" href={run} prefetch={false}>
+          {t.details}
+          <span className="sr"> {entry.file_name}</span>
+        </Link>
+      </div>
+    </Line>
+  );
+}
+
+// An answer about an account: its own route takes it back and brings it back.
+function AnswerLine({ t, asked, answer, change, newest, zone, canChange }) {
+  const own = change.own ?? answer.own;
+  const action = answer.taken_back ? "bring-back" : "take-back";
+  return (
+    <Line
+      t={t}
+      at={change.at}
+      zone={zone}
+      struck={answer.taken_back && change.action !== "taken_back"}
+      title={`${t.answer[change.action]}: ${t.aboutEnding(answer.ends, answer.payee)}`}
     >
-      {ownError ? <div className="errorBanner">{ownError}</div> : null}
-      <section className="panel section">
-        {entries.length === 0 ? (
-          <div className="empty">No file has been imported yet.</div>
-        ) : (
-          <div className="tableWrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>What</th>
-                  <th>{own.answers.length ? "File or account" : "File"}</th>
-                  <th>Who</th>
-                  <th>Change</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry) => entry.subject ? (
-                  <tr key={`answer-${entry.seq}`}>
-                    <td>{formatWhen(entry.at)}</td>
-                    <td>{entry.what}</td>
-                    <td>{entry.subject}</td>
-                    <td>{entry.actor}</td>
-                    <td>
-                      {canChange && entry.answer ? (
-                        <OwnAccountChangeButton answer={entry.answer} back="/runs/changes" />
-                      ) : null}
-                    </td>
-                  </tr>
-                ) : (
-                  <tr key={`${entry.run_id}-${entry.seq ?? "first"}`}>
-                    <td>{formatWhen(entry.at)}</td>
-                    <td>
-                      {actionLabel(entry.action)}
-                      {entry.reason ? `: ${entry.reason}` : ""}
-                      {entry.note ? <div className="muted">{entry.note}</div> : null}
-                    </td>
-                    <td>
-                      <Link className="inlineLink" href={`/runs/${entry.run_id}`}>
-                        {entry.file_name}
-                      </Link>
-                    </td>
-                    <td>{entry.actor || "not kept then"}</td>
-                    <td>
-                      {canChange && (entry.can_take_back || entry.can_bring_back) ? (
-                        <Link
-                          className="inlineLink"
-                          href={`/runs/${entry.run_id}/change`}
-                          aria-label={`${entry.can_take_back ? "Take back" : "Bring back"} ${entry.file_name}`}
-                        >
-                          {entry.can_take_back ? "Take back" : "Bring back"}
-                        </Link>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <p>{t.answerIs(own, change.account_id || answer.account_id)}</p>
+      {answer.taken_back && change.action !== "taken_back" ? (
+        <p>
+          <b>{t.isTakenBack}</b>
+        </p>
+      ) : null}
+      <p className="soft">{t.by(change.actor)}</p>
+      {canChange && newest ? (
+        <form action={`/review/own-account/${answer.answer_id}/${action}`} method="post">
+          <input type="hidden" name="back" value="/runs/changes" />
+          {asked ? <input type="hidden" name="lang" value={asked} /> : null}
+          <input type="hidden" name="request_id" value={crypto.randomUUID()} />
+          <button type="submit" aria-label={`${answer.taken_back ? t.bringBack : t.takeBack} ${t.aboutEnding(answer.ends, answer.payee)}`}>
+            {answer.taken_back ? t.bringBack : t.takeBack}
+          </button>
+        </form>
+      ) : null}
+    </Line>
+  );
+}
+
+// Everything that changed what is known, newest first. Nothing here is ever removed.
+export default async function HistoryPage({ searchParams }) {
+  const { t, href, asked } = textsFor(searchParams);
+  const user = await getCurrentUser();
+  const [{ entries: imports, timezone, total }, own] = await Promise.all([getImportHistory(), getOwnAccounts()]);
+  const canChange = user.role !== "reader";
+  // Newest first, so the first line of a file says whether it counts now.
+  const takenBack = new Set();
+  const seen = new Set();
+  for (const entry of imports) {
+    if (!seen.has(entry.run_id) && entry.action === "taken_back") takenBack.add(entry.run_id);
+    seen.add(entry.run_id);
+  }
+  const lines = [
+    ...imports.map((entry) => ({ at: entry.at, seq: entry.seq, entry })),
+    ...own.answers.flatMap((answer) =>
+      answer.changes.map((change, number) => ({
+        at: change.at,
+        seq: change.seq,
+        answer,
+        change,
+        newest: number === answer.changes.length - 1
+      }))
+    )
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || (b.seq || 0) - (a.seq || 0));
+  const error = searchParams?.own_error;
+
+  return (
+    <AlmanacShell user={user} t={t} href={href} current="history">
+      <div>
+        <h1>{t.historyTitle}</h1>
+        <p className="lead">{t.historyLead}</p>
+        {own.failed ? (
+          <p className="alert" role="alert">
+            {t.answersUnread}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="alert" role="alert">
+            {t.ownError[error] || t.ownError.failed}
+          </p>
+        ) : null}
+      </div>
+      <div className="sheet">
+        {lines.length ? (
+          <ul className="list hist">
+            {lines.map((line) =>
+              line.entry ? (
+                <FileLine
+                  key={`${line.entry.run_id}-${line.seq ?? "first"}`}
+                  t={t}
+                  href={href}
+                  entry={line.entry}
+                  zone={timezone}
+                  struck={line.entry.action !== "taken_back" && takenBack.has(line.entry.run_id)}
+                  canChange={canChange}
+                />
+              ) : (
+                <AnswerLine key={`answer-${line.seq}`} t={t} asked={asked} zone={timezone} canChange={canChange} {...line} />
+              )
+            )}
+          </ul>
+        ) : own.failed ? null : (
+          <>
+            <h2>{t.historyEmpty}</h2>
+            <p>{t.historyEmptyLead}</p>
+          </>
         )}
-      </section>
-    </AppShell>
+        {total > imports.length ? (
+          <p className="soft">{t.newestOf(imports.length, total)}</p>
+        ) : null}
+        <p className="mt">
+          <Link className="tl" href="/runs" prefetch={false}>
+            {t.allRuns}
+          </Link>
+        </p>
+      </div>
+    </AlmanacShell>
   );
 }

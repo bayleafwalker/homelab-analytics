@@ -57,6 +57,8 @@ export async function changeOwnAccountAnswer(request, answerId, action) {
   const form = await request.formData();
   const asked = String(form.get("back") || "");
   const back = BACK.includes(asked) ? asked : "/review";
+  const chosen = String(form.get("lang") || "");
+  const lang = ["en", "fi"].includes(chosen) ? `&lang=${chosen}` : "";
   const options = {
     cookieHeader: request.headers.get("cookie") || "",
     params: { path: { answer_id: answerId } },
@@ -67,10 +69,10 @@ export async function changeOwnAccountAnswer(request, answerId, action) {
       ? await backendJsonRequest("post", "/own-accounts/{answer_id}/take-back", options)
       : await backendJsonRequest("post", "/own-accounts/{answer_id}/bring-back", options);
   if (!response.ok) {
-    return redirectTo(`${back}?own_error=${code(response.status, error)}`, { status: 303 });
+    return redirectTo(`${back}?own_error=${code(response.status, error)}${lang}`, { status: 303 });
   }
   const done = action === "take-back" ? "taken-back" : "brought-back";
-  return redirectTo(`${back}?own=${done}${data?.figures_updated ? "" : "&later=1"}`, {
+  return redirectTo(`${back}?own=${done}${data?.figures_updated ? "" : "&later=1"}${lang}`, {
     status: 303
   });
 }

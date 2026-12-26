@@ -488,7 +488,7 @@ def test_nextjs_frontend_exposes_login_and_logout_routes() -> None:
 
 
 def test_nextjs_frontend_reads_data_from_api_helper_only() -> None:
-    dashboard_source = (FRONTEND_ROOT / "app" / "page.js").read_text()
+    dashboard_source = (FRONTEND_ROOT / "app" / "overview" / "page.js").read_text()
     homelab_source = (FRONTEND_ROOT / "app" / "homelab" / "page.js").read_text()
     homelab_cost_benefit_panel_source = (
         FRONTEND_ROOT / "components" / "homelab-cost-benefit-panel.js"
@@ -1450,9 +1450,9 @@ def test_control_lineage_page_reads_through_the_backend_helper() -> None:
 def test_default_shell_has_route_level_error_loading_and_not_found_states() -> None:
     error_page = (FRONTEND_ROOT / "app" / "error.js").read_text()
     not_found = (FRONTEND_ROOT / "app" / "not-found.js").read_text()
-    loading = (FRONTEND_ROOT / "app" / "loading.js").read_text()
+    loading = (FRONTEND_ROOT / "components" / "page-loading.js").read_text()
     state_panel = (FRONTEND_ROOT / "components" / "state-panel.js").read_text()
-    dashboard = (FRONTEND_ROOT / "app" / "page.js").read_text()
+    dashboard = (FRONTEND_ROOT / "app" / "overview" / "page.js").read_text()
 
     assert error_page.startswith('"use client"')
     assert "reset()" in error_page
@@ -1532,7 +1532,7 @@ def test_explain_primitive_is_server_loaded_and_accessible() -> None:
     assert "@media (max-width: 600px)" in css
 
     adopters = {
-        "app/page.js": "<Explain",
+        "app/overview/page.js": "<Explain",
         "app/cashflow/page.js": "<ExplainBox",
         "app/briefing/page.js": "<Explain",
         "components/wallboard-view.js": "<ExplainBox",
@@ -1545,7 +1545,7 @@ def test_explain_primitive_is_server_loaded_and_accessible() -> None:
 
 def test_as_of_scrubber_only_offers_published_months() -> None:
     scrubber = (FRONTEND_ROOT / "components" / "as-of-scrubber.js").read_text()
-    dashboard = (FRONTEND_ROOT / "app" / "page.js").read_text()
+    dashboard = (FRONTEND_ROOT / "app" / "overview" / "page.js").read_text()
 
     assert "use client" not in scrubber
     assert 'aria-current={month === selected ? "true" : undefined}' in scrubber
@@ -1561,7 +1561,7 @@ def test_as_of_scrubber_only_offers_published_months() -> None:
 
 
 def test_dashboard_reads_current_only_panels_from_snapshots() -> None:
-    dashboard = (FRONTEND_ROOT / "app" / "page.js").read_text()
+    dashboard = (FRONTEND_ROOT / "app" / "overview" / "page.js").read_text()
     history = (FRONTEND_ROOT / "components" / "as-of-history.js").read_text()
     backend = (FRONTEND_ROOT / "lib" / "backend.ts").read_text()
 
@@ -1594,7 +1594,7 @@ def test_responsive_table_keeps_table_semantics_at_phone_width() -> None:
     assert "data-label=" in table
     assert 'role="region"' in table and "tabIndex={0}" in table
     assert "content: attr(data-label);" in css
-    for path in ("app/page.js", "app/sources/page.js", "app/control/confidence/page.js"):
+    for path in ("app/overview/page.js", "app/sources/page.js", "app/control/confidence/page.js"):
         assert "<ResponsiveTable" in (FRONTEND_ROOT / path).read_text(), path
     # Phone-width follow-up: these pages (and the catalog panels they render)
     # no longer fall back to sideways-scrolling `.tableWrap` tables.

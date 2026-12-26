@@ -2,6 +2,7 @@ import createClient, { type MaybeOptionalInit } from "openapi-fetch";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { almanacFailure } from "./almanac/read";
 import { noteUnpublished, unpublishedPublication } from "./unpublished";
 
 import type {
@@ -50,6 +51,8 @@ type GetOperationIdByPath = {
   "/reports/subscription-summary": "get_subscription_summary_reports_subscription_summary_get";
   "/reports/current-dimensions/{dimension_name}": "get_current_dimension_report_reports_current_dimensions__dimension_name__get";
   "/reports/monthly-cashflow": "get_monthly_cashflow_reports_monthly_cashflow_get";
+  "/reports/almanac/month": "get_almanac_month_reports_almanac_month_get";
+  "/reports/almanac/day": "get_almanac_day_reports_almanac_day_get";
   "/contracts/publications": "list_publication_contracts_contracts_publications_get";
   "/contracts/publications/{publication_key}": "get_publication_contract_contracts_publications__publication_key__get";
   "/contracts/ui-descriptors": "list_ui_descriptors_contracts_ui_descriptors_get";
@@ -582,27 +585,23 @@ export async function getRun(runId: PathValue<"/runs/{run_id}", "run_id">) {
   const payload = await backendGet("/runs/{run_id}", {
     params: { path: { run_id: runId } }
   });
-  return getResponseField(payload, "run");
+  // With the household clock to show its times on.
+  const run = getResponseField(payload, "run");
+  return run && { ...run, timezone: getResponseField(payload, "timezone") };
 }
 
 // The questions and answers about account numbers. A page is worth showing
 // without them, so a failure is empty lists; Review says that it failed.
 export async function getOwnAccounts() {
-  try {
-    const { response, data } = await backendJsonRequest("get", "/own-accounts", {
-      cookieHeader: cookies().toString()
-    });
-    if (response.ok && data) {
-      return {
-        questions: data.questions ?? [],
-        answers: data.answers ?? [],
-        failed: false
-      };
-    }
-  } catch {
-    // Unreachable: the same as a refusal.
-  }
-  return { questions: [], answers: [], failed: true };
+  const read = await backendJsonRequest("get", "/own-accounts", {
+    cookieHeader: cookies().toString()
+  }).catch(() => null);
+  const found = read?.response.ok ? read.data : null;
+  return {
+    questions: found?.questions ?? [],
+    answers: found?.answers ?? [],
+    failed: !found
+  };
 }
 
 // The months "yes" would change, or null.
@@ -621,9 +620,15 @@ export async function getOwnAccountPreview(runId: string, rowNumber: number, acc
   return response.ok && data ? data.months : null;
 }
 
+// Every change to a file, newest first, and the household clock to show it on.
 export async function getImportHistory() {
   const payload = await backendGet("/runs/changes");
-  return getResponseArray(payload, "entries");
+  return {
+    entries: getResponseArray(payload, "entries"),
+    timezone: getResponseField(payload, "timezone"),
+    // The list stops at its newest entries; this counts them all.
+    total: getResponseField(payload, "total")
+  };
 }
 
 // The preview, or why the change would be refused.
@@ -853,6 +858,40 @@ export async function getCategoryDimension() {
 export async function getMonthlyCashflow() {
   const payload = await backendGet("/reports/monthly-cashflow");
   return getResponseArray(payload, "rows");
+}
+
+// The calendar. Its endpoints read nothing-published as nothing known.
+// The calendar says why it has nothing, and is never shown empty instead.
+export async function getAlmanacMonth(month?: string) {
+  try {
+    const { response, data, error } = await backendJsonRequest("get", "/reports/almanac/month", {
+      cookieHeader: cookies().toString(),
+      params: { query: definedValues({ month }) }
+    });
+    if (response.ok && data) return { view: data, failed: null };
+    if (response.status !== 401) {
+      return { view: null, failed: almanacFailure(response.status, error) };
+    }
+  } catch {
+    return { view: null, failed: "failed" as const };
+  }
+  redirect("/login");
+}
+
+export async function getAlmanacDay(date: string) {
+  try {
+    const { response, data, error } = await backendJsonRequest("get", "/reports/almanac/day", {
+      cookieHeader: cookies().toString(),
+      params: { query: { date } }
+    });
+    if (response.ok && data) return { day: data, failed: null };
+    if (response.status !== 401) {
+      return { day: null, failed: almanacFailure(response.status, error) };
+    }
+  } catch {
+    return { day: null, failed: "failed" as const };
+  }
+  redirect("/login");
 }
 
 export async function getPublicationContracts() {

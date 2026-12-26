@@ -247,12 +247,18 @@ class ImportHistoryEntryModel(ImportChangeModel):
     can_take_back: bool
     can_bring_back: bool
     note: str | None = None
+    # Accounts the file has bookings of.
+    accounts: list[str] = Field(default_factory=list)
 
 
 class ImportHistoryModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entries: list[ImportHistoryEntryModel]
+    # All lines there are; ``entries`` holds the newest.
+    total: int
+    # The household clock, to show the times on.
+    timezone: str
 
 
 class ImportStateModel(BaseModel):
@@ -286,6 +292,26 @@ class ImportChangeMonthModel(BaseModel):
     expense_after: str
 
 
+class ImportPreviewMonthModel(ImportChangeMonthModel):
+    # False: no account shows any day of the month, so its sums say nothing.
+    known_before: bool
+    known_after: bool
+    # Accounts that do not show every day of it so far.
+    missing_before: list[str]
+    missing_after: list[str]
+
+
+class ImportChangeDayModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: str
+    currency: str
+    in_before: str
+    in_after: str
+    out_before: str
+    out_after: str
+
+
 class ImportChangeHeadlineModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -304,8 +330,12 @@ class ImportChangePreviewModel(BaseModel):
     rows_unchanged: int
     # Rows that stay with another file's value.
     rows_replaced: int = 0
-    months: list[ImportChangeMonthModel]
+    months: list[ImportPreviewMonthModel]
     headline: list[ImportChangeHeadlineModel] = Field(default_factory=list)
+    days: list[ImportChangeDayModel] = Field(default_factory=list)
+    # Accounts that leave the calendar with this change, and that come back.
+    accounts_gone: list[str] = Field(default_factory=list)
+    accounts_added: list[str] = Field(default_factory=list)
 
 
 class OwnAccountTotalModel(BaseModel):

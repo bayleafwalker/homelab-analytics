@@ -17,9 +17,10 @@ with handles that are:
   lock is retried with backoff, then :class:`WarehouseBusyError` is raised
   (the API maps it to 503).
 
-The read-only service skips schema bootstrap (``_ensure_schema`` issues DDL);
-the manager bootstraps the schema once per process with a brief read-write
-open when it can, and the worker keeps the schema current as well.
+A read-only service skips schema bootstrap (``_ensure_schema`` issues DDL);
+the manager bootstraps the schema once per process and file with a read-write
+open when it can, and the worker keeps the schema current as well. Later opens
+skip it too: requests wait for an open, and on a slow disk it takes seconds.
 """
 
 from __future__ import annotations
@@ -88,7 +89,7 @@ def _is_read_only_violation(exc: BaseException) -> bool:
 
 
 class _ReadOnlyTransformationService(TransformationService):
-    """TransformationService over a read-only connection: no schema DDL."""
+    """TransformationService without schema DDL: read-only, or the schema is there."""
 
     def _ensure_schema(self) -> None:
         return None
@@ -125,7 +126,7 @@ class WarehouseSessionManager:
         self._inflight = 0
         self._active_requests = 0
         self._last_used = monotonic()
-        self._schema_ready = False
+        self._schema_ready_in: tuple[int, int] | None = None
         self._close_when_drained = False
         self._holders = threading.local()
         self._reaper: threading.Thread | None = None
@@ -166,8 +167,18 @@ class WarehouseSessionManager:
             )
             raise
 
+    def _file(self) -> tuple[int, int] | None:
+        try:
+            status = self._path.stat()
+        except FileNotFoundError:
+            return None
+        return status.st_dev, status.st_ino
+
+    def _schema_ready(self) -> bool:
+        return self._schema_ready_in is not None and self._schema_ready_in == self._file()
+
     def _bootstrap_schema(self) -> None:
-        """Ensure the warehouse schema once per process via a brief read-write open."""
+        """Ensure the warehouse schema once per process and file via a read-write open."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
         try:
             store = self._open_store(read_only=False)
@@ -176,19 +187,20 @@ class WarehouseSessionManager:
                 # The writer (worker) keeps the schema current; read as-is.
                 return
             raise
+        file = self._file()
         try:
             self._build_service(store, False)
         finally:
             store.close()
-        self._schema_ready = True
+        self._schema_ready_in = file
 
     def _open(self, mode: str) -> None:
-        if not self._schema_ready:
+        if not self._schema_ready():
             self._bootstrap_schema()
         read_only = mode == MODE_READ_ONLY
         store = self._open_store(read_only=read_only)
         try:
-            self._service = self._build_service(store, read_only)
+            self._service = self._build_service(store, read_only or self._schema_ready())
         except BaseException:
             store.close()
             raise
@@ -389,10 +401,10 @@ class WarehouseSessionTransformationService:
 def build_read_only_aware_service_factory(
     **service_kwargs: Any,
 ) -> ServiceFactory:
-    """Factory building the full service read-write and a DDL-free one read-only."""
+    """Factory building the full service, or one that leaves the schema as it is."""
 
-    def _build(store: DuckDBStore, read_only: bool) -> TransformationService:
-        cls = _ReadOnlyTransformationService if read_only else TransformationService
+    def _build(store: DuckDBStore, without_schema: bool) -> TransformationService:
+        cls = _ReadOnlyTransformationService if without_schema else TransformationService
         return cls(store, **service_kwargs)
 
     return _build

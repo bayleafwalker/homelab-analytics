@@ -3202,6 +3202,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports/almanac/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Almanac Day */
+        get: operations["get_almanac_day_reports_almanac_day_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/almanac/month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Almanac Month */
+        get: operations["get_almanac_month_reports_almanac_month_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reports/attention-items": {
         parameters: {
             query?: never;
@@ -4038,6 +4072,13 @@ export interface components {
             /** Transaction Count */
             transaction_count: number;
         };
+        /** AccountPeriods */
+        AccountPeriods: {
+            /** Name */
+            name: string;
+            /** Periods */
+            periods: components["schemas"]["Period"][];
+        };
         /**
          * ActionProposalCreateModel
          * @description A draft. Send the adapter-neutral names; the HA-era aliases still work.
@@ -4476,6 +4517,70 @@ export interface components {
             method: string;
             /** Path */
             path: string;
+        };
+        /** AlmanacDayResponse */
+        AlmanacDayResponse: {
+            /** Count */
+            count: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            holiday: components["schemas"]["Holiday"] | null;
+            /** Missing */
+            missing: components["schemas"]["MissingAccount"][];
+            /** Rows */
+            rows: components["schemas"]["DayRow"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "some" | "none" | "later";
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /** AlmanacMonthResponse */
+        AlmanacMonthResponse: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountPeriods"][];
+            /** Comparison */
+            comparison: {
+                [key: string]: components["schemas"]["Comparison"];
+            };
+            /** Currencies */
+            currencies: string[];
+            /** Days */
+            days: components["schemas"]["Day"][];
+            /** Month */
+            month: string;
+            /** Months */
+            months: {
+                [key: string]: components["schemas"]["MonthTotals"][];
+            };
+            scales: components["schemas"]["Scales"];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Totals */
+            totals: {
+                [key: string]: components["schemas"]["Totals"];
+            };
+        };
+        /** AlmanacUpdatingResponse */
+        AlmanacUpdatingResponse: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "calendar_updating";
+            /** Detail */
+            detail: string;
         };
         /** AnswerConfidenceSummary */
         AnswerConfidenceSummary: {
@@ -5133,6 +5238,27 @@ export interface components {
             /** Stop Condition Key */
             stop_condition_key: string;
         };
+        /** Comparison */
+        Comparison: {
+            /** Accounts */
+            accounts: string[];
+            /** All Accounts */
+            all_accounts: boolean;
+            /** Out */
+            out: string;
+            /** Previous Out */
+            previous_out: string;
+            /**
+             * Previous To
+             * Format: date
+             */
+            previous_to: string;
+            /**
+             * To
+             * Format: date
+             */
+            to: string;
+        };
         /** ConfiguredIngestionProcessResponseModel */
         ConfiguredIngestionProcessResponseModel: {
             /** Promotions */
@@ -5334,6 +5460,62 @@ export interface components {
             dataset_name: string;
             /** Version */
             version: number;
+        };
+        /** Day */
+        Day: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Figures
+             * @description Per currency; only currencies with rows. Read with the state.
+             */
+            figures: {
+                [key: string]: components["schemas"]["DayFigures"];
+            };
+            holiday: components["schemas"]["Holiday"] | null;
+            /** Missing */
+            missing: components["schemas"]["MissingAccount"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "some" | "none" | "later";
+        };
+        /** DayFigures */
+        DayFigures: {
+            /** In */
+            in: string;
+            /**
+             * Moves
+             * @description Rows moved between own accounts.
+             */
+            moves: number;
+            /** Moves In */
+            moves_in: string;
+            /** Moves Out */
+            moves_out: string;
+            /** Out */
+            out: string;
+            /** Rows */
+            rows: number;
+        };
+        /** DayRow */
+        DayRow: {
+            /** Account */
+            account: string;
+            /** Amount */
+            amount: string;
+            /** Category */
+            category: string | null;
+            /** Currency */
+            currency: string;
+            /** Own Move */
+            own_move: boolean;
+            /** Payee */
+            payee: string;
         };
         /** DecisionCreateRequest */
         DecisionCreateRequest: {
@@ -6274,6 +6456,13 @@ export interface components {
             /** State */
             state: string;
         };
+        /** Holiday */
+        Holiday: {
+            /** En */
+            en: string;
+            /** Fi */
+            fi: string;
+        };
         /** HomelabCostBenefitRequest */
         HomelabCostBenefitRequest: {
             /** Label */
@@ -6391,6 +6580,21 @@ export interface components {
             /** Utility Cost Total */
             utility_cost_total: string | null;
         };
+        /** ImportChangeDayModel */
+        ImportChangeDayModel: {
+            /** Currency */
+            currency: string;
+            /** Date */
+            date: string;
+            /** In After */
+            in_after: string;
+            /** In Before */
+            in_before: string;
+            /** Out After */
+            out_after: string;
+            /** Out Before */
+            out_before: string;
+        };
         /** ImportChangeHeadlineModel */
         ImportChangeHeadlineModel: {
             /** After */
@@ -6435,12 +6639,18 @@ export interface components {
         };
         /** ImportChangePreviewModel */
         ImportChangePreviewModel: {
+            /** Accounts Added */
+            accounts_added?: string[];
+            /** Accounts Gone */
+            accounts_gone?: string[];
+            /** Days */
+            days?: components["schemas"]["ImportChangeDayModel"][];
             /** File Name */
             file_name: string;
             /** Headline */
             headline?: components["schemas"]["ImportChangeHeadlineModel"][];
             /** Months */
-            months: components["schemas"]["ImportChangeMonthModel"][];
+            months: components["schemas"]["ImportPreviewMonthModel"][];
             /** Rows Changed */
             rows_changed: number;
             /**
@@ -6468,6 +6678,8 @@ export interface components {
         };
         /** ImportHistoryEntryModel */
         ImportHistoryEntryModel: {
+            /** Accounts */
+            accounts?: string[];
             /**
              * Action
              * @enum {string}
@@ -6498,6 +6710,33 @@ export interface components {
         ImportHistoryModel: {
             /** Entries */
             entries: components["schemas"]["ImportHistoryEntryModel"][];
+            /** Timezone */
+            timezone: string;
+            /** Total */
+            total: number;
+        };
+        /** ImportPreviewMonthModel */
+        ImportPreviewMonthModel: {
+            /** Currency */
+            currency: string;
+            /** Expense After */
+            expense_after: string;
+            /** Expense Before */
+            expense_before: string;
+            /** Income After */
+            income_after: string;
+            /** Income Before */
+            income_before: string;
+            /** Known After */
+            known_after: boolean;
+            /** Known Before */
+            known_before: boolean;
+            /** Missing After */
+            missing_after: string[];
+            /** Missing Before */
+            missing_before: string[];
+            /** Month */
+            month: string;
         };
         /** ImportStateModel */
         ImportStateModel: {
@@ -6714,6 +6953,53 @@ export interface components {
             password: string;
             /** Username */
             username: string;
+        };
+        /** MissingAccount */
+        MissingAccount: {
+            /** Account */
+            account: string;
+            /** Known From */
+            known_from: string | null;
+            /** Known To */
+            known_to: string | null;
+            /** Known To Basis */
+            known_to_basis: ("stated" | "rows") | null;
+        };
+        /** MonthTotals */
+        MonthTotals: {
+            /** Accounts Partly */
+            accounts_partly: number;
+            /** Accounts Total */
+            accounts_total: number;
+            /**
+             * Accounts Whole
+             * @description Accounts known for every day so far.
+             */
+            accounts_whole: number;
+            /**
+             * Complete
+             * @description The month is over and every account knows it.
+             */
+            complete: boolean;
+            /**
+             * In
+             * @description None: not known.
+             */
+            in: string | null;
+            /** Month */
+            month: string;
+            /** Moves */
+            moves: number | null;
+            /** Moves In */
+            moves_in: string | null;
+            /** Moves Out */
+            moves_out: string | null;
+            /** Net */
+            net: string | null;
+            /** Out */
+            out: string | null;
+            /** Rows */
+            rows: number | null;
         };
         /** MonthlyCashflowByCounterpartyResponse */
         MonthlyCashflowByCounterpartyResponse: {
@@ -7234,6 +7520,25 @@ export interface components {
             version: string;
             /** Warnings */
             warnings: string[];
+        };
+        /** Period */
+        Period: {
+            /**
+             * Basis
+             * @description rows: known up to the file's last row only.
+             * @enum {string}
+             */
+            basis: "stated" | "rows";
+            /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
+             * To
+             * Format: date
+             */
+            to: string;
         };
         /** PlatformPackModel */
         PlatformPackModel: {
@@ -7879,6 +8184,17 @@ export interface components {
             promotion?: components["schemas"]["PromotionResultModel"] | null;
             run: components["schemas"]["RunModel"];
         };
+        /** Scales */
+        Scales: {
+            /** Day */
+            day: {
+                [key: string]: string;
+            };
+            /** Month */
+            month: {
+                [key: string]: string;
+            };
+        };
         /** ScenarioCompareSetRequest */
         ScenarioCompareSetRequest: {
             /** Label */
@@ -8229,6 +8545,40 @@ export interface components {
         /** TerminalExecutionResponseModel */
         TerminalExecutionResponseModel: {
             execution: components["schemas"]["TerminalExecutionModel"];
+        };
+        /** Totals */
+        Totals: {
+            /** Accounts Partly */
+            accounts_partly: number;
+            /** Accounts Total */
+            accounts_total: number;
+            /**
+             * Accounts Whole
+             * @description Accounts known for every day so far.
+             */
+            accounts_whole: number;
+            /**
+             * Complete
+             * @description The month is over and every account knows it.
+             */
+            complete: boolean;
+            /**
+             * In
+             * @description None: not known.
+             */
+            in: string | null;
+            /** Moves */
+            moves: number | null;
+            /** Moves In */
+            moves_in: string | null;
+            /** Moves Out */
+            moves_out: string | null;
+            /** Net */
+            net: string | null;
+            /** Out */
+            out: string | null;
+            /** Rows */
+            rows: number | null;
         };
         /** TransactionAnomaliesRecordResponse */
         TransactionAnomaliesRecordResponse: {
@@ -14950,6 +15300,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_almanac_day_reports_almanac_day_get: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlmanacDayResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlmanacUpdatingResponse"];
+                };
+            };
+        };
+    };
+    get_almanac_month_reports_almanac_month_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlmanacMonthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlmanacUpdatingResponse"];
                 };
             };
         };

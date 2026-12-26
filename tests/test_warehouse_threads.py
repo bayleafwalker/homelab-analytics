@@ -8,6 +8,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -324,6 +325,7 @@ class _Retry(api_changes.ImportChanges):
             transformation_service=None,
             reporting_service=None,
             unfinished_imports=None,  # type: ignore[arg-type]
+            household_timezone=ZoneInfo("UTC"),
         )
         self.plan, self.settled, self.at_once, self.most = plan, 0, 0, 0
 

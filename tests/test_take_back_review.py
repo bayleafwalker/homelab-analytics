@@ -114,6 +114,10 @@ def test_months_only_the_published_copy_has_are_never_lost(
             return original(self, *args, **kwargs)
 
         monkeypatch.setattr(PublicationSnapshotStore, "show", stop)
+        # No background thread: the process is gone.
+        monkeypatch.setattr(
+            "apps.api.import_changes.ImportChanges._continue_later", lambda self: None
+        )
 
     assert home.take_back(runs[2]).status_code == 200
     if stopped:

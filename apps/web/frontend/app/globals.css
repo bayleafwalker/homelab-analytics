@@ -5,6 +5,8 @@
 @import "./wallboard.css";
 @import "./console.css";
 @import "./primitives.css";
+@import "./almanac-tokens.css";
+@import "./almanac.css";
 
 * {
   box-sizing: border-box;
@@ -1649,4 +1651,15 @@ th {
 
 .confidenceBarFill[data-complete="true"] {
   background: var(--ok);
+}
+
+/* Long ids and paths wrap instead of widening their card past the screen. */
+.metaItem,
+.sectionHeader > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sectionHeader {
+  flex-wrap: wrap;
 }

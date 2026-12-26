@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
+from packages.domains.finance.pipelines.almanac_marts import ensure_almanac_storage
 from packages.domains.finance.pipelines.bank_references import (
     ensure_bank_reference_storage,
 )
@@ -101,6 +102,7 @@ def ensure_transaction_storage(store: DuckDBStore) -> None:
     )
     ensure_bank_reference_storage(store)
     ensure_own_account_transfer_storage(store)
+    ensure_almanac_storage(store)
     store.ensure_table(TRANSFORMATION_AUDIT_TABLE, TRANSFORMATION_AUDIT_COLUMNS)
 
 

@@ -13,6 +13,16 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from psycopg.errors import InvalidTextRepresentation
 
+from packages.domains.finance.pipelines.almanac_marts import (
+    ACCOUNT_COVERAGE_ORDER,
+    ALMANAC_STAMP_TABLE,
+    ALMANAC_TRANSACTION_ORDER,
+    MART_ACCOUNT_COVERAGE_TABLE,
+    MART_ALMANAC_TRANSACTION_TABLE,
+    almanac_tables,
+    get_account_coverage,
+    get_almanac_transactions,
+)
 from packages.domains.finance.pipelines.budget_models import (
     MART_BUDGET_ENVELOPE_DRIFT_TABLE,
     MART_BUDGET_PROGRESS_CURRENT_TABLE,
@@ -162,6 +172,8 @@ _OVERVIEW_COMPOSITION_MARTS = frozenset({
     # What the published totals leave out goes out with them, also for a source
     # that is configured to publish a chosen list.
     MART_OWN_ACCOUNT_TRANSFERS_TABLE,
+    MART_ACCOUNT_COVERAGE_TABLE,
+    MART_ALMANAC_TRANSACTION_TABLE,
     # Categories change these; without a push here they would stay as they
     # were when a saved category first published them.
     MART_HOUSEHOLD_COST_MODEL_TABLE,
@@ -384,6 +396,10 @@ class ReportingService:
         self._transformation_service = transformation_service
         self._mart_read_registry = mart_read_registry or get_default_mart_read_registry()
         self._publication_store = publication_store
+        self._calendar_behind = 0
+        self._calendar_caught_up = 0
+        #: Set by the app, which tries again until the calendar is current.
+        self.on_calendar_lag: Callable[[], None] | None = None
         self._extension_registry = extension_registry
         self._access_mode = access_mode
         self._control_plane_store = control_plane_store
@@ -419,17 +435,7 @@ class ReportingService:
         if self._publication_store is None:
             return []
 
-        published: list[str] = []
-        for publication_key in publication_keys:
-            self._publish_relation(publication_key)
-            published.append(publication_key)
-            self._record_publication_audit(
-                publication_key=publication_key,
-                relation_name=publication_key,
-                run_id=run_id,
-                status="published",
-            )
-        return published
+        return self._publish_each(publication_keys, run_id)
 
     def publish_auxiliary_relations(
         self,
@@ -439,16 +445,31 @@ class ReportingService:
     ) -> list[str]:
         if self._publication_store is None:
             return []
+        return self._publish_each(relation_names, run_id)
+
+    def _publish_each(self, names: list[str], run_id: str | None) -> list[str]:
+        calendar_current: bool | None = None
         published: list[str] = []
-        for relation_name in relation_names:
-            self._publish_relation(relation_name)
-            published.append(relation_name)
-            self._record_publication_audit(
-                publication_key=relation_name,
-                relation_name=relation_name,
-                run_id=run_id,
-                status="published",
-            )
+        try:
+            for name in names:
+                if name not in (MART_ACCOUNT_COVERAGE_TABLE, MART_ALMANAC_TRANSACTION_TABLE):
+                    self._publish_relation(name)
+                else:
+                    if calendar_current is None:
+                        calendar_current = self._try_publish_calendar()
+                    if not calendar_current:
+                        continue
+                published.append(name)
+                self._record_publication_audit(
+                    publication_key=name,
+                    relation_name=name,
+                    run_id=run_id,
+                    status="published",
+                )
+        except Exception:
+            # Whatever stopped it, the calendar may not have been reached.
+            self.calendar_behind()
+            raise
         return published
 
     def get_monthly_cashflow(
@@ -513,6 +534,88 @@ class ReportingService:
                 ("counterparty_name = %s", counterparty_name),
             ),
             "ORDER BY booking_month, counterparty_name, currency",
+        )
+
+    def get_calendar(
+        self, *, from_date: date, to_date: date
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Coverage and the bookings between the dates, both from one moment."""
+        store = self._publication_store
+        if self._access_mode != ReportingAccessMode.WAREHOUSE:
+            if store is not None and store.table_exists(ALMANAC_STAMP_TABLE):
+                coverage, rows = store.fetch_together(
+                    [
+                        (
+                            f"SELECT * FROM {MART_ACCOUNT_COVERAGE_TABLE} "
+                            f"ORDER BY {ACCOUNT_COVERAGE_ORDER}",
+                            [],
+                        ),
+                        (
+                            f"SELECT * FROM {MART_ALMANAC_TRANSACTION_TABLE} "
+                            "WHERE booked_at >= %s AND booked_at <= %s "
+                            f"ORDER BY {ALMANAC_TRANSACTION_ORDER}",
+                            [from_date, to_date],
+                        ),
+                    ]
+                )
+                return coverage, rows
+            if self._access_mode == ReportingAccessMode.PUBLISHED:
+                raise self._unpublished(MART_ACCOUNT_COVERAGE_TABLE)
+        from packages.pipelines.imported_files import on_warehouse
+
+        return on_warehouse(
+            self._transformation_service,
+            "almanac.read",
+            lambda service: (
+                get_account_coverage(service.store),
+                get_almanac_transactions(service.store, from_date=from_date, to_date=to_date),
+            ),
+            write=False,
+        )
+
+    @property
+    def calendar_lags(self) -> bool:
+        """Whether the calendar's figures may be older than the rows."""
+        return self._calendar_behind != self._calendar_caught_up
+
+    @property
+    def calendar_changes(self) -> int:
+        return self._calendar_behind
+
+    def calendar_behind(self, *, retry: bool = True) -> None:
+        self._calendar_behind += 1
+        if retry and self.on_calendar_lag is not None:
+            self.on_calendar_lag()
+
+    def calendar_caught_up(self, changes: int) -> None:
+        """Caught up with everything known when ``changes`` was read."""
+        self._calendar_caught_up = changes
+
+    def _try_publish_calendar(self) -> bool:
+        """A failure holds up nothing else: the calendar is published again later."""
+        try:
+            self.publish_calendar()
+        except Exception:
+            _logger.warning("calendar not published yet", exc_info=True)
+            self.calendar_behind()
+            return False
+        return True
+
+    def publish_calendar(self) -> None:
+        """Publish the calendar's relations and their stamp in one transaction."""
+        store = self._publication_store
+        if store is None:
+            return
+        from packages.pipelines.imported_files import on_warehouse
+
+        store.replace_together(
+            "almanac",
+            lambda: on_warehouse(
+                self._transformation_service,
+                "almanac.publish",
+                lambda service: almanac_tables(service.store),
+                write=False,
+            ),
         )
 
     def get_own_account_transfers(self, *, month: str | None = None) -> list[dict[str, Any]]:
