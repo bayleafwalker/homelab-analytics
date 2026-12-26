@@ -35,6 +35,10 @@ function unawaited(text, entry = true) {
   const requestCalls = new Set();
   // The functions Next calls itself: exported, or made by a factory of handlers.
   const exportedAs = new Set([...text.matchAll(/export const \w+ = (\w+);/g)].map(([, name]) => name));
+  for (const node of source.statements) {
+    if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)) exportedAs.add(node.expression.text);
+    if (ts.isExportDeclaration(node) && node.exportClause) for (const item of node.exportClause.elements) exportedAs.add((item.propertyName || item.name).text);
+  }
   const called = (fn) =>
     exportedAs.has(fn.name?.text) ||
     (ts.getCombinedModifierFlags(fn) & ts.ModifierFlags.Export) ||
@@ -88,6 +92,8 @@ test("the check itself sees each way of reading without waiting", () => {
     "export async function POST(request, context) { const { params } = context; return params.id }",
     "export async function GET(request, ctx) { return ctx.params.id }",
     "export async function GET(request, ctx) { return ctx?.params?.path || [] }",
+    "async function P(props) { return props.params.id } export default P;",
+    "async function POST(request, { params }) { return params.id } export { POST };",
     "async function forward(request, context) { return context.params.path } export const GET = forward;",
     "export async function generateMetadata({ params }) { return { title: params.id } } export default async function P({ params }) { return (await params).id }",
     "export function make() { return async function POST(request, { params }) { return params.id } }",

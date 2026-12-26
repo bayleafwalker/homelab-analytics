@@ -9,6 +9,9 @@ const elements = (node) =>
     !isValidElement(child) ? [] : child.type === React.Fragment ? elements(child.props.children) : [child]
   );
 
+// A month, date or time stays on one line where there is room.
+const isDate = (value) => typeof value === "string" && /^\d{4}-\d\d/.test(value);
+
 function rowWithLabels(row, headers) {
   let column = 0;
   return cloneElement(row, {}, elements(row.props.children).map((cell) => {
@@ -16,12 +19,15 @@ function rowWithLabels(row, headers) {
     const span = Number(cell.props.colSpan || 1);
     column += span;
     const mark = at === 0 ? { "data-primary": "true" } : { "data-label": span === 1 ? headers[at] : undefined };
+    if (isDate(cell.props.children)) mark.className = "figure";
     return cloneElement(cell, mark, <span className="rtableValue">{cell.props.children}</span>);
   }));
 }
 
 export function RetroTable({ label, children }) {
   const [head, body] = elements(children);
+  const rows = elements(body.props.children);
+  if (rows.length === 0) return <div className="retroEmptyState">Nothing here yet.</div>;
   const headers = elements(elements(head.props.children)[0].props.children).map((cell) =>
     typeof cell.props.children === "string" ? cell.props.children : undefined
   );
@@ -29,7 +35,7 @@ export function RetroTable({ label, children }) {
     <div className="rtable retroTableWrap" role="region" aria-label={label} tabIndex={0}>
       <table className="retroTable">
         {head}
-        {cloneElement(body, {}, elements(body.props.children).map((row) => rowWithLabels(row, headers)))}
+        {cloneElement(body, {}, rows.map((row) => rowWithLabels(row, headers)))}
       </table>
     </div>
   );

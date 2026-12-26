@@ -260,6 +260,10 @@ textarea,
   margin-bottom: 14px;
 }
 
+.section code {
+  overflow-wrap: anywhere;
+}
+
 .section h2 {
   font-size: 1.7rem;
 }
@@ -509,8 +513,10 @@ th {
   grid-column: auto;
 }
 
-.uploadCards .primaryButton {
-  justify-self: start;
+@media (min-width: 921px) {
+  .uploadCards .primaryButton {
+    justify-self: start;
+  }
 }
 
 .adminFormGrid {
@@ -1416,8 +1422,10 @@ th {
   font-family: inherit;
 }
 
-.retroTable .figure {
-  white-space: nowrap;
+@media (min-width: 601px) {
+  .retroTable .figure {
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 600px) {
@@ -1425,6 +1433,12 @@ th {
   .retroTable td + td {
     padding: 3px 0;
     border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Retro's letters are wide: leave a value more of the line. */
+  .retroRoot .rtable td[data-label] > .rtableValue {
+    max-width: 75%;
   }
 }
 
