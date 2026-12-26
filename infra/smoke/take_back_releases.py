@@ -222,16 +222,15 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         same(state["without_card"], figures(), "the previous release on this data")
         upload("Savings", FILES["Savings"], expected=409)  # Still counts.
         state["card_again"] = upload("Card", FILES["Card"])  # Taken back, so it may be loaded.
-        same(state["figures"], figures(), "loaded again by the previous release")
+        same(state["own_card"], figures(), "loaded again by the previous release")
         state["late"] = upload(
             "Current", account_file(("2026-04-01", "-7,00", "Example Cafe", "20260401/SYN/D001"))
         )
         state["with_late"] = figures()
     elif name == "again":
-        # The previous release counted the card payment twice; starting this one mends that.
-        assert figures() != state["with_late"], "the answer is not worked in again"
+        same(state["with_late"], figures(), "after going forward again")
         change(state["late"], "take-back")
-        same(state["own_card"], figures(), "forward again, and the late import undone")
+        same(state["own_card"], figures(), "the previous release's late import undone")
         change(state["card_again"], "take-back")
         same(state["without_card"], figures(), "the previous release's second load undone")
         change(state["runs"]["Card"], "bring-back")

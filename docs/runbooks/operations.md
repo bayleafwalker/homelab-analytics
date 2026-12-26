@@ -253,7 +253,15 @@ out by an answer counts twice again. A newer release corrects that when it start
 are kept. No restore is needed. v0.2.6 and v0.2.7 can take back and bring back account imports
 only. v0.2.5 and earlier know nothing of taken-back imports: they refuse a second upload of a
 taken-back file, and can't bring one back. `infra/smoke/take-back-releases.sh` checks this in CI
-with the published v0.2.3, v0.2.4, v0.2.5 and v0.2.8 images, going back to v0.2.8.
+with the published v0.2.3, v0.2.4, v0.2.5 and v0.2.9 images, going back to v0.2.9.
+
+**The calendar on the front page.** Its tables (`mart_account_coverage`, `mart_almanac_transaction`)
+are filled when the API starts, after an upgrade or after an earlier release has run. While they
+lag behind, the page says "The calendar is being updated" and shows no figures. If that stays for
+more than a few minutes, the published store can't be written: see the API log for "figures not
+updated yet". A day is known if a file covers it: by the period in the file's name
+(`...YYYYMMDD-YYYYMMDD.csv`), otherwise from its first to its last booking, and never from the day
+the file arrived on.
 
 **Long files.** One upload can have 10,000 rows. The API answers nothing else during an
 import, health checks included, so a longer one could be killed halfway. Split the file, for
