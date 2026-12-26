@@ -251,8 +251,11 @@ class HaBridgeWorker:
             try:
                 # A thread call for each: requests get the warehouse in between.
                 stored = await asyncio.to_thread(self._store_batch, *batch)
-            except RuntimeError as exc:  # No thread to be had.
-                logger.warning("HA bridge event waits", extra={"error": str(exc)})
+            except RuntimeError as exc:
+                # No thread could be started. The executor keeps the call and runs it
+                # in its next one: given again, the event would be stored twice.
+                stored = True
+                logger.warning("HA bridge event delayed", extra={"error": str(exc)})
             finally:
                 if not stored:  # Busy, or stopped: then it may still be stored.
                     self._waiting.appendleft(batch)

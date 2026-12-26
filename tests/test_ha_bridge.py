@@ -433,23 +433,24 @@ class TestSlowDisk:
         assert service.store.fetchall("SELECT state FROM fact_ha_state_change") == [("21.5",)]
         manager.close()
 
-    def test_an_event_waits_when_no_thread_can_be_started(self, monkeypatch) -> None:
-        monkeypatch.setattr(ha_bridge, "_BACKOFF_BASE", 0.01)
-        in_thread, refused, stored = asyncio.to_thread, [], []
+    def test_events_are_stored_once_when_no_thread_can_be_started(
+        self, monkeypatch, caplog
+    ) -> None:
+        start, refused, stored = threading.Thread.start, [], []
 
-        async def to_thread(*args):
-            if not refused:
+        def refuse_twice(thread) -> None:
+            if len(refused) < 2:
                 refused.append(True)
                 raise RuntimeError("can't start new thread")
-            return await in_thread(*args)
+            start(thread)
 
-        monkeypatch.setattr(ha_bridge.asyncio, "to_thread", to_thread)
+        monkeypatch.setattr(threading.Thread, "start", refuse_twice)
         _handle(
             _bridge(lambda states, **_: stored.append(states[0]["state"])),
-            _make_state_changed_msg(state="1"),
-            _make_state_changed_msg(state="2"),
+            *(_make_state_changed_msg(state=state) for state in "1234"),
         )
-        assert stored == ["1", "2"]
+        assert stored == ["1", "2", "3", "4"]
+        assert [r.message for r in caplog.records] == ["HA bridge event delayed"] * 2
 
     @pytest.mark.parametrize("ends_in_time", [True, False])
     def test_a_stop_waits_for_the_event_being_stored_but_not_for_long(

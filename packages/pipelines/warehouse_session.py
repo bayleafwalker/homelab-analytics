@@ -187,11 +187,12 @@ class WarehouseSessionManager:
                 # The writer (worker) keeps the schema current; read as-is.
                 return
             raise
+        file = self._file()
         try:
             self._build_service(store, False)
         finally:
             store.close()
-        self._schema_ready_in = self._file()
+        self._schema_ready_in = file
 
     def _open(self, mode: str) -> None:
         if not self._schema_ready():

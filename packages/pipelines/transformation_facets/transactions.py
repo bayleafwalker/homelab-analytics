@@ -110,6 +110,10 @@ class TransactionTransformationMixin(TransformationFacetBase):
     def count_transactions(self, run_id: str | None = None) -> int:
         return count_transactions(self._store, run_id=run_id)
 
+    def _apply_categories(self) -> None:
+        backfill_counterparty_categories(self._store)  # Leaves category_id empty.
+        populate_counterparty_category_ids(self._store)
+
     def add_category_rule(
         self,
         *,
@@ -122,11 +126,11 @@ class TransactionTransformationMixin(TransformationFacetBase):
             self._store, rule_id=rule_id, pattern=pattern,
             category=category, priority=priority,
         )
-        backfill_counterparty_categories(self._store)
+        self._apply_categories()
 
     def remove_category_rule(self, *, rule_id: str) -> None:
         remove_category_rule(self._store, rule_id=rule_id)
-        backfill_counterparty_categories(self._store)
+        self._apply_categories()
 
     def list_category_rules(self) -> list[dict[str, Any]]:
         return list_category_rules(self._store)
@@ -137,11 +141,11 @@ class TransactionTransformationMixin(TransformationFacetBase):
         set_category_override(
             self._store, counterparty_name=counterparty_name, category=category,
         )
-        backfill_counterparty_categories(self._store)
+        self._apply_categories()
 
     def remove_category_override(self, *, counterparty_name: str) -> None:
         remove_category_override(self._store, counterparty_name=counterparty_name)
-        backfill_counterparty_categories(self._store)
+        self._apply_categories()
 
     def list_category_overrides(self) -> list[dict[str, Any]]:
         return list_category_overrides(self._store)

@@ -232,6 +232,39 @@ def test_the_schema_is_ensured_once_for_a_file_not_at_every_open(
     manager.close()
 
 
+def test_a_category_change_keeps_the_category_id(tmp_path: Path) -> None:
+    """Without the schema being ensured again, which used to fill it in."""
+    manager, _registry = _unit_manager(tmp_path)
+    service = WarehouseSessionTransformationService(manager)
+    service.load_transactions(
+        [
+            {
+                "booked_at": "2026-03-02T09:15:00Z",
+                "account_id": "CHK-001",
+                "counterparty_name": "Example Bakery",
+                "amount": "-4.50",
+                "currency": "EUR",
+                "description": "",
+            }
+        ]
+    )
+    found = "SELECT category, category_id FROM dim_counterparty WHERE is_current"
+    display_name, category_id = service.store.fetchall(
+        "SELECT display_name, category_id FROM dim_category WHERE is_current ORDER BY 1 LIMIT 1"
+    )[0]
+
+    service.set_category_override(counterparty_name="Example Bakery", category=display_name)
+    assert service.store.fetchall(found) == [(display_name, category_id)]
+    service.remove_category_override(counterparty_name="Example Bakery")
+    assert service.store.fetchall(found) == [(None, None)]
+    service.add_category_rule(rule_id="bakery", pattern="bakery", category=display_name)
+    assert service.store.fetchall(found) == [(display_name, category_id)]
+    service.add_category_rule(rule_id="other", pattern="other", category="Else")
+    service.remove_category_rule(rule_id="other")
+    assert service.store.fetchall(found) == [(display_name, category_id)]
+    manager.close()
+
+
 def test_spend_heatmap_refresh_writes_and_reporting_read_is_read_only(tmp_path: Path) -> None:
     from packages.pipelines.reporting_service import ReportingAccessMode, ReportingService
 
