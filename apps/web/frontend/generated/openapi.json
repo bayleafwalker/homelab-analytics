@@ -9504,6 +9504,10 @@
             "title": "Left Out Totals",
             "type": "array"
           },
+          "no_file": {
+            "title": "No File",
+            "type": "boolean"
+          },
           "not_found": {
             "items": {
               "$ref": "#/components/schemas/OwnAccountNotFoundModel"
@@ -9530,6 +9534,7 @@
           "payee",
           "own",
           "taken_back",
+          "no_file",
           "changes",
           "left_out_count",
           "left_out_totals",

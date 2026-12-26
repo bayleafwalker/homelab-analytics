@@ -162,3 +162,29 @@ test("the forms send what was clicked, and a refusal is said in the app's words"
     "/runs/changes?own_error=answered"
   );
 });
+
+test("an answer whose account no file counts for says so and how to choose again", () => {
+  const html = render(view.OwnAccountResult, {
+    answer: { ...answer, no_file: true },
+    canAnswer: true
+  });
+  assert.match(html, /No file of Card counts now, so nothing is left out/);
+  assert.match(html, /take this answer back and choose again/);
+});
+
+test("while the figures lag, only that they will follow is said", () => {
+  const changed = render(view.OwnAccountChanged, { change: "taken-back", later: true });
+  assert.match(changed, /Taken back\. The figures will follow in a moment/);
+  assert.doesNotMatch(changed, /as before/);
+  assert.match(
+    render(view.OwnAccountChanged, { change: "taken-back" }),
+    /The figures are as before your answer/
+  );
+  const answered = render(view.OwnAccountResult, { answer, canAnswer: true, later: true });
+  assert.match(answered, /will follow in a moment/);
+  assert.doesNotMatch(answered, /left out/);
+});
+
+test("a failed preview does not speak of saving", () => {
+  assert.match(view.ownAccountError("preview"), /could not be calculated, so nothing was changed/);
+});

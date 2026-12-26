@@ -589,7 +589,7 @@ export async function getRun(runId: PathValue<"/runs/{run_id}", "run_id">) {
 }
 
 // The questions and answers about account numbers. A page is worth showing
-// without them, so a failure is an empty list.
+// without them, so a failure is empty lists; Review says that it failed.
 export async function getOwnAccounts() {
   const read = await backendJsonRequest("get", "/own-accounts", {
     cookieHeader: cookies().toString()

@@ -7,7 +7,8 @@ const ERRORS = {
   answered: "This was already answered.",
   changed: "This was already changed.",
   gone: "There is no question about this payment any more.",
-  failed: "It could not be saved. Try again."
+  failed: "It could not be saved. Try again.",
+  preview: "The effect could not be calculated, so nothing was changed. Try again."
 };
 
 export function ownAccountError(code) {
@@ -116,6 +117,9 @@ export function answerWords(own, accountId) {
 function effect(answer) {
   if (answer.taken_back) return "Taken back. It changes no figure.";
   if (!answer.own) return "No figure changes, and you are not asked again.";
+  if (answer.no_file) {
+    return `No file of ${answer.account_id} counts now, so nothing is left out. If that account has another name now, take this answer back and choose again.`;
+  }
   return answer.left_out_count
     ? `${payments(answer.left_out_count)} (${total(answer.left_out_totals)}) ${answer.left_out_count === 1 ? "is" : "are"} not counted as spending, and the money in on ${answer.account_id} is not counted as income.`
     : "No payment is left out now.";
@@ -146,15 +150,30 @@ export function NotFoundPayments({ answers, month }) {
   );
 }
 
+/** After a take-back or bring-back: only what is true of the figures now. */
+export function OwnAccountChanged({ change, later }) {
+  const words = { "taken-back": "Taken back.", "brought-back": "Brought back." }[change];
+  if (!words) return null;
+  const figures = {
+    "taken-back": "The figures are as before your answer.",
+    "brought-back": "Your answer counts again."
+  }[change];
+  return (
+    <div className="successBanner" role="status">
+      {words} {later ? "The figures will follow in a moment." : figures}
+    </div>
+  );
+}
+
 /** What the answer just given did, with the way back. */
-export function OwnAccountResult({ answer, canAnswer }) {
+export function OwnAccountResult({ answer, canAnswer, later }) {
   if (!answer) return null;
   return (
     <div className="successBanner" role="status" data-testid="own-account-result">
       <p>
         Saved. The account ending {answer.ends} is {answerWords(answer.own, answer.account_id)}.{" "}
-        {effect(answer)}
-        {answer.not_found.length
+        {later ? "The figures will follow in a moment." : effect(answer)}
+        {!later && !answer.no_file && answer.not_found.length
           ? ` ${payments(answer.not_found.length)} to it still ${answer.not_found.length === 1 ? "counts" : "count"} as money out: not found in the file of ${answer.account_id}.`
           : ""}
       </p>

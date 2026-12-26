@@ -7086,6 +7086,8 @@ export interface components {
             left_out_count: number;
             /** Left Out Totals */
             left_out_totals: components["schemas"]["OwnAccountTotalModel"][];
+            /** No File */
+            no_file: boolean;
             /** Not Found */
             not_found: components["schemas"]["OwnAccountNotFoundModel"][];
             /** Own */

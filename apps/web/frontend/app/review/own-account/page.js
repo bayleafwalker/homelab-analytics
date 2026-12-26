@@ -11,7 +11,8 @@ export default async function ConfirmOwnAccountPage({ searchParams }) {
   const user = await getCurrentUser();
   if (user.role === "reader") redirect("/review");
   const account = String(searchParams?.account || "");
-  const { questions } = await getOwnAccounts();
+  const { questions, failed } = await getOwnAccounts();
+  if (failed) redirect("/review?own_error=preview");
   const question = questions.find(
     (item) =>
       item.run_id === searchParams?.run && String(item.row_number) === String(searchParams?.row)
@@ -20,7 +21,7 @@ export default async function ConfirmOwnAccountPage({ searchParams }) {
     redirect("/review?own_error=gone");
   }
   const months = await getOwnAccountPreview(question.run_id, question.row_number, account);
-  if (!months) redirect("/review?own_error=failed");
+  if (!months) redirect("/review?own_error=preview");
   return (
     <AppShell
       currentPath="/review"
