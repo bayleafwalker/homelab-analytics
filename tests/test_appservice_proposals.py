@@ -40,10 +40,10 @@ def test_local_inference_panels_preserve_missing_telemetry() -> None:
     dashboard = json.loads(render.DASHBOARD_JSON.read_text())
     panels = {panel["title"]: panel for panel in dashboard["panels"]}
     expected = {
-        "Observed model transitions (24h)": "local_inference_transitions_24h",
-        "Observed transition stall lower bound (24h)": "local_inference_transition_lower_bound_seconds_24h",
+        "Observed model transitions (24h)": "local_inference_transitions_24h and (time() - timestamp(local_inference_transitions_24h) <= 180)",
+        "Observed transition stall lower bound (24h)": "local_inference_transition_lower_bound_seconds_24h and (time() - timestamp(local_inference_transition_lower_bound_seconds_24h) <= 180)",
         "Minimum sampled free VRAM (24h)": "min_over_time(local_inference_gpu_free_bytes[24h])",
-        "Local inference observation freshness": "local_inference_observations_fresh",
+        "Local inference observation freshness": "local_inference_observations_fresh and (time() - timestamp(local_inference_observations_fresh) <= 180)",
     }
     for title, expression in expected.items():
         panel = panels[title]
