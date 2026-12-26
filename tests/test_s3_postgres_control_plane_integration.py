@@ -102,6 +102,8 @@ def test_s3_landing_postgres_control_plane_and_postgres_publication_work_end_to_
             "mart_spend_by_category_monthly",
             "mart_recent_large_transactions",
             "mart_own_account_transfers",
+            "mart_account_coverage",
+            "mart_almanac_transaction",
             "mart_account_balance_trend",
             "mart_transaction_anomalies_current",
             "mart_spend_by_weekday_hour",
