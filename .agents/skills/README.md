@@ -22,7 +22,7 @@ Use `docs/runbooks/project-working-practices.md` to choose the right working loo
 - `dispatch-plan`: delegate read-only planning for new scope or unresolved architecture decisions.
 - `dispatch-build`: delegate spec-complete sprint items or approved implementation slices to build workers.
 - `sprint-packet`: turn accepted scope into a sprint-ready packet and register it in `sprintctl`.
-- `sprint-resume`: resume an existing sprint item with claim and handoff checks.
+- `sprint-resume`: resume an existing sprint item with reservation and handoff checks.
 - `code-change-verification`: pick and report the smallest useful verification for the change.
 - `dispatch-review`: run the findings-first review pass on a stable code-bearing scope.
 - `pr-handoff-summary`: write the compact reviewer or handoff summary.

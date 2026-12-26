@@ -63,7 +63,7 @@ This application is deployed to the `appservice` cluster at `clusters/main/kuber
 - **Two-tier testing model:**
   - **In-session (blocking, targeted):** Run only the tests covering changed files via the env-self-sufficient target: `make test-target TEST="tests/test_foo.py tests/test_bar.py -x --tb=short"`. Run foreground and wait — never background it for sequential verification. This is the signal needed to mark items done.
   - **Broader validation (operator-initiated):** There is no blocking full-suite CI job in this repo today. Run `make test` when you want the full Python suite, or `make verify-all` when you want the broader local verification path. Neither is a sprint-item gate. Do not run the full suite in-session unless debugging a cross-cutting regression.
-- Gate `sprintctl` done transitions on targeted test exit code: `pytest <files> -x --tb=short && sprintctl item done-from-claim ...`
+- Gate `sprintctl` done transitions on targeted test exit code: `pytest <files> -x --tb=short && sprintctl item status --id <item-id> --status done --json`
 - **Never commit with failing tests.**
 - **Commit at the smallest reviewable scope boundary, not mechanically per sprint item.** A scope may be one item or a tight batch of related items that should be reviewed together. Do not batch unrelated scopes or defer commits until the end of a session. Run targeted tests before each commit.
 - Run `make verify-fast` before any PR or CI-triggering push.
@@ -99,7 +99,7 @@ Work is divided across three agent tiers. The orchestrating session (Sonnet) coo
 - Spawn a `dispatch-plan` subagent before any repo edits when the task involves design decisions not already settled by code, docs, or prior instruction.
 - Spawn `dispatch-build` subagents per sprint item. Use `run_in_background=true` for independent items; use `isolation=worktree` for items touching overlapping files.
 - Run `dispatch-review` once a code-bearing scope diff is stable and before final handoff, reviewer summary, PR prep, or CI-triggering push. Treat review dispatch as a scope-level gate, not an item-level ritual.
-- Do not pass `claim_token` to subagents — keep ownership proof in the orchestrating session.
+- Keep the reservation in the orchestrating session; subagents do not reserve, release, or close items.
 - Route back to `dispatch-build` if review surfaces blockers; do not close an item with unresolved findings.
 
 Skill definitions: `.agents/skills/dispatch-plan/`, `.agents/skills/dispatch-build/`, `.agents/skills/dispatch-review/`
@@ -112,8 +112,8 @@ Sprint state is managed via `sprintctl` and knowledge extraction via `kctl`. Bot
 - For repo-wide startup order, source-of-truth precedence, working loops, change-class done criteria, and session-note boundaries, use `docs/runbooks/project-working-practices.md`.
 - `SPRINTCTL_DB` and `KCTL_DB` point to `.sprintctl/sprintctl.db` and `.kctl/kctl.db` respectively — both gitignored.
 - For sprint-scoped work, consult live `sprintctl` state before docs when choosing or resuming work.
-- For existing sprint items, inspect item state and claims, then claim or activate the item before editing repo files.
-- Use `sprintctl agent-protocol --json` as the exact claim lifecycle reference. Ownership proof is `claim_id` plus `claim_token`; attach `runtime_session_id` and `instance_id`; treat workspace metadata as advisory only. Do not heartbeat or reuse an existing exclusive claim unless that identity clearly matches the current session; otherwise require a handoff or choose different work.
+- For existing sprint items, inspect item state and reservations, then reserve and activate the item before editing repo files.
+- Use `sprintctl agent-protocol --json` as the exact reservation reference. Reservations are advisory, with no tokens and no authority; if another live session has reserved the item, require a handoff or choose different work.
 - Record material sprint state in `sprintctl` first and refresh `docs/sprint-snapshots/sprint-current.txt` afterward.
 - Log reusable process corrections, coordination decisions, and lessons as structured `sprintctl` events when they happen so `kctl` can extract them at sprint close.
 - Repo-level operating model: `docs/runbooks/sprint-and-knowledge-operations.md`.
@@ -133,7 +133,7 @@ Sprint names use **three-word hyphenated codenames**, not sequential letters.
 
 **Before registering a new sprint:** run `sprintctl sprint list` to check existing IDs and names. Collisions on name or sequential-letter patterns indicate the wrong convention is being used.
 
-Do not rely on this file for the current sprint roster. Check live `sprintctl` state before registering, resuming, or claiming work.
+Do not rely on this file for the current sprint roster. Check live `sprintctl` state before registering, resuming, or reserving work.
 
 ## Database migrations
 

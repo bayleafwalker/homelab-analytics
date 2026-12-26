@@ -111,47 +111,6 @@ run_sprintctl_or_offline() {
   fail "$description failed"
 }
 
-extract_claim_field() {
-  local field="$1"
-  local payload
-  payload="$(cat)"
-  CLAIM_JSON="$payload" "$(python_bin)" - "$field" <<'PY'
-from __future__ import annotations
-
-import json
-import os
-import sys
-
-field = sys.argv[1]
-data = json.loads(os.environ["CLAIM_JSON"])
-
-def find(obj: object, names: tuple[str, ...]) -> object | None:
-    if isinstance(obj, dict):
-        for name in names:
-            if name in obj and obj[name] not in (None, ""):
-                return obj[name]
-        for value in obj.values():
-            found = find(value, names)
-            if found not in (None, ""):
-                return found
-    elif isinstance(obj, list):
-        for value in obj:
-            found = find(value, names)
-            if found not in (None, ""):
-                return found
-    return None
-
-names = {
-    "claim_id": ("claim_id", "id"),
-    "claim_token": ("claim_token", "token"),
-}[field]
-value = find(data, names)
-if value is None:
-    raise SystemExit(f"could not find {field} in sprintctl output")
-print(value)
-PY
-}
-
 agent_preflight() {
   load_env
   py="$(python_bin)"
@@ -200,7 +159,10 @@ PY
 sprintctl_health() {
   load_env
   command -v sprintctl >/dev/null 2>&1 || fail "sprintctl is not on PATH"
-  tcp_check_sprintctl_url
+  # Served mode reaches the tracker through a profile, not SPRINTCTL_URL.
+  if [[ "${SPRINTCTL_BACKEND:-}" != "served" ]]; then
+    tcp_check_sprintctl_url
+  fi
   if [[ -n "${ITEM:-}" ]]; then
     sprintctl item show --id "$ITEM" --json >/dev/null
     echo "sprintctl item ok: $ITEM"
@@ -210,59 +172,54 @@ sprintctl_health() {
   fi
 }
 
-claim_start_preflight() {
+reserve_preflight() {
   load_env
   require_var ITEM
-  require_var ACTOR
   sprintctl_health
-  mkdir -p "$ROOT/.sprintctl/claims"
-  output="$(mktemp)"
-  args=(claim start --item-id "$ITEM" --actor "$ACTOR" --json)
-  if [[ -n "${CLAIM_TTL:-}" ]]; then
-    args+=(--ttl "$CLAIM_TTL")
-  fi
-  if [[ -n "${SPRINTCTL_INSTANCE_ID:-}" ]]; then
-    args+=(--instance-id "$SPRINTCTL_INSTANCE_ID")
+  args=(reservation reserve --item-id "$ITEM" --json)
+  if [[ -n "${ACTOR:-}" ]]; then
+    args+=(--actor "$ACTOR")
   fi
   session_id="$(runtime_session_id)"
   if [[ -n "$session_id" ]]; then
-    args+=(--runtime-session-id "$session_id")
+    args+=(--session-id "$session_id")
   fi
-  sprintctl "${args[@]}" | tee "$output"
-  claim_id="$(extract_claim_field claim_id < "$output")"
-  claim_token="$(extract_claim_field claim_token < "$output")"
-  token_file="$ROOT/.sprintctl/claims/claim-${ITEM}.token"
-  umask 077
-  printf '%s\n' "$claim_token" > "$token_file"
-  rm -f "$output"
-  echo "claim token saved: $token_file" >&2
-  echo "claim id: $claim_id" >&2
+  sprintctl "${args[@]}"
+  if [[ "$(item_status)" != "active" ]]; then
+    set_item_status active
+  fi
 }
 
-claim_close() {
+item_status() {
+  sprintctl item show --id "$ITEM" --json \
+    | "$(python_bin)" -c 'import json, sys; print(json.load(sys.stdin)["item"]["status"])'
+}
+
+# Served mode records the authenticated identity and refuses an actor override.
+set_item_status() {
+  local status_args=(item status --id "$ITEM" --status "$1" --json)
+  if [[ "${SPRINTCTL_BACKEND:-}" != "served" && -n "${ACTOR:-}" ]]; then
+    status_args+=(--actor "$ACTOR")
+  fi
+  sprintctl "${status_args[@]}"
+}
+
+close_item() {
   load_env
   require_var ITEM
-  local claim="${CLAIM:-${CLAIM_ID:-}}"
-  [[ -n "$claim" ]] || fail "CLAIM or CLAIM_ID is required"
-  local token_file="${TOKEN_FILE:-$ROOT/.sprintctl/claims/claim-${ITEM}.token}"
-  local token="${CLAIM_TOKEN:-}"
-  if [[ -z "$token" ]]; then
-    [[ -f "$token_file" ]] || fail "CLAIM_TOKEN is not set and TOKEN_FILE does not exist: $token_file"
-    token="$(<"$token_file")"
-  fi
+  require_var RESERVATION_ID
   sprintctl_health
-  sprintctl item done-from-claim \
-    --id "$ITEM" \
-    --claim-id "$claim" \
-    --claim-token "$token" \
-    --json
-  rm -f "$token_file"
-  echo "removed claim token file: $token_file" >&2
+  set_item_status done
+  args=(reservation release --id "$RESERVATION_ID" --json)
+  if [[ -n "${ACTOR:-}" ]]; then
+    args+=(--actor "$ACTOR")
+  fi
+  sprintctl "${args[@]}"
 }
 
 cmd="${1:-}"
 if [[ -z "$cmd" ]]; then
-  fail "usage: tools/workflow.sh <agent-preflight|sprintctl-health|sprintctl-preflight|sprintctl-close|sprint-resume|claim-recover|claim-heartbeat|item-verify-auth|snapshot-refresh|knowledge-publish>"
+  fail "usage: tools/workflow.sh <agent-preflight|sprintctl-health|sprintctl-preflight|sprintctl-close|sprint-resume|reservation-touch|item-verify-auth|snapshot-refresh|knowledge-publish>"
 fi
 shift || true
 
@@ -274,51 +231,26 @@ case "$cmd" in
     sprintctl_health
     ;;
   sprintctl-preflight)
-    claim_start_preflight
+    reserve_preflight
     ;;
   sprintctl-close)
-    claim_close
+    close_item
     ;;
   sprint-resume)
     load_env
-    args=(claim resume --json)
+    args=(reservation list --json)
     if [[ -n "${ITEM:-}" ]]; then
       args+=(--item-id "$ITEM")
     fi
-    if [[ -n "${SPRINTCTL_INSTANCE_ID:-}" ]]; then
-      args+=(--instance-id "$SPRINTCTL_INSTANCE_ID")
-    fi
-    session_id="$(runtime_session_id)"
-    if [[ -n "$session_id" ]]; then
-      args+=(--runtime-session-id "$session_id")
-    fi
-    if [[ -z "${SPRINTCTL_INSTANCE_ID:-}" && -z "$session_id" ]]; then
-      fail "set SPRINTCTL_INSTANCE_ID or SPRINTCTL_RUNTIME_SESSION_ID (or CODEX_THREAD_ID) before sprint-resume"
-    fi
     sprintctl "${args[@]}"
     ;;
-  claim-recover)
+  reservation-touch)
     load_env
-    require_var ITEM
-    sprintctl claim recover --item-id "$ITEM" --json
-    ;;
-  claim-heartbeat)
-    load_env
-    require_var CLAIM_ID
-    require_var CLAIM_TOKEN
-    args=(claim heartbeat --id "$CLAIM_ID" --claim-token "$CLAIM_TOKEN" --json)
-    if [[ -n "${ACTOR:-}" ]]; then
-      args+=(--actor "$ACTOR")
-    fi
-    if [[ -n "${CLAIM_TTL:-}" ]]; then
-      args+=(--ttl "$CLAIM_TTL")
-    fi
-    if [[ -n "${SPRINTCTL_INSTANCE_ID:-}" ]]; then
-      args+=(--instance-id "$SPRINTCTL_INSTANCE_ID")
-    fi
+    require_var RESERVATION_ID
+    args=(reservation touch --id "$RESERVATION_ID" --json)
     session_id="$(runtime_session_id)"
     if [[ -n "$session_id" ]]; then
-      args+=(--runtime-session-id "$session_id")
+      args+=(--session-id "$session_id")
     fi
     sprintctl "${args[@]}"
     ;;

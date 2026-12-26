@@ -102,7 +102,7 @@ Use `docs/sprints/TRACKER.md` for the live sprint index. Keep this section to du
 - `../.agents/skills/README.md` — short index of repo skills and when to use them.
 - `../.agents/skills/domain-impact-scan/SKILL.md` — impact scan for cross-layer, contract, architecture, and requirements changes.
 - `../.agents/skills/sprint-packet/SKILL.md` — build an execution-ready sprint or work packet from roadmap or requirements material when the scope is accepted but not yet registered in `sprintctl`.
-- `../.agents/skills/sprint-resume/SKILL.md` — safely resume an already-registered sprint item from live `sprintctl` state, including claim identity checks and handoff behavior.
+- `../.agents/skills/sprint-resume/SKILL.md` — safely resume an already-registered sprint item from live `sprintctl` state, including reservation checks and handoff behavior.
 - `../.agents/skills/code-change-verification/SKILL.md` — select, run, and report the right local verification.
 - `../.agents/skills/pr-handoff-summary/SKILL.md` — produce a concise reviewer or handoff summary after the change shape is stable.
 - `../.agents/skills/workflow-artifact-capture/SKILL.md` — classify session outputs at workflow close, promote curated examples into `docs/training/`, and route concise durable lessons into `kctl` when appropriate.
