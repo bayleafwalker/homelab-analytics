@@ -68,6 +68,8 @@ def _cut_sheet() -> bytes:
         ("broken.xlsx", b"no table\n" * 9, 0),
         ("cut-sheet.xlsx", _cut_sheet(), 0),
     ],
+    # By name only: a workbook's bytes hold the time, so they differ between test workers.
+    ids=lambda value: value if isinstance(value, str) else "",
 )
 def test_rows_are_counted_as_the_import_reads_them(name: str, source: bytes, rows: int) -> None:
     assert support._count_rows(source, name) == rows
