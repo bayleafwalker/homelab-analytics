@@ -62,7 +62,14 @@ _FILES = {
         ),
     ),
 }
-_MONTHS = ("2025-11", "2025-12", "2026-01")
+_FILES["ahead"] = (
+    "ahead.csv",
+    csv(
+        ("2025-12-12", "Joint", "Example Grocer", "-3.00"),
+        ("2099-01-02", "Joint", "Example Landlord", "-800.00"),
+    ),
+)
+_MONTHS = ("2025-11", "2025-12", "2026-01", "2099-01")
 
 
 def _views(home: Household) -> list[Any]:
@@ -78,7 +85,15 @@ def _views(home: Household) -> list[Any]:
     ]
 
 
-def _run_sequence(tmp_path: Path, seed: int, steps: int) -> None:
+def _fail(*args: object) -> None:
+    raise RuntimeError("published store is gone")
+
+
+def _run_sequence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed: int, steps: int
+) -> None:
+    #: The step whose publication fails, if it uploads.
+    failing = steps // 3
     pick = random.Random(seed)
     home = Household(tmp_path / "changed")
     runs: dict[str, str] = {}
@@ -91,7 +106,19 @@ def _run_sequence(tmp_path: Path, seed: int, steps: int) -> None:
         action, name = pick.choice(choices)
         if action == "upload":
             file_name, content = _FILES[name]
-            runs[name] = home.imported(content, file_name)
+            if step == failing:
+                with monkeypatch.context() as failed:
+                    failed.setattr(home.install.published, "replace_together", _fail)
+                    home.upload(content, file_name)
+                [runs[name]] = [
+                    run["run_id"]
+                    for run in home.client.get("/runs").json()["runs"]
+                    if run["file_name"] == file_name
+                ]
+                assert home.client.get("/reports/almanac/month").status_code == 503
+                home.restart()
+            else:
+                runs[name] = home.imported(content, file_name)
             order.append(name)
         else:
             response = getattr(home, action)(runs[name])
@@ -102,16 +129,21 @@ def _run_sequence(tmp_path: Path, seed: int, steps: int) -> None:
         for kept in order:
             if kept not in out:
                 never.imported(_FILES[kept][1], _FILES[kept][0])
+        if step == failing:
+            never.restart()
+            home.restart()
         if len(out) < len(runs):
             assert_same_figures(home, never)
         assert _views(home) == _views(never), (seed, step, action, name)
 
 
-def test_a_short_sequence(tmp_path: Path) -> None:
-    _run_sequence(tmp_path, seed=1, steps=7)
+def test_a_short_sequence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _run_sequence(tmp_path, monkeypatch, seed=1, steps=7)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("seed", range(2, 12))
-def test_long_sequences(tmp_path: Path, seed: int) -> None:
-    _run_sequence(tmp_path, seed=seed, steps=12)
+def test_long_sequences(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed: int
+) -> None:
+    _run_sequence(tmp_path, monkeypatch, seed=seed, steps=12)

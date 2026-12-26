@@ -1,15 +1,16 @@
 """Which days are known, per account. Pure functions.
 
 A day, month or total is never empty or complete while an account is missing,
-so nothing here claims more than a file showed.
+so nothing here claims more than a file showed. No file shows the day it arrived
+on, which was not over yet, or any day after it.
 """
 
 from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
 STATED = "stated"
@@ -22,7 +23,9 @@ LATER = "later"
 
 _ONE_DAY = timedelta(days=1)
 #: The bank's exports say their period only here: ...YYYYMMDD-YYYYMMDD.csv
-_STATED_NAME = re.compile(r"(?<!\d)(\d{8})-(\d{8})\.csv$", re.IGNORECASE)
+_STATED_NAME = re.compile(r"(?<![0-9])([0-9]{8})-([0-9]{8})\.csv$", re.IGNORECASE)
+#: A longer stated period is more likely a mistyped year than a long export.
+_LONGEST_YEARS = 5
 
 
 @dataclass(frozen=True)
@@ -34,11 +37,8 @@ class FileRows:
     account_id: str
     first_row: date
     last_row: date
-
-
-@dataclass(frozen=True)
-class FileName:
-    name: str
+    #: The period in the file's name, if it states one.
+    stated: tuple[date, date] | None
     #: The day the file arrived, on the household clock.
     landed: date
 
@@ -76,25 +76,30 @@ def stated_period(file_name: str) -> tuple[date, date] | None:
         first, last = (datetime.strptime(part, "%Y%m%d").date() for part in found.groups())
     except ValueError:
         return None
-    return (first, last) if first <= last else None
+    if first > last or _years_on(first, _LONGEST_YEARS) <= last:
+        return None
+    return first, last
 
 
-def file_period(first_row: date, last_row: date, file: FileName | None) -> Period:
-    """What one file of one account covers."""
-    stated = stated_period(file.name) if file else None
-    if file and stated:
+def _years_on(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:  # 29 February.
+        return date(day.year + years, 3, 1)
+
+
+def file_period(
+    first_row: date, last_row: date, stated: tuple[date, date] | None, landed: date
+) -> Period | None:
+    """What one file of one account covers: nothing from its landing day on."""
+    latest = landed - _ONE_DAY
+    if stated:
         start, end = stated
-        if start <= first_row and last_row <= end and end <= file.landed:
-            if end < file.landed:
-                return Period(start, end, STATED)
-            # Exported that same day, which was not over yet.
-            before = end - _ONE_DAY
-            return (
-                Period(start, before, STATED)
-                if last_row <= before
-                else Period(start, last_row, ROWS)
-            )
-    return Period(first_row, last_row, ROWS)
+        if start <= first_row and last_row <= end and end <= landed and start <= latest:
+            return Period(start, min(end, latest), STATED)
+    if first_row > latest:
+        return None
+    return Period(first_row, min(last_row, latest), ROWS)
 
 
 def join_periods(periods: Iterable[Period]) -> tuple[Period, ...]:
@@ -111,34 +116,35 @@ def join_periods(periods: Iterable[Period]) -> tuple[Period, ...]:
     return tuple(joined)
 
 
-def coverage(
-    rows: Iterable[FileRows], names: Mapping[str, Sequence[FileName]]
-) -> list[Account]:
+def coverage(rows: Iterable[FileRows]) -> list[Account]:
     """The known periods of every account that has rows, by name.
 
-    ``names`` has, per run, the names its file arrived under. A file with
-    several accounts states nothing about any one of them.
+    A file with several accounts states nothing about any one of them.
     """
-    spans: dict[tuple[str | None, str], tuple[date, date]] = {}
+    #: The landing day tells rows without a run id apart.
+    files: dict[tuple[str | None, date, str], FileRows] = {}
     spelled: dict[str, tuple[date, str]] = {}
     for row in rows:
-        key = (row.run_id, row.account_key)
-        first, last = spans.get(key, (row.first_row, row.last_row))
-        spans[key] = (min(first, row.first_row), max(last, row.last_row))
+        key = (row.run_id, row.landed, row.account_key)
+        seen = files.get(key, row)
+        files[key] = replace(
+            seen,
+            first_row=min(seen.first_row, row.first_row),
+            last_row=max(seen.last_row, row.last_row),
+        )
         newest = (row.last_row, row.account_id)
         spelled[row.account_key] = max(spelled.get(row.account_key, newest), newest)
 
-    accounts_in: dict[str | None, int] = defaultdict(int)
-    for run_id, _ in spans:
-        accounts_in[run_id] += 1
+    accounts_in: dict[tuple[str | None, date], int] = defaultdict(int)
+    for run_id, landed, _ in files:
+        accounts_in[run_id, landed] += 1
 
-    periods: dict[str, list[Period]] = defaultdict(list)
-    for (run_id, account), (first, last) in spans.items():
-        stated = names.get(run_id, ()) if run_id and accounts_in[run_id] == 1 else ()
-        periods[account].extend(
-            [file_period(first, last, file) for file in stated]
-            or [file_period(first, last, None)]
-        )
+    periods: dict[str, list[Period]] = {key: [] for key in spelled}
+    for (run_id, landed, account), file in files.items():
+        stated = file.stated if run_id and accounts_in[run_id, landed] == 1 else None
+        period = file_period(file.first_row, file.last_row, stated, file.landed)
+        if period:
+            periods[account].append(period)
     return sorted(
         (Account(key, spelled[key][1], join_periods(found)) for key, found in periods.items()),
         key=lambda account: (account.name.casefold(), account.key),

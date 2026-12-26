@@ -4572,6 +4572,16 @@ export interface components {
                 [key: string]: components["schemas"]["Totals"];
             };
         };
+        /** AlmanacUpdatingResponse */
+        AlmanacUpdatingResponse: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "calendar_updating";
+            /** Detail */
+            detail: string;
+        };
         /** AnswerConfidenceSummary */
         AnswerConfidenceSummary: {
             /** Note */
@@ -15271,6 +15281,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlmanacUpdatingResponse"];
+                };
+            };
         };
     };
     get_almanac_month_reports_almanac_month_get: {
@@ -15300,6 +15319,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlmanacUpdatingResponse"];
                 };
             };
         };

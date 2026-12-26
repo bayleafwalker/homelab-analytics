@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from apps.api import import_changes
+from packages.pipelines import almanac_reporting
+from packages.storage.duckdb_store import WarehouseBusyError
 from tests.own_number_support import CARD, CURRENT, Cards
 from tests.take_back_support import Household, assert_same_figures, csv
 from tests.test_warehouse_upgrade import FileInstall, _import, _old_warehouse, _upgrade
@@ -24,6 +30,13 @@ def _published(install: Household, relation: str, columns: str) -> list[tuple[An
 
 def _bookings(install: Household, columns: str = "booked_at, amount") -> list[tuple[Any, ...]]:
     return _published(install, "mart_almanac_transaction", columns)
+
+
+_TABLES = (
+    "mart_account_coverage",
+    "mart_almanac_transaction",
+    "almanac_published_stamp",
+)
 
 
 def _periods(install: Household) -> list[tuple[Any, ...]]:
@@ -78,20 +91,92 @@ def test_an_upgraded_install_is_filled_when_the_app_starts(tmp_path: Path) -> No
     home.imported(_FIRST)
     expected = (_bookings(home), _periods(home))
     # As an earlier release left it: the rows, but neither relation.
-    for table in ("mart_account_coverage", "mart_almanac_transaction"):
+    for table in _TABLES[:2]:
         home.install.warehouse.execute(f"DELETE FROM {table}")
+    for table in _TABLES:
         home.install.published.store.execute(f"DROP TABLE {table}")
     home.restart()
     assert (_bookings(home), _periods(home)) == expected
 
 
-def test_a_stop_between_refresh_and_publication_is_finished(tmp_path: Path) -> None:
+def _calendar(home: Household, path: str = "month?month=2026-11") -> Any:
+    return home.client.get(f"/reports/almanac/{path}")
+
+
+def _publication_fails(home: Household, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*args: object) -> None:
+        raise RuntimeError("published store is gone")
+
+    monkeypatch.setattr(home.install.published, "replace_together", fail)
+
+
+def test_a_failed_publication_answers_updating_until_it_has_succeeded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = Household(tmp_path)
     home.imported(_FIRST)
-    expected = _bookings(home)
-    home.install.published.store.execute("DELETE FROM mart_almanac_transaction")
+    before = (_bookings(home), _periods(home))
+    _publication_fails(home, monkeypatch)
+    home.upload(_SECOND, "joint.csv")
+    # Neither relation moved without the other, and nothing old is answered.
+    assert (_bookings(home), _periods(home)) == before
+    for path in ("month?month=2026-11", "day?date=2026-11-05"):
+        response = _calendar(home, path)
+        assert response.status_code == 503, response.text
+        assert response.json()["code"] == "calendar_updating"
+    monkeypatch.undo()
+    # The next start compares what is published, not how much of it.
     home.restart()
-    assert _bookings(home) == expected
+    assert _calendar(home).status_code == 200
+    assert len(_bookings(home)) == 3
+
+
+def test_a_publication_is_tried_again_without_anybody_asking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(import_changes, "_RETRY_SECONDS", (0.05,))
+    home = Household(tmp_path)
+    home.imported(_FIRST)
+    _publication_fails(home, monkeypatch)
+    home.upload(_SECOND, "joint.csv")
+    monkeypatch.undo()
+    deadline = time.monotonic() + 20
+    while len(_bookings(home)) != 3 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert len(_bookings(home)) == 3
+
+
+def test_a_busy_warehouse_at_start_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = Household(tmp_path)
+    home.imported(_FIRST)
+    home.install.warehouse.execute("DELETE FROM mart_almanac_transaction")
+
+    def busy(*args: object) -> None:
+        raise WarehouseBusyError("held by another process")
+
+    monkeypatch.setattr(almanac_reporting, "remember_files", busy)
+    home.restart()
+    assert _calendar(home).status_code == 503
+    monkeypatch.undo()
+    assert _calendar(home).status_code in (200, 503)
+    home.restart()
+    assert _calendar(home).status_code == 200
+
+
+def test_what_an_older_release_changed_is_published_at_start(tmp_path: Path) -> None:
+    home = Household(tmp_path)
+    home.imported(_FIRST)
+    home.imported(_SECOND, "joint.csv")
+    # It changes the rows and knows nothing of these two relations: same counts.
+    home.install.warehouse.execute(
+        "UPDATE fact_transaction_current SET amount = -8.50 WHERE amount = -7.50"
+    )
+    home.restart()
+    assert (date(2026, 11, 5), -8.5) in [
+        (day, float(amount)) for day, amount in _bookings(home)
+    ]
 
 
 def test_an_empty_install_publishes_nothing_at_start(tmp_path: Path) -> None:

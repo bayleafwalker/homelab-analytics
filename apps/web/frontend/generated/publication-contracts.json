@@ -274,6 +274,32 @@
           "sortable": true,
           "storage_type": "BOOLEAN NOT NULL",
           "unit": null
+        },
+        {
+          "aggregation": null,
+          "description": "File name",
+          "filterable": true,
+          "grain": null,
+          "json_type": "string",
+          "name": "file_name",
+          "nullable": true,
+          "semantic_role": "dimension",
+          "sortable": true,
+          "storage_type": "VARCHAR",
+          "unit": null
+        },
+        {
+          "aggregation": null,
+          "description": "Landed at",
+          "filterable": true,
+          "grain": "timestamp",
+          "json_type": "string",
+          "name": "landed_at",
+          "nullable": false,
+          "semantic_role": "time",
+          "sortable": true,
+          "storage_type": "TIMESTAMP NOT NULL",
+          "unit": null
         }
       ],
       "completeness_pct": null,

@@ -138,6 +138,14 @@ class DuckPublicationStore:
             for sql, params in statements:
                 self.store.execute(self._sql(sql), list(params or []))
 
+    def replace_together(self, name: str, tables: Any) -> None:
+        with self.store.atomic():
+            for table, columns, rows in tables():
+                self.replace_rows(table, columns, rows)
+
+    def fetch_together(self, queries: list[tuple[Any, Any]]) -> list[list[dict[str, Any]]]:
+        return [self.fetchall_dicts(sql, params) for sql, params in queries]
+
 
 def _price(
     contract_id: str,

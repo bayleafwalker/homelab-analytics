@@ -6,7 +6,7 @@ changes and own-account answers reach them like every other mart.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timezone
 from typing import Any
 
 from packages.domains.finance.pipelines.own_account_transfers import (
@@ -24,8 +24,17 @@ from packages.domains.finance.pipelines.transaction_models import (
     TRANSACTION_OBSERVATION_TABLE,
 )
 from packages.storage.duckdb_store import DuckDBStore
+from packages.storage.run_metadata import RunMetadataStore
 
 MART_ACCOUNT_COVERAGE_TABLE = "mart_account_coverage"
+#: What the run record says of a loaded file. It never changes, so it is read once.
+ALMANAC_FILE_TABLE = "almanac_file"
+ALMANAC_FILE_COLUMNS: list[tuple[str, str]] = [
+    ("run_id", "VARCHAR NOT NULL"),
+    ("file_name", "VARCHAR NOT NULL"),
+    ("landed_at", "TIMESTAMP NOT NULL"),
+]
+
 #: One row per file, account and currency: its first and last booking.
 MART_ACCOUNT_COVERAGE_COLUMNS: list[tuple[str, str]] = [
     ("run_id", "VARCHAR"),
@@ -35,8 +44,13 @@ MART_ACCOUNT_COVERAGE_COLUMNS: list[tuple[str, str]] = [
     ("first_row", "DATE NOT NULL"),
     ("last_row", "DATE NOT NULL"),
     ("has_outgoing", "BOOLEAN NOT NULL"),
+    ("file_name", "VARCHAR"),
+    #: UTC. The run record's time, or else when the rows were loaded.
+    ("landed_at", "TIMESTAMP NOT NULL"),
 ]
-ACCOUNT_COVERAGE_ORDER = "account_key, currency, first_row, last_row, run_id"
+ACCOUNT_COVERAGE_ORDER = (
+    "account_key, currency, first_row, last_row, run_id, landed_at"
+)
 
 MART_ALMANAC_TRANSACTION_TABLE = "mart_almanac_transaction"
 MART_ALMANAC_TRANSACTION_COLUMNS: list[tuple[str, str]] = [
@@ -53,13 +67,18 @@ ALMANAC_TRANSACTION_ORDER = (
     "booked_at, account_key, counterparty_name, amount, currency"
 )
 
+ALMANAC_STAMP_TABLE = "almanac_published_stamp"
+ALMANAC_STAMP_COLUMNS: list[tuple[str, str]] = [("stamp", "VARCHAR NOT NULL")]
+
 _COVERAGE_SOURCE = f"""
     SELECT b.run_id, {account_identity("ob.account_id")} AS account_key,
            MAX(ob.account_id) AS account_id, UPPER(TRIM(ob.currency)) AS currency,
            MIN(ob.booked_at) AS first_row, MAX(ob.booked_at) AS last_row,
-           BOOL_OR(ob.amount < 0) AS has_outgoing
+           BOOL_OR(ob.amount < 0) AS has_outgoing, f.file_name,
+           COALESCE(f.landed_at, b.landed_at AT TIME ZONE 'UTC') AS landed_at
     FROM {TRANSACTION_OBSERVATION_TABLE} ob
     JOIN {INGEST_BATCH_TABLE} b USING (batch_id)
+    LEFT JOIN {ALMANAC_FILE_TABLE} f ON f.run_id = b.run_id
     WHERE NOT coalesce(b.run_id IN (SELECT run_id FROM {IMPORT_TAKEN_BACK_TABLE}), FALSE)
     GROUP BY ALL
 """
@@ -80,8 +99,30 @@ _SOURCES = (
 
 
 def ensure_almanac_storage(store: DuckDBStore) -> None:
+    store.ensure_table(ALMANAC_FILE_TABLE, ALMANAC_FILE_COLUMNS)
     for table, columns, _ in _SOURCES:
         store.ensure_table(table, columns)
+
+
+def remember_files(store: DuckDBStore, runs: RunMetadataStore | None) -> None:
+    if runs is None:
+        return
+    for row in store.fetchall_dicts(
+        f"SELECT DISTINCT run_id FROM {INGEST_BATCH_TABLE} WHERE run_id IS NOT NULL "
+        f"AND run_id NOT IN (SELECT run_id FROM {ALMANAC_FILE_TABLE})"
+    ):
+        try:
+            run = runs.get_run(row["run_id"])
+        except KeyError:
+            continue
+        store.execute(
+            f"INSERT INTO {ALMANAC_FILE_TABLE} VALUES (?, ?, ?)",
+            [
+                run.run_id,
+                run.file_name,
+                run.created_at.astimezone(timezone.utc).replace(tzinfo=None),
+            ],
+        )
 
 
 def _rebuild(
@@ -114,6 +155,33 @@ def almanac_marts_behind(store: DuckDBStore) -> bool:
         ):
             return True
     return False
+
+
+def almanac_stamp(store: DuckDBStore) -> str:
+    """A mark of what the two relations hold, whoever changed it."""
+    return "|".join(
+        "{}:{}".format(
+            *store.fetchall(
+                f"SELECT COUNT(*), COALESCE(SUM(hash(t)::HUGEINT), 0) FROM {table} t"
+            )[0]
+        )
+        for table, _, _ in _SOURCES
+    )
+
+
+def almanac_tables(
+    store: DuckDBStore,
+) -> list[tuple[str, list[tuple[str, str]], list[dict[str, Any]]]]:
+    """Everything that is published together."""
+    return [
+        (MART_ACCOUNT_COVERAGE_TABLE, MART_ACCOUNT_COVERAGE_COLUMNS, get_account_coverage(store)),
+        (
+            MART_ALMANAC_TRANSACTION_TABLE,
+            MART_ALMANAC_TRANSACTION_COLUMNS,
+            get_almanac_transactions(store),
+        ),
+        (ALMANAC_STAMP_TABLE, ALMANAC_STAMP_COLUMNS, [{"stamp": almanac_stamp(store)}]),
+    ]
 
 
 def get_account_coverage(store: DuckDBStore) -> list[dict[str, Any]]:

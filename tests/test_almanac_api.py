@@ -15,6 +15,7 @@ from packages.pipelines.transformation_service import TransformationService
 from packages.shared.public_holidays import holiday_country, public_holidays
 from packages.storage.auth_store import UserRole
 from packages.storage.duckdb_store import DuckDBStore
+from packages.storage.run_metadata import RunMetadataRepository
 from tests.own_number_support import CARD, CURRENT, Cards
 from tests.take_back_support import Household, csv
 from tests.test_api_auth import _build_client
@@ -128,10 +129,23 @@ def test_an_empty_install_knows_nothing(tmp_path: Path) -> None:
     assert _day(home, "2026-12-01")["rows"] == []
 
 
-def test_a_file_again_states_the_longer_period(home: Household) -> None:
+def test_a_refused_upload_changes_nothing(home: Household) -> None:
+    before = _month(home)
     again = home.upload(_CURRENT, "current20261101-20261223.csv")
     assert again.json()["run"]["passed"] is False
-    assert _month(home)["accounts"][0]["periods"][0]["to"] == "2026-12-23"
+    assert _month(home) == before
+
+
+def test_no_run_record_is_read_to_answer(
+    home: Household, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a run was read")
+
+    for name in ("list_runs", "get_run"):
+        monkeypatch.setattr(RunMetadataRepository, name, refuse)
+    assert _month(home)["accounts"][0]["periods"][0]["basis"] == "stated"
+    assert _day(home, "2026-12-09")["count"] == 1
 
 
 def test_a_taken_back_file_states_nothing(home: Household) -> None:
@@ -150,7 +164,8 @@ def test_a_wrong_month_or_date_is_a_clean_error(home: Household) -> None:
     for query in (
         "month?month=2026-13", "month?month=202612", "month?month=0000-01",
         "month?month=9999-12", "day?date=2026-02-30", "day?date=x", "day?date=0001-01-01",
-        "day",
+        "day", "month?month=%D9%A2%D9%A0%D9%A2%D9%A6-12",
+        "day?date=%D9%A2%D9%A0%D9%A2%D9%A6-12-01", "day?date=20261201",
     ):
         assert home.client.get(f"/reports/almanac/{query}").status_code == 422, query
 
