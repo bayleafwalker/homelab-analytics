@@ -283,7 +283,8 @@ function resolveMappingDraft(columnMappings, cloneId) {
   };
 }
 
-export default async function ControlCatalogPage({ searchParams }) {
+export default async function ControlCatalogPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (user.role !== "admin") {
     redirect("/");

@@ -15,9 +15,10 @@ function parseOptionalInteger(value) {
 
 /**
  * @param {Request} request
- * @param {{ params: { ingestionDefinitionId: string } }} context
+ * @param {{ params: Promise<{ ingestionDefinitionId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const formData = await request.formData();
   const response = await backendRequest(
     "patch",

@@ -17,7 +17,9 @@ import {
 } from "@/lib/backend";
 
 // What a take-back or a bring-back just did.
-export default async function ImportChangedPage({ params, searchParams }) {
+export default async function ImportChangedPage(props) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const { t, href, asked } = textsFor(searchParams);
   const user = await getCurrentUser();
   const run = await getRun(params.runId);

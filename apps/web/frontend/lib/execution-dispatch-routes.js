@@ -63,9 +63,10 @@ export function createScheduleDispatchHandler({ basePath }) {
 export function createScheduleDispatchRetryHandler({ failureLocation, successLocation }) {
   /**
    * @param {Request} request
-   * @param {{ params: { dispatchId: string } }} context
+   * @param {{ params: Promise<{ dispatchId: string }> }} context
    */
-  return async function POST(request, { params }) {
+  return async function POST(request, context) {
+    const params = await context.params;
     const { response, data } = await backendJsonRequest(
       "post",
       "/control/schedule-dispatches/{dispatch_id}/retry",

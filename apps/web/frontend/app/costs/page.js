@@ -29,7 +29,8 @@ function formatAmount(val, currency) {
   return `${Number(val).toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ""}`;
 }
 
-export default async function CostsPage({ searchParams }) {
+export default async function CostsPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const periodLabel = searchParams?.period_label || undefined;
   const costType = searchParams?.cost_type || undefined;

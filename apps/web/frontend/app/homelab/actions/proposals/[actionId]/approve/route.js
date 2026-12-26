@@ -6,9 +6,10 @@ import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
- * @param {{ params: { actionId: string } }} context
+ * @param {{ params: Promise<{ actionId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const { response, data } = await backendJsonRequest(
     "post",
     "/api/ha/actions/proposals/{action_id}/approve",

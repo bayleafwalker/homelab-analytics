@@ -7,7 +7,8 @@ import { AnswerForm } from "@/components/own-accounts";
 import { getCurrentUser, getOwnAccountPreview, getOwnAccounts } from "@/lib/backend";
 
 // What "yes" would change, shown before it is said.
-export default async function ConfirmOwnAccountPage({ searchParams }) {
+export default async function ConfirmOwnAccountPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (user.role === "reader") redirect("/review");
   const account = String(searchParams?.account || "");

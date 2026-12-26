@@ -22,7 +22,8 @@ function changePct(value) {
   return `${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(1)}%`;
 }
 
-export default async function UtilitiesPage({ searchParams }) {
+export default async function UtilitiesPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const utilityType = searchParams?.utility_type || "";
   const meterId = searchParams?.meter_id || "";

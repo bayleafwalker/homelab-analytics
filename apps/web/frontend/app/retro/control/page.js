@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { RetroShell } from "@/components/retro-shell";
+import { RetroTable } from "@/components/retro-table";
 import { ServiceTokenPanel } from "@/components/service-token-panel";
 import {
   getAuthAuditEvents,
@@ -68,28 +69,26 @@ export default async function RetroControlPage() {
               Classic editor
             </Link>
           </div>
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>User</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th>Last Login</th>
+          <RetroTable label="Local users">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Last Login</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((managedUser) => (
+                <tr key={managedUser.user_id}>
+                  <td>{managedUser.username}</td>
+                  <td>{managedUser.role}</td>
+                  <td>{managedUser.enabled ? "enabled" : "disabled"}</td>
+                  <td>{managedUser.last_login_at || "never"}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {users.map((managedUser) => (
-                  <tr key={managedUser.user_id}>
-                    <td>{managedUser.username}</td>
-                    <td>{managedUser.role}</td>
-                    <td>{managedUser.enabled ? "enabled" : "disabled"}</td>
-                    <td>{managedUser.last_login_at || "never"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </RetroTable>
         </article>
 
         <article className="retroPanel">
@@ -99,28 +98,26 @@ export default async function RetroControlPage() {
               <h2>Recent auth events</h2>
             </div>
           </div>
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Event</th>
-                  <th>Actor</th>
-                  <th>Result</th>
+          <RetroTable label="Recent auth events">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Event</th>
+                <th>Actor</th>
+                <th>Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {authAuditEvents.map((event) => (
+                <tr key={event.event_id}>
+                  <td>{event.occurred_at}</td>
+                  <td>{event.event_type}</td>
+                  <td>{event.actor_username || "system"}</td>
+                  <td>{event.success ? "ok" : "blocked"}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {authAuditEvents.map((event) => (
-                  <tr key={event.event_id}>
-                    <td>{event.occurred_at}</td>
-                    <td>{event.event_type}</td>
-                    <td>{event.actor_username || "system"}</td>
-                    <td>{event.success ? "ok" : "blocked"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </RetroTable>
         </article>
       </section>
 

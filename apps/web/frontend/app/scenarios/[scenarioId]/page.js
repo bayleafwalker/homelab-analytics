@@ -32,7 +32,8 @@ function sign(val) {
   return n >= 0 ? `+${fmt(val)}` : fmt(val);
 }
 
-export default async function ScenarioDetailPage({ params }) {
+export default async function ScenarioDetailPage(props) {
+  const params = await props.params;
   const { scenarioId } = params;
   const user = await getCurrentUser();
   const scenario = await getScenarioMetadata(scenarioId);

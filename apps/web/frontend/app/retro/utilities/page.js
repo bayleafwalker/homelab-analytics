@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { RetroShell } from "@/components/retro-shell";
+import { RetroTable } from "@/components/retro-table";
 import { SparklineChart } from "@/components/sparkline-chart";
 import {
   getContractRenewalWatchlist,
@@ -20,7 +21,8 @@ const PRIMARY_DESCRIPTOR_KEYS = new Set([
   "contract-renewals",
 ]);
 
-export default async function RetroUtilitiesPage({ searchParams }) {
+export default async function RetroUtilitiesPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const utilityType = searchParams?.utility_type || "";
   const meterId = searchParams?.meter_id || "";
@@ -124,7 +126,7 @@ export default async function RetroUtilitiesPage({ searchParams }) {
                   {descriptor.publications.map((publication) => publication.display_name).join(" / ") ||
                     "Published utility view"}
                 </div>
-                <Link className="retroActionLink" href={descriptor.nav_path}>
+                <Link className="retroActionLink" href={descriptor.href}>
                   Classic route
                 </Link>
               </article>
@@ -208,32 +210,30 @@ export default async function RetroUtilitiesPage({ searchParams }) {
           {usageVsPrice.length === 0 ? (
             <div className="retroEmptyState">No usage-versus-price rows published.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Type</th>
-                    <th>Period</th>
-                    <th>Usage</th>
-                    <th>Price</th>
-                    <th>Cost</th>
-                    <th>Driver</th>
+            <RetroTable label={usageDescriptor?.nav_label || "Usage vs price drivers"}>
+              <thead>
+                <tr>
+                  <th>Type</th>
+                  <th>Period</th>
+                  <th>Usage</th>
+                  <th>Price</th>
+                  <th>Cost</th>
+                  <th>Driver</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usageVsPrice.slice(0, 12).map((row, index) => (
+                  <tr key={`${row.utility_type}-${row.period}-${index}`}>
+                    <td>{row.utility_type}</td>
+                    <td>{row.period}</td>
+                    <td>{row.usage_change_pct != null ? `${Number(row.usage_change_pct).toFixed(1)}%` : "—"}</td>
+                    <td>{row.price_change_pct != null ? `${Number(row.price_change_pct).toFixed(1)}%` : "—"}</td>
+                    <td>{row.cost_change_pct != null ? `${Number(row.cost_change_pct).toFixed(1)}%` : "—"}</td>
+                    <td>{row.dominant_driver || "—"}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {usageVsPrice.slice(0, 12).map((row, index) => (
-                    <tr key={`${row.utility_type}-${row.period}-${index}`}>
-                      <td>{row.utility_type}</td>
-                      <td>{row.period}</td>
-                      <td>{row.usage_change_pct != null ? `${Number(row.usage_change_pct).toFixed(1)}%` : "—"}</td>
-                      <td>{row.price_change_pct != null ? `${Number(row.price_change_pct).toFixed(1)}%` : "—"}</td>
-                      <td>{row.cost_change_pct != null ? `${Number(row.cost_change_pct).toFixed(1)}%` : "—"}</td>
-                      <td>{row.dominant_driver || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
 
@@ -247,34 +247,32 @@ export default async function RetroUtilitiesPage({ searchParams }) {
           {summary.length === 0 ? (
             <div className="retroEmptyState">No utility summary rows for the selected filters.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Period</th>
-                    <th>Meter</th>
-                    <th>Type</th>
-                    <th>Usage</th>
-                    <th>Unit</th>
-                    <th>Total</th>
+            <RetroTable label={summaryDescriptor?.nav_label || "Cost summary by meter"}>
+              <thead>
+                <tr>
+                  <th>Period</th>
+                  <th>Meter</th>
+                  <th>Type</th>
+                  <th>Usage</th>
+                  <th>Unit</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.slice(0, 12).map((row, index) => (
+                  <tr key={`${row.period}-${row.meter_id}-${index}`}>
+                    <td>{row.period}</td>
+                    <td>{row.meter_name || row.meter_id}</td>
+                    <td>{row.utility_type}</td>
+                    <td>
+                      {row.usage_quantity != null ? Number(row.usage_quantity).toFixed(2) : "—"}
+                    </td>
+                    <td>{row.usage_unit}</td>
+                    <td>{row.billed_amount != null ? Number(row.billed_amount).toFixed(2) : "—"}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {summary.slice(0, 12).map((row, index) => (
-                    <tr key={`${row.period}-${row.meter_id}-${index}`}>
-                      <td>{row.period}</td>
-                      <td>{row.meter_name || row.meter_id}</td>
-                      <td>{row.utility_type}</td>
-                      <td>
-                        {row.usage_quantity != null ? Number(row.usage_quantity).toFixed(2) : "—"}
-                      </td>
-                      <td>{row.usage_unit}</td>
-                      <td>{row.billed_amount != null ? Number(row.billed_amount).toFixed(2) : "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>
@@ -290,28 +288,26 @@ export default async function RetroUtilitiesPage({ searchParams }) {
           {reviewCandidates.length === 0 ? (
             <div className="retroEmptyState">No contracts flagged for review.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Provider</th>
-                    <th>Type</th>
-                    <th>Reason</th>
-                    <th>Score</th>
+            <RetroTable label={reviewDescriptor?.nav_label || "Review candidates"}>
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Type</th>
+                  <th>Reason</th>
+                  <th>Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reviewCandidates.slice(0, 12).map((row, index) => (
+                  <tr key={`${row.provider}-${row.utility_type}-${index}`}>
+                    <td>{row.provider}</td>
+                    <td>{row.utility_type}</td>
+                    <td>{row.reason}</td>
+                    <td>{row.score}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {reviewCandidates.slice(0, 12).map((row, index) => (
-                    <tr key={`${row.provider}-${row.utility_type}-${index}`}>
-                      <td>{row.provider}</td>
-                      <td>{row.utility_type}</td>
-                      <td>{row.reason}</td>
-                      <td>{row.score}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
 
@@ -325,30 +321,28 @@ export default async function RetroUtilitiesPage({ searchParams }) {
           {renewalWatchlist.length === 0 ? (
             <div className="retroEmptyState">No contracts approaching renewal.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Provider</th>
-                    <th>Type</th>
-                    <th>Renewal</th>
-                    <th>Days</th>
-                    <th>Current Price</th>
+            <RetroTable label={renewalDescriptor?.nav_label || "Renewal watchlist"}>
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Type</th>
+                  <th>Renewal</th>
+                  <th>Days</th>
+                  <th>Current Price</th>
+                </tr>
+              </thead>
+              <tbody>
+                {renewalWatchlist.slice(0, 12).map((row, index) => (
+                  <tr key={`${row.provider}-${row.renewal_date}-${index}`}>
+                    <td>{row.provider}</td>
+                    <td>{row.utility_type}</td>
+                    <td>{row.renewal_date}</td>
+                    <td>{row.days_until_renewal}d</td>
+                    <td>{row.current_price != null ? Number(row.current_price).toFixed(4) : "—"}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {renewalWatchlist.slice(0, 12).map((row, index) => (
-                    <tr key={`${row.provider}-${row.renewal_date}-${index}`}>
-                      <td>{row.provider}</td>
-                      <td>{row.utility_type}</td>
-                      <td>{row.renewal_date}</td>
-                      <td>{row.days_until_renewal}d</td>
-                      <td>{row.current_price != null ? Number(row.current_price).toFixed(4) : "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>

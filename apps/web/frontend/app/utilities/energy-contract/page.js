@@ -136,7 +136,8 @@ function SubjectCard({ subject, decision, canDecide }) {
   );
 }
 
-export default async function EnergyContractPage({ searchParams }) {
+export default async function EnergyContractPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const [evidence, decisionRecords, reviews] = await Promise.all([
     getDecisionSubjects(DECISION_KEY, searchParams?.contract_id || undefined),

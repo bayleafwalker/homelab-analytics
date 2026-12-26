@@ -1,4 +1,4 @@
-"""Run the node:test unit suites about taking imports back."""
+"""Run the web app's node:test unit suites that no other test runs."""
 
 from __future__ import annotations
 
@@ -9,14 +9,27 @@ from pathlib import Path
 import pytest
 
 FRONTEND = Path(__file__).resolve().parents[1] / "apps" / "web" / "frontend"
-SUITES = ("take-back", "unreadable-import", "own-accounts")
+RUN_ELSEWHERE = {
+    "attention-queue",
+    "battery-plan-page",
+    "onboarding-auto-collapse",
+    "operating-horizon-acceptance",
+    "operating-picture-availability",
+    "redirects",
+    "scenario-cashflow-currency",
+    "source-row-upload",
+}
+SUITES = sorted(
+    {path.name.removesuffix(".test.cjs") for path in (FRONTEND / "unit").glob("*.test.cjs")}
+    - RUN_ELSEWHERE
+)
 
 
 @pytest.mark.parametrize("suite", SUITES)
-def test_the_pages_offer_taking_back_and_say_when_they_cannot(suite: str) -> None:
+def test_the_web_unit_suite_passes(suite: str) -> None:
     node = shutil.which("node")
     if node is None:
-        pytest.fail("node is required on PATH for the take-back unit suite")
+        pytest.fail("node is required on PATH for the web unit suites")
     for dep in ("esbuild", "react", "react-dom", "next"):
         if not (FRONTEND / "node_modules" / dep).is_dir():
             pytest.fail(f"missing frontend dependency {dep}; run npm ci in {FRONTEND}")

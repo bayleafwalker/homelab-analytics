@@ -31,7 +31,8 @@ function progressBar(paidPct) {
   );
 }
 
-export default async function LoansPage({ searchParams }) {
+export default async function LoansPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const loanId = searchParams?.loan_id || undefined;
 

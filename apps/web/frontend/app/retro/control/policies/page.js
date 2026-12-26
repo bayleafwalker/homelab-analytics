@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { RetroShell } from "@/components/retro-shell";
+import { RetroTable } from "@/components/retro-table";
 import { describeRule } from "@/components/policy-rule-summary";
 import {
   getCurrentUser,
@@ -96,36 +97,34 @@ export default async function RetroControlPoliciesPage() {
               Classic policies
             </Link>
           </div>
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>Policy</th>
-                  <th>State</th>
-                  <th>Verdict</th>
-                  <th>Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {definitions.slice(0, 12).map((definition) => {
-                  const result = resultById.get(definition.policy_id);
-                  return (
-                    <tr key={definition.policy_id}>
-                      <td>
-                        {definition.display_name}
-                        <div className="retroEyebrow">
-                          {describeRule(definition.rule_document).summary}
-                        </div>
-                      </td>
-                      <td>{definition.enabled ? "enabled" : "disabled"}</td>
-                      <td>{result ? result.verdict : "not evaluated"}</td>
-                      <td>{result?.reason || "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <RetroTable label="Operator-authored policies">
+            <thead>
+              <tr>
+                <th>Policy</th>
+                <th>State</th>
+                <th>Verdict</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {definitions.slice(0, 12).map((definition) => {
+                const result = resultById.get(definition.policy_id);
+                return (
+                  <tr key={definition.policy_id}>
+                    <td>
+                      {definition.display_name}
+                      <div className="retroEyebrow">
+                        {describeRule(definition.rule_document).summary}
+                      </div>
+                    </td>
+                    <td>{definition.enabled ? "enabled" : "disabled"}</td>
+                    <td>{result ? result.verdict : "not evaluated"}</td>
+                    <td>{result?.reason || "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </RetroTable>
         </article>
 
         <article className="retroPanel">
@@ -135,26 +134,24 @@ export default async function RetroControlPoliciesPage() {
               <h2>Built-in policies</h2>
             </div>
           </div>
-          <div className="retroTableWrap">
-            <table className="retroTable">
-              <thead>
-                <tr>
-                  <th>Policy</th>
-                  <th>Verdict</th>
-                  <th>Reason</th>
+          <RetroTable label="Built-in policies">
+            <thead>
+              <tr>
+                <th>Policy</th>
+                <th>Verdict</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {builtinResults.slice(0, 12).map((result) => (
+                <tr key={result.id}>
+                  <td>{result.name}</td>
+                  <td>{result.verdict}</td>
+                  <td>{result.reason || "—"}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {builtinResults.slice(0, 12).map((result) => (
-                  <tr key={result.id}>
-                    <td>{result.name}</td>
-                    <td>{result.verdict}</td>
-                    <td>{result.reason || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </RetroTable>
         </article>
       </section>
     </RetroShell>

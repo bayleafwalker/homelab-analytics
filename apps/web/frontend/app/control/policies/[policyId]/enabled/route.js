@@ -13,9 +13,10 @@ import { redirectTo } from "@/lib/redirect";
  * keys so the page can say which one happened.
  *
  * @param {Request} request
- * @param {{ params: { policyId: string } }} context
+ * @param {{ params: Promise<{ policyId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const formData = await request.formData();
   const enabled = String(formData.get("enabled") || "") === "true";
   const response = await backendRequest("patch", "/control/policies/{policy_id}", {

@@ -5,34 +5,29 @@ import React from "react";
 // and the thinning assumed a label width that only held at one size, so
 // month labels overprinted each other (or each other's edges) depending on
 // width and font. They are now HTML under the chart at a real font size,
-// placed by percentage, picked evenly (at most five), and cut to first /
-// middle / last in narrow containers (see .chartAxis in globals.css).
+// placed by percentage, and thinned further in narrow containers (see
+// .chartAxis in globals.css). The labels shown are always the same number of
+// points apart, counted back from the last one, so no month looks left out.
 
-const MAX_LABELS = 5;
+const MAX_LABELS = 6;
 
-// Which labels to show, where (0..1 across the chart), how to anchor them,
+// Which labels to show, where (percent across the chart), how to anchor them,
 // and their rank: rank 1 survives narrow containers, rank 2 does not.
 export function axisLabels(labels, { width = 400, xPad = 8 } = {}) {
   const n = labels.length;
   if (n === 0) return [];
-  const k = Math.min(MAX_LABELS, n);
-  const picked = [];
-  for (let j = 0; j < k; j += 1) {
-    const index = k === 1 ? 0 : Math.round((j * (n - 1)) / (k - 1));
-    if (picked.length && picked.at(-1).index === index) continue;
-    picked.push({ index, j });
-  }
-  const middle = (k - 1) / 2;
-  return picked.map(({ index, j }) => {
-    const first = j === 0;
-    const last = j === k - 1 && k > 1;
+  const step = Math.ceil(n / MAX_LABELS);
+  const shown = [];
+  for (let index = n - 1; index >= 0; index -= step) shown.unshift(index);
+  return shown.map((index, j) => {
     const fraction = (xPad + (n === 1 ? 0 : index / (n - 1)) * (width - 2 * xPad)) / width;
+    const fromLast = shown.length - 1 - j;
     return {
       index,
       label: labels[index],
       left: Math.round(fraction * 10000) / 100,
-      anchor: first ? "start" : last ? "end" : "middle",
-      rank: first || last || j === middle ? 1 : 2,
+      anchor: index === 0 ? "start" : index === n - 1 ? "end" : "middle",
+      rank: shown.length <= 3 || fromLast % 2 === 0 ? 1 : 2,
     };
   });
 }

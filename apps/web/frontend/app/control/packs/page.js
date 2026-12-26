@@ -417,7 +417,8 @@ function HistoryTable({ events }) {
   );
 }
 
-export default async function ControlPacksPage({ searchParams }) {
+export default async function ControlPacksPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (user.role !== "admin") {
     redirect("/");

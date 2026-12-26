@@ -50,7 +50,8 @@ function isRedirect(error) {
   );
 }
 
-export default async function ConfidencePage({ searchParams }) {
+export default async function ConfidencePage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (!user || user.role === "reader") {
     redirect("/");

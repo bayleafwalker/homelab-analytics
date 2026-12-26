@@ -256,7 +256,7 @@ function createBackendFetch(
 ) {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const outboundHeaders = new Headers(init?.headers || headers);
-    const currentCookies = cookieHeader || cookies().toString();
+    const currentCookies = cookieHeader || (await cookies()).toString();
     if (currentCookies) {
       outboundHeaders.set("cookie", currentCookies);
     }
@@ -403,7 +403,7 @@ async function rawBackendRequest(
   }: RawBackendRequestOptions = {}
 ) {
   const outboundHeaders = new Headers(headers);
-  const currentCookies = cookieHeader ?? cookies().toString();
+  const currentCookies = cookieHeader ?? (await cookies()).toString();
   if (currentCookies) {
     outboundHeaders.set("cookie", currentCookies);
   }
@@ -594,7 +594,7 @@ export async function getRun(runId: PathValue<"/runs/{run_id}", "run_id">) {
 // without them, so a failure is empty lists; Review says that it failed.
 export async function getOwnAccounts() {
   const read = await backendJsonRequest("get", "/own-accounts", {
-    cookieHeader: cookies().toString()
+    cookieHeader: (await cookies()).toString()
   }).catch(() => null);
   const found = read?.response.ok ? read.data : null;
   return {
@@ -610,7 +610,7 @@ export async function getOwnAccountPreview(runId: string, rowNumber: number, acc
     "get",
     "/own-accounts/questions/{run_id}/{row_number}/preview",
     {
-      cookieHeader: cookies().toString(),
+      cookieHeader: (await cookies()).toString(),
       params: {
         path: { run_id: runId, row_number: rowNumber },
         query: { account_id: accountId }
@@ -636,7 +636,7 @@ export async function getImportChangePreview(runId: string, action: "take-back" 
   const path =
     action === "take-back" ? "/runs/{run_id}/take-back" : "/runs/{run_id}/bring-back";
   const { response, data, error } = await backendJsonRequest("get", path, {
-    cookieHeader: cookies().toString(),
+    cookieHeader: (await cookies()).toString(),
     params: { path: { run_id: runId } }
   });
   if (response.ok) {
@@ -865,7 +865,7 @@ export async function getMonthlyCashflow() {
 export async function getAlmanacMonth(month?: string) {
   try {
     const { response, data, error } = await backendJsonRequest("get", "/reports/almanac/month", {
-      cookieHeader: cookies().toString(),
+      cookieHeader: (await cookies()).toString(),
       params: { query: definedValues({ month }) }
     });
     if (response.ok && data) return { view: data, failed: null };
@@ -881,7 +881,7 @@ export async function getAlmanacMonth(month?: string) {
 export async function getAlmanacDay(date: string) {
   try {
     const { response, data, error } = await backendJsonRequest("get", "/reports/almanac/day", {
-      cookieHeader: cookies().toString(),
+      cookieHeader: (await cookies()).toString(),
       params: { query: { date } }
     });
     if (response.ok && data) return { day: data, failed: null };

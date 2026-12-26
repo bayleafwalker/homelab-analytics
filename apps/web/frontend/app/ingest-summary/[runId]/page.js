@@ -33,7 +33,8 @@ function formatDatasetLabel(datasetName) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export default async function IngestSummaryPage({ params }) {
+export default async function IngestSummaryPage(props) {
+  const params = await props.params;
   const user = await getCurrentUser();
   const runId = params.runId;
 

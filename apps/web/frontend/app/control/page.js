@@ -40,7 +40,8 @@ function errorCopy(error) {
   }
 }
 
-export default async function ControlPage({ searchParams }) {
+export default async function ControlPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (user.role !== "admin") {
     redirect("/");

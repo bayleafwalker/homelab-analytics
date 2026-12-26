@@ -27,7 +27,8 @@ function hrefFor({ month, transfers, focus }) {
   return query ? `/cashflow?${query}` : "/cashflow";
 }
 
-export default async function CashflowPage({ searchParams }) {
+export default async function CashflowPage(props) {
+  const searchParams = await props.searchParams;
   const requestedMonth = MONTH_RE.test(searchParams?.m || "") ? searchParams.m : undefined;
   const includeTransfers = searchParams?.transfers === "include";
   const focusId = typeof searchParams?.focus === "string" ? searchParams.focus : null;

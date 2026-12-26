@@ -3,7 +3,8 @@ import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { getCurrentUser, getRunsPage } from "@/lib/backend";
 
-export default async function RunsPage({ searchParams }) {
+export default async function RunsPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const dataset = searchParams?.dataset || "";
   const status = searchParams?.status || "";

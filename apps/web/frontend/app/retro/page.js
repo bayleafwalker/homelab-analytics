@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Calendar, CalendarKey } from "@/components/almanac/calendar";
 import { AttentionTitle } from "@/components/attention-items";
 import { RetroShell } from "@/components/retro-shell";
+import { RetroTable } from "@/components/retro-table";
 import { SparklineChart } from "@/components/sparkline-chart";
 import { TEXTS } from "@/lib/almanac/texts";
 import { attentionPriority } from "@/lib/attention";
@@ -302,26 +303,24 @@ export default async function RetroDashboardPage() {
           {attentionItems.length === 0 ? (
             <div className="retroEmptyState">No attention items published.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Domain</th>
-                    <th>Item</th>
-                    <th>Priority</th>
+            <RetroTable label="Items needing review">
+              <thead>
+                <tr>
+                  <th>Domain</th>
+                  <th>Item</th>
+                  <th>Priority</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attentionItems.slice(0, 6).map((row, index) => (
+                  <tr key={`${row.item_id}-${index}`}>
+                    <td>{row.source_domain}</td>
+                    <td><AttentionTitle item={row} className="retroModuleLink" /></td>
+                    <td>{attentionPriority(row.severity).label}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {attentionItems.slice(0, 6).map((row, index) => (
-                    <tr key={`${row.item_id}-${index}`}>
-                      <td>{row.source_domain}</td>
-                      <td><AttentionTitle item={row} className="retroModuleLink" /></td>
-                      <td>{attentionPriority(row.severity).label}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
 
@@ -338,30 +337,28 @@ export default async function RetroDashboardPage() {
           {runs.length === 0 ? (
             <div className="retroEmptyState">No runs recorded yet.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Run</th>
-                    <th>Status</th>
-                    <th>Dataset</th>
+            <RetroTable label="Recent ingestion runs">
+              <thead>
+                <tr>
+                  <th>Run</th>
+                  <th>Status</th>
+                  <th>Dataset</th>
+                </tr>
+              </thead>
+              <tbody>
+                {runs.map((run) => (
+                  <tr key={run.run_id}>
+                    <td>
+                      <Link className="retroModuleLink" href={`/runs/${run.run_id}`}>
+                        {run.run_id}
+                      </Link>
+                    </td>
+                    <td>{run.status}</td>
+                    <td>{run.dataset_name}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {runs.map((run) => (
-                    <tr key={run.run_id}>
-                      <td>
-                        <Link className="retroModuleLink" href={`/runs/${run.run_id}`}>
-                          {run.run_id}
-                        </Link>
-                      </td>
-                      <td>{run.status}</td>
-                      <td>{run.dataset_name}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>
@@ -380,26 +377,24 @@ export default async function RetroDashboardPage() {
           {recurringBaseline.length === 0 ? (
             <div className="retroEmptyState">No recurring baseline rows published.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Source</th>
-                    <th>Description</th>
-                    <th>Monthly</th>
+            <RetroTable label="Committed monthly load">
+              <thead>
+                <tr>
+                  <th>Source</th>
+                  <th>Description</th>
+                  <th>Monthly</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recurringBaseline.slice(0, 6).map((row, index) => (
+                  <tr key={`${row.cost_source}-${index}`}>
+                    <td>{row.cost_source}</td>
+                    <td>{row.counterparty_or_contract}</td>
+                    <td>{Number(row.monthly_amount).toFixed(2)} {row.currency}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {recurringBaseline.slice(0, 6).map((row, index) => (
-                    <tr key={`${row.cost_source}-${index}`}>
-                      <td>{row.cost_source}</td>
-                      <td>{row.counterparty_or_contract}</td>
-                      <td>{Number(row.monthly_amount).toFixed(2)} {row.currency}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
 
@@ -416,26 +411,24 @@ export default async function RetroDashboardPage() {
           {recentChanges.length === 0 ? (
             <div className="retroEmptyState">No recent-change rows published.</div>
           ) : (
-            <div className="retroTableWrap">
-              <table className="retroTable">
-                <thead>
-                  <tr>
-                    <th>Domain</th>
-                    <th>Change</th>
-                    <th>Period</th>
+            <RetroTable label="What moved most recently">
+              <thead>
+                <tr>
+                  <th>Domain</th>
+                  <th>Change</th>
+                  <th>Period</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentChanges.slice(0, 6).map((row, index) => (
+                  <tr key={`${row.change_key || index}`}>
+                    <td>{row.domain || "system"}</td>
+                    <td>{row.title || row.description || row.change_key}</td>
+                    <td>{row.period_label || row.booking_month || "latest"}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {recentChanges.slice(0, 6).map((row, index) => (
-                    <tr key={`${row.change_key || index}`}>
-                      <td>{row.domain || "system"}</td>
-                      <td>{row.title || row.description || row.change_key}</td>
-                      <td>{row.period_label || row.booking_month || "latest"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </RetroTable>
           )}
         </article>
       </section>

@@ -6,9 +6,10 @@ import { backendJsonRequest } from "@/lib/backend";
 
 /**
  * @param {Request} request
- * @param {{ params: { tokenId: string } }} context
+ * @param {{ params: Promise<{ tokenId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const { response, data, error } = await backendJsonRequest(
     "post",
     "/auth/service-tokens/{token_id}/revoke",

@@ -7,7 +7,7 @@
 set -euo pipefail
 image=${1:-homelab-analytics:latest}
 released=ghcr.io/bayleafwalker/homelab-analytics
-previous=v0.3.0
+previous=v0.3.1
 here=$(cd "$(dirname "$0")" && pwd)
 name=homelab-take-back-smoke-$$
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true

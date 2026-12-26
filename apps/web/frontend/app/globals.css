@@ -248,7 +248,7 @@ textarea,
 
 .layout {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: 18px;
 }
 
@@ -258,6 +258,10 @@ textarea,
   align-items: flex-end;
   gap: 16px;
   margin-bottom: 14px;
+}
+
+.section code {
+  overflow-wrap: anywhere;
 }
 
 .section h2 {
@@ -408,8 +412,10 @@ th {
   padding: 16px 0 4px;
 }
 
+/* minmax(0, …): a wide table scrolls inside its panel, not the whole page. */
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -496,6 +502,23 @@ th {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* Three upload cards share a row: one field per line keeps the file button
+   and the file's name whole. */
+.uploadCards .formGrid {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 14px;
+}
+
+.uploadCards .spanTwo {
+  grid-column: auto;
+}
+
+@media (min-width: 921px) {
+  .uploadCards .primaryButton {
+    justify-self: start;
+  }
+}
+
 .adminFormGrid {
   display: grid;
   gap: 14px;
@@ -516,11 +539,13 @@ th {
 
 .entityList {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
 .entityCard {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   border: 1px solid var(--line);
   border-radius: 20px;
@@ -530,9 +555,15 @@ th {
 
 .entityHeader {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 16px;
   align-items: flex-start;
+}
+
+.entityHeader > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .entityHeader h3 {
@@ -764,8 +795,8 @@ th {
 
 .chartWrap { width: 100%; overflow: hidden; margin-top: 12px; container-type: inline-size; }
 .sparkline  { display: block; width: 100%; height: auto; }
-/* Month axis under a sparkline: real font size at every width, at most five
-   labels, and only first / middle / last below 420px so they never touch. */
+/* Month axis under a sparkline: real font size at every width, at most six
+   labels evenly apart, and every other one below 420px so they never touch. */
 .chartAxis { position: relative; height: 1.3em; margin-top: 4px;
              font-size: 0.72rem; line-height: 1.3; color: var(--muted); }
 .chartAxisLabel { position: absolute; top: 0; white-space: nowrap;
@@ -1374,6 +1405,41 @@ th {
   vertical-align: top;
 }
 
+.retroTable th + th,
+.retroTable td + td {
+  padding-left: 16px;
+}
+
+/* The shared table and chart styles, in retro's colours. */
+.retroRoot .rtable,
+.retroRoot .chartWrap {
+  --muted: var(--retro-muted);
+  --line: rgba(136, 255, 164, 0.14);
+  --line-strong: var(--retro-line-strong);
+}
+
+.retroRoot .rtable td[data-primary="true"] {
+  font-family: inherit;
+}
+
+.retroTable .figure {
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .retroTable td,
+  .retroTable td + td {
+    padding: 3px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Retro's letters are wide: leave a value more of the line. */
+  .retroRoot .rtable td[data-label] > .rtableValue {
+    max-width: 75%;
+  }
+}
+
 .retroTable th {
   color: var(--retro-warn);
   font-size: 0.75rem;
@@ -1453,6 +1519,13 @@ th {
   border: 1px solid rgba(136, 255, 164, 0.14);
   background: rgba(5, 10, 8, 0.74);
   padding: 12px 14px;
+}
+
+.retroSubPanel {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  justify-items: start;
 }
 
 .retroTerminal {

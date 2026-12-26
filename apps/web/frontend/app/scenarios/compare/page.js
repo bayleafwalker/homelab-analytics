@@ -315,7 +315,8 @@ function ComparisonPanel({ snapshot, title }) {
   );
 }
 
-export default async function ScenariosComparePage({ searchParams }) {
+export default async function ScenariosComparePage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const scenarios = await getScenarios();
   const compareSets = await getScenarioCompareSets({ includeArchived: true });
