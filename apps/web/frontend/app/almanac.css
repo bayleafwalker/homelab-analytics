@@ -638,6 +638,12 @@
     text-transform: none;
   }
 
+  /* Into the panel's padding, so that each month is wide enough to press. */
+  .almanac .months {
+    width: calc(100% + 16px);
+    margin-inline: -8px;
+  }
+
   .almanac .months tr > :first-child {
     width: 1.7rem;
   }
@@ -661,6 +667,14 @@
 
   .almanac .dnum {
     font-size: 1.6rem;
+  }
+}
+
+/* The retro font is wider. */
+@media (max-width: 860px) {
+  .retroRoot .almanac .amts {
+    font-size: 0.56rem;
+    letter-spacing: -0.09em;
   }
 }
 
