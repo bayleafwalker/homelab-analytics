@@ -45,7 +45,14 @@ const rows = (value) => async () => value;
 const { default: ReviewPage } = compile("app/review/page.js", {
   "@/components/app-shell": { AppShell: ({ children }) => React.createElement("div", null, children) },
   "@/components/attention-items": { AttentionPill: () => null, AttentionTitle: () => null },
+  "@/components/own-accounts": {
+    OwnAccountChanged: () => null,
+    OwnAccountResult: () => null,
+    OwnAccountSection: () => null,
+    ownAccountError: () => "",
+  },
   "@/lib/backend": {
+    getOwnAccounts: rows({ questions: [], answers: [] }),
     getCurrentUser: rows({}),
     getAttentionItems: rows([]),
     getTransactionAnomalies: rows([

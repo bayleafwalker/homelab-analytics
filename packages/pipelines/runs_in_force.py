@@ -16,6 +16,8 @@ from packages.storage.run_metadata import IngestionRunRecord, RunMetadataStore
 #: ``change_record.target_kind`` of an import; the target is its run id and the
 #: value ``{"in_force": bool}``.
 IMPORT = "import"
+#: An answer about a recipient's number; see ``own_numbers``.
+OWN_ACCOUNT = "own_account"
 
 
 class ChangeReader(Protocol):
@@ -34,7 +36,7 @@ class ImportTakenBack(Exception):
 
 @dataclass(frozen=True)
 class ImportState:
-    """Which imports are out, and the newest change that made it so."""
+    """Which imports are out, and the newest change to what the figures count."""
 
     seq: int = 0
     taken_back: frozenset[str] = frozenset()
@@ -54,6 +56,8 @@ def import_state(metadata_repository: ChangeReader) -> ImportState:
         # The record an import starts with changes nothing.
         if record.prior_seq or not is_in_force(record):
             seq = record.seq
+    for record in metadata_repository.list_changes(OWN_ACCOUNT):
+        seq = max(seq, record.seq)
     return ImportState(
         seq, frozenset(run_id for run_id, record in newest.items() if not is_in_force(record))
     )

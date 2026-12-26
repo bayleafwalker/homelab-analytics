@@ -16,6 +16,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     UploadRefused,
 )
 from packages.domains.finance.pipelines.bank_references import read_bank_references
+from packages.domains.finance.pipelines.own_numbers import read_own_number_payments
 from packages.pipelines.account_overlap import (
     UNREADABLE,
     books_accounts,
@@ -37,6 +38,7 @@ from packages.pipelines.imported_files import (
     uncounted_outcome,
     uncounted_reason,
 )
+from packages.pipelines.own_number_figures import reopen_stale_figures
 from packages.pipelines.reporting_service import ReportingService
 from packages.pipelines.reporting_snapshots import run_on_warehouse
 from packages.pipelines.run_context import read_run_manifest
@@ -214,11 +216,17 @@ class ImportChanges:
         try:
             # An import taken back before its references were read needs them now.
             read_bank_references(self._service, self._transformation)
+            read_own_number_payments(self._service, self._transformation)
             # Likewise the rows of files that an earlier release loaded.
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
+            reopen_stale_figures(self._transformation, self._runs)
             return settle_import_changes(self._transformation, self._reporting, self._runs)
         finally:
             self._lock.release()
+
+    def follow(self) -> bool:
+        """Bring the figures up to a change that was just recorded."""
+        return self._settle_or_continue_later()
 
     def _settle_or_continue_later(self) -> bool:
         try:

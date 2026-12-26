@@ -3,10 +3,11 @@ import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { AsOfScrubber } from "@/components/as-of-scrubber";
 import { ExplainBox } from "@/components/explain";
+import { NotFoundPayments, OwnAccountNotice } from "@/components/own-accounts";
 import { CashflowFlowList, CashflowLedger, CashflowSankey, BUCKET_COLOR } from "@/components/cashflow-sankey";
 import { StatePanel } from "@/components/state-panel";
 import { TrendBars } from "@/components/trend-bars";
-import { getCashflowMap, getCurrentUser } from "@/lib/backend";
+import { getCashflowMap, getCurrentUser, getOwnAccounts } from "@/lib/backend";
 import { loadExplanation } from "@/lib/explain";
 import { formatMoney, formatMonth, monthsBetween } from "@/lib/format";
 
@@ -31,9 +32,10 @@ export default async function CashflowPage({ searchParams }) {
   const includeTransfers = searchParams?.transfers === "include";
   const focusId = typeof searchParams?.focus === "string" ? searchParams.focus : null;
 
-  const [user, payload] = await Promise.all([
+  const [user, payload, own] = await Promise.all([
     getCurrentUser(),
     getCashflowMap({ month: requestedMonth, includeTransfers }),
+    getOwnAccounts(),
   ]);
   const publications = payload?.provenance?.publications || [];
   // Lineage for every publication the map reads, plus (admins only, inside
@@ -84,7 +86,10 @@ export default async function CashflowPage({ searchParams }) {
   const describeNote = (note) => {
     if (note.code === "transfers_excluded") {
       const count = payload.transfers.length;
-      return `${count} transfer${count === 1 ? "" : "s"} between your own accounts, ${money(moved)} in total, left out of income and spending: the bank gave both bookings the same reference, and they are in two of your imported accounts. Payments without such a pair, for example to an account you have not imported, are still counted.`;
+      const why = payload.transfers.some((transfer) => transfer.link_kind === "own_number")
+        ? "the bank gave both bookings the same reference, or you said the account number is yours and the money arrived there"
+        : "the bank gave both bookings the same reference, and they are in two of your imported accounts";
+      return `${count} transfer${count === 1 ? "" : "s"} between your own accounts, ${money(moved)} in total, left out of income and spending: ${why}. Payments without such a pair, for example to an account you have not imported, are still counted.`;
     }
     return note.message;
   };
@@ -112,6 +117,8 @@ export default async function CashflowPage({ searchParams }) {
         hrefFor={(value) => hrefFor({ month: value, transfers: includeTransfers })}
         label="Choose the month to map"
       />
+      <OwnAccountNotice questions={own.questions} />
+
       {moved > 0 || includeTransfers ? (
         <p className="cashflowBar">
           <Link
@@ -131,6 +138,12 @@ export default async function CashflowPage({ searchParams }) {
         >
           <p>{staleMessage}</p>
         </StatePanel>
+      ) : null}
+
+      {own.answers.some((answer) => answer.not_found.some((p) => p.booked_at.startsWith(month || "-"))) ? (
+        <section className="panel section">
+          <NotFoundPayments answers={own.answers} month={month} />
+        </section>
       ) : null}
 
       {!nodes.length ? (
@@ -288,6 +301,9 @@ export default async function CashflowPage({ searchParams }) {
                         {transfer.expense_account || "Not imported"} →{" "}
                         {transfer.income_account || "Not imported"}{" "}
                         <span className="numMono">{money(transfer.amount)}</span>
+                        {transfer.link_kind === "own_number" ? (
+                          <span className="muted"> by the account number you confirmed</span>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

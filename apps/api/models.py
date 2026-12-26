@@ -187,6 +187,14 @@ class TerminalExecutionRequest(BaseModel):
     command_line: str
 
 
+class OwnAccountAnswerRequest(BaseModel):
+    #: False: the number is somebody else's.
+    own: bool
+    account_id: str | None = Field(default=None, max_length=200)
+    #: The same id sent again changes nothing more.
+    request_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+
 class ImportChangeRequest(BaseModel):
     #: The same id sent again changes nothing more.
     request_id: str | None = Field(default=None, min_length=1, max_length=100)

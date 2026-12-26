@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 FRONTEND = Path(__file__).resolve().parents[1] / "apps" / "web" / "frontend"
-SUITES = ("take-back", "unreadable-import")
+SUITES = ("take-back", "unreadable-import", "own-accounts")
 
 
 @pytest.mark.parametrize("suite", SUITES)

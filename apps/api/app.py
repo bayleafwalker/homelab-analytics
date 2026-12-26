@@ -20,6 +20,7 @@ from apps.api.auth_runtime import (
 )
 from apps.api.import_changes import ImportChanges
 from apps.api.ops_metrics import install_http_metrics, render_metrics_response
+from apps.api.own_accounts import OwnAccounts
 from apps.api.routes.action_proposal_routes import register_action_proposal_routes
 from apps.api.routes.adapter_routes import register_adapter_routes
 from apps.api.routes.agent_routes import (
@@ -41,6 +42,7 @@ from apps.api.routes.ha_routes import register_ha_routes
 from apps.api.routes.homelab_routes import register_homelab_routes
 from apps.api.routes.ingest_routes import register_ingest_routes
 from apps.api.routes.lineage_routes import register_lineage_routes
+from apps.api.routes.own_account_routes import register_own_account_routes
 from apps.api.routes.pack_routes import register_pack_routes
 from apps.api.routes.policy_routes import register_policy_routes
 from apps.api.routes.report_routes import register_report_routes
@@ -734,6 +736,14 @@ def create_app(
             run, promotion=promotion, blocked_by_run_id=import_changes.blocked_by(run)
         )
 
+    register_own_account_routes(
+        app,
+        OwnAccounts(
+            service=resolved_service,
+            transformation_service=transformation_service,
+            changes=import_changes,
+        ),
+    )
     register_run_routes(
         app,
         unfinished_imports=unfinished_imports,

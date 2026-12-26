@@ -585,6 +585,42 @@ export async function getRun(runId: PathValue<"/runs/{run_id}", "run_id">) {
   return getResponseField(payload, "run");
 }
 
+// The questions and answers about account numbers. A page is worth showing
+// without them, so a failure is empty lists; Review says that it failed.
+export async function getOwnAccounts() {
+  try {
+    const { response, data } = await backendJsonRequest("get", "/own-accounts", {
+      cookieHeader: cookies().toString()
+    });
+    if (response.ok && data) {
+      return {
+        questions: data.questions ?? [],
+        answers: data.answers ?? [],
+        failed: false
+      };
+    }
+  } catch {
+    // Unreachable: the same as a refusal.
+  }
+  return { questions: [], answers: [], failed: true };
+}
+
+// The months "yes" would change, or null.
+export async function getOwnAccountPreview(runId: string, rowNumber: number, accountId: string) {
+  const { response, data } = await backendJsonRequest(
+    "get",
+    "/own-accounts/questions/{run_id}/{row_number}/preview",
+    {
+      cookieHeader: cookies().toString(),
+      params: {
+        path: { run_id: runId, row_number: rowNumber },
+        query: { account_id: accountId }
+      }
+    }
+  );
+  return response.ok && data ? data.months : null;
+}
+
 export async function getImportHistory() {
   const payload = await backendGet("/runs/changes");
   return getResponseArray(payload, "entries");

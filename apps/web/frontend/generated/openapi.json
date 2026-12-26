@@ -3163,6 +3163,17 @@
               }
             ],
             "title": "Income Booked At"
+          },
+          "link_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Kind"
           }
         },
         "required": [
@@ -8783,6 +8794,357 @@
           "rows"
         ],
         "title": "OperatingBaselineResponse",
+        "type": "object"
+      },
+      "OwnAccountAnswerModel": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "answer_id": {
+            "title": "Answer Id",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/OwnAccountChangeModel"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "ends": {
+            "title": "Ends",
+            "type": "string"
+          },
+          "left_out_count": {
+            "title": "Left Out Count",
+            "type": "integer"
+          },
+          "left_out_totals": {
+            "items": {
+              "$ref": "#/components/schemas/OwnAccountTotalModel"
+            },
+            "title": "Left Out Totals",
+            "type": "array"
+          },
+          "no_file": {
+            "title": "No File",
+            "type": "boolean"
+          },
+          "not_found": {
+            "items": {
+              "$ref": "#/components/schemas/OwnAccountNotFoundModel"
+            },
+            "title": "Not Found",
+            "type": "array"
+          },
+          "own": {
+            "title": "Own",
+            "type": "boolean"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string"
+          },
+          "taken_back": {
+            "title": "Taken Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "answer_id",
+          "ends",
+          "payee",
+          "own",
+          "taken_back",
+          "no_file",
+          "changes",
+          "left_out_count",
+          "left_out_totals",
+          "not_found"
+        ],
+        "title": "OwnAccountAnswerModel",
+        "type": "object"
+      },
+      "OwnAccountAnswerRequest": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "own": {
+            "title": "Own",
+            "type": "boolean"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "required": [
+          "own"
+        ],
+        "title": "OwnAccountAnswerRequest",
+        "type": "object"
+      },
+      "OwnAccountChangeModel": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "action": {
+            "enum": [
+              "answered",
+              "taken_back",
+              "brought_back"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "own": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "action",
+          "actor",
+          "at"
+        ],
+        "title": "OwnAccountChangeModel",
+        "type": "object"
+      },
+      "OwnAccountNotFoundModel": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "booked_at": {
+            "title": "Booked At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booked_at",
+          "amount",
+          "currency",
+          "payee"
+        ],
+        "title": "OwnAccountNotFoundModel",
+        "type": "object"
+      },
+      "OwnAccountOptionModel": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/OwnAccountTotalModel"
+            },
+            "title": "Totals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_id",
+          "count",
+          "totals"
+        ],
+        "title": "OwnAccountOptionModel",
+        "type": "object"
+      },
+      "OwnAccountPreviewModel": {
+        "additionalProperties": false,
+        "properties": {
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/ImportChangeMonthModel"
+            },
+            "title": "Months",
+            "type": "array"
+          }
+        },
+        "required": [
+          "months"
+        ],
+        "title": "OwnAccountPreviewModel",
+        "type": "object"
+      },
+      "OwnAccountQuestionModel": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/OwnAccountOptionModel"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "ends": {
+            "title": "Ends",
+            "type": "string"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string"
+          },
+          "row_number": {
+            "title": "Row Number",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "row_number",
+          "ends",
+          "payee",
+          "accounts"
+        ],
+        "title": "OwnAccountQuestionModel",
+        "type": "object"
+      },
+      "OwnAccountResultModel": {
+        "additionalProperties": false,
+        "properties": {
+          "answer_id": {
+            "title": "Answer Id",
+            "type": "string"
+          },
+          "figures_updated": {
+            "title": "Figures Updated",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer_id",
+          "message",
+          "figures_updated"
+        ],
+        "title": "OwnAccountResultModel",
+        "type": "object"
+      },
+      "OwnAccountTotalModel": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount"
+        ],
+        "title": "OwnAccountTotalModel",
+        "type": "object"
+      },
+      "OwnAccountsModel": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/OwnAccountAnswerModel"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/OwnAccountQuestionModel"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions",
+          "answers"
+        ],
+        "title": "OwnAccountsModel",
         "type": "object"
       },
       "PackActionRequest": {
@@ -22102,6 +22464,251 @@
           }
         },
         "summary": "Metrics"
+      }
+    },
+    "/own-accounts": {
+      "get": {
+        "operationId": "list_own_accounts_own_accounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAccountsModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Own Accounts"
+      }
+    },
+    "/own-accounts/questions/{run_id}/{row_number}": {
+      "post": {
+        "operationId": "answer_own_account_own_accounts_questions__run_id___row_number__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "row_number",
+            "required": true,
+            "schema": {
+              "title": "Row Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnAccountAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAccountResultModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Own Account"
+      }
+    },
+    "/own-accounts/questions/{run_id}/{row_number}/preview": {
+      "get": {
+        "operationId": "preview_own_account_own_accounts_questions__run_id___row_number__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "row_number",
+            "required": true,
+            "schema": {
+              "title": "Row Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAccountPreviewModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Own Account"
+      }
+    },
+    "/own-accounts/{answer_id}/bring-back": {
+      "post": {
+        "operationId": "bring_back_answer_own_accounts__answer_id__bring_back_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "answer_id",
+            "required": true,
+            "schema": {
+              "title": "Answer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ImportChangeRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAccountResultModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bring Back Answer"
+      }
+    },
+    "/own-accounts/{answer_id}/take-back": {
+      "post": {
+        "operationId": "take_back_answer_own_accounts__answer_id__take_back_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "answer_id",
+            "required": true,
+            "schema": {
+              "title": "Answer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ImportChangeRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAccountResultModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Back Answer"
       }
     },
     "/ready": {

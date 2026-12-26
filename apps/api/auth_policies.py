@@ -388,6 +388,24 @@ def _runs_read_scope(context: RouteContext) -> str | None:
     return SERVICE_TOKEN_SCOPE_RUNS_READ
 
 
+#: Reading the questions and answers; everything else about one is an operator's.
+_OWN_ACCOUNTS = "/own-accounts"
+
+
+def _own_accounts_role(context: RouteContext) -> UserRole | None:
+    return UserRole.READER if context.path == _OWN_ACCOUNTS else UserRole.OPERATOR
+
+
+def _own_accounts_permission(context: RouteContext) -> str | None:
+    return PERMISSION_RUNS_READ if context.path == _OWN_ACCOUNTS else PERMISSION_RUNS_RETRY
+
+
+def _own_accounts_scope(context: RouteContext) -> str | None:
+    if context.path == _OWN_ACCOUNTS:
+        return SERVICE_TOKEN_SCOPE_RUNS_READ
+    return SERVICE_TOKEN_SCOPE_INGEST_WRITE
+
+
 def _reports_read_role(context: RouteContext) -> UserRole | None:
     if context.path == "/reports":
         return UserRole.READER
@@ -1021,6 +1039,20 @@ API_ROUTE_POLICY_CATALOG: tuple[RoutePolicy, ...] = (
             role=UserRole.OPERATOR,
             permission=_runs_retry_permission,
             scope=SERVICE_TOKEN_SCOPE_INGEST_WRITE,
+        ),
+    ),
+    RoutePolicy(
+        exact_paths=(_OWN_ACCOUNTS,),
+        prefix_paths=(_OWN_ACCOUNTS + "/",),
+        path_decision=RouteDecision(
+            role=_own_accounts_role,
+            permission=_own_accounts_permission,
+            scope=_own_accounts_scope,
+        ),
+        request_decision=RouteDecision(
+            role=_own_accounts_role,
+            permission=_own_accounts_permission,
+            scope=_own_accounts_scope,
         ),
     ),
     RoutePolicy(

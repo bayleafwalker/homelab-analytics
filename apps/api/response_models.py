@@ -308,6 +308,93 @@ class ImportChangePreviewModel(BaseModel):
     headline: list[ImportChangeHeadlineModel] = Field(default_factory=list)
 
 
+class OwnAccountTotalModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    currency: str
+    amount: str
+
+
+class OwnAccountOptionModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: str
+    # Payments whose money in was found on this account.
+    count: int
+    totals: list[OwnAccountTotalModel]
+
+
+class OwnAccountQuestionModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The row of the first such payment: how the question is addressed.
+    run_id: str
+    row_number: int
+    ends: str
+    payee: str
+    accounts: list[OwnAccountOptionModel]
+
+
+class OwnAccountChangeModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seq: int
+    action: Literal["answered", "taken_back", "brought_back"]
+    actor: str
+    at: str
+    # What was said; empty on a take-back.
+    own: bool | None = None
+    account_id: str | None = None
+
+
+class OwnAccountNotFoundModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    booked_at: str
+    amount: str
+    currency: str
+    payee: str
+
+
+class OwnAccountAnswerModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer_id: str
+    ends: str
+    payee: str
+    own: bool
+    account_id: str | None = None
+    taken_back: bool
+    # No booking of the answered account counts now.
+    no_file: bool
+    changes: list[OwnAccountChangeModel]
+    left_out_count: int
+    left_out_totals: list[OwnAccountTotalModel]
+    # Paid to the account, but its money in is not in the account's files.
+    not_found: list[OwnAccountNotFoundModel]
+
+
+class OwnAccountsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    questions: list[OwnAccountQuestionModel]
+    answers: list[OwnAccountAnswerModel]
+
+
+class OwnAccountPreviewModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    months: list[ImportChangeMonthModel]
+
+
+class OwnAccountResultModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer_id: str
+    message: str
+    figures_updated: bool
+
+
 class RunModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

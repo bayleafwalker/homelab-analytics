@@ -1,14 +1,14 @@
 """Money moved between two imported accounts of the household.
 
-Links are views: they are worked out from the rows in the warehouse each time
-they are read and are never stored. When the rows of an import disappear, the
-other side counts again; when they come back, so does the link.
+Links are worked out from the rows in the warehouse, never decided once. When
+the rows of an import disappear, the other side counts again; when they come
+back, so does the link.
 
-Only certain links exist. Today there is one kind, ``bank_reference``: both
-bookings carry the same bank reference, with opposite amounts, in two different
-accounts, and no third booking carries it. Equal amounts on near dates are never
-enough. A later kind (the recipient is a registered own number) adds its rows to
-the link view; it may have one side only, so either side can be empty.
+Only certain links exist, of two kinds. ``bank_reference``: both bookings carry
+the same bank reference, with opposite amounts, in two different accounts, and no
+third booking carries it. ``own_number``: the recipient's number was answered as
+an own account and the money arrived there (see ``own_number_links``). Equal
+amounts on near dates are never enough without one of the two.
 """
 
 from __future__ import annotations
@@ -16,13 +16,20 @@ from __future__ import annotations
 from typing import Any
 
 from packages.domains.finance.pipelines.bank_references import BANK_REFERENCE_TABLE
+from packages.domains.finance.pipelines.own_number_links import (
+    NUMBER_LINK_TABLE,
+    TRANSFER_LINK_VIEW,
+    account_identity,
+    ensure_own_number_storage,
+    pair_number_payments,
+)
 from packages.domains.finance.pipelines.transaction_models import (
     FACT_TRANSACTION_CURRENT_TABLE,
+    IMPORT_CHANGE_MARK_TABLE,
     IMPORT_TAKEN_BACK_TABLE,
 )
 from packages.storage.duckdb_store import DuckDBStore
 
-TRANSFER_LINK_VIEW = "own_account_transfer_link"
 #: The transactions that are income or spending: all but the linked ones.
 COUNTED_TRANSACTION_VIEW = "fact_transaction_counted"
 
@@ -46,14 +53,26 @@ OWN_ACCOUNT_TRANSFERS_ORDER = (
     "expense_account_id, income_account_id"
 )
 
-#: Which account a typed name means. The account register will replace this one
-#: expression; until then two spellings of a name are not two accounts.
-_ACCOUNT_IDENTITY = r"LOWER(TRIM(REGEXP_REPLACE(t.account_id, '\s+', ' ', 'g')))"
+#: The account register will replace this one expression.
+_ACCOUNT_IDENTITY = account_identity("t.account_id")
+
+
+def _view_of_an_earlier_release(store: DuckDBStore) -> bool:
+    """Every release writes the view anew when it starts."""
+    views = store.fetchall(
+        "SELECT sql FROM duckdb_views() WHERE view_name = ?", [TRANSFER_LINK_VIEW]
+    )
+    return any(NUMBER_LINK_TABLE not in sql for (sql,) in views)
 
 
 def ensure_own_account_transfer_storage(store: DuckDBStore) -> None:
-    """Needs the bank reference and current transaction tables."""
+    """Needs the bank reference, change mark and current transaction tables."""
+    ensure_own_number_storage(store)
     store.ensure_table(MART_OWN_ACCOUNT_TRANSFERS_TABLE, MART_OWN_ACCOUNT_TRANSFERS_COLUMNS)
+    if _view_of_an_earlier_release(store):
+        # It may have written any report without the own-number pairs. Before the
+        # view, so that after a stop in between this is done again.
+        store.execute(f"DELETE FROM {IMPORT_CHANGE_MARK_TABLE}")
     store.execute(
         f"""
         CREATE OR REPLACE VIEW {TRANSFER_LINK_VIEW} AS
@@ -75,6 +94,12 @@ def ensure_own_account_transfer_storage(store: DuckDBStore) -> None:
            AND MAX(amount) > 0
            AND COUNT(DISTINCT account) = 2
            AND COUNT(DISTINCT normalized_currency) = 1
+        UNION ALL
+        SELECT 'own_number', l.income_entity_key, l.expense_entity_key
+        FROM {NUMBER_LINK_TABLE} l
+        -- Neither side is left out once the other is gone.
+        WHERE l.income_entity_key IN (SELECT entity_key FROM {FACT_TRANSACTION_CURRENT_TABLE})
+          AND l.expense_entity_key IN (SELECT entity_key FROM {FACT_TRANSACTION_CURRENT_TABLE})
         """
     )
     store.execute(
@@ -93,6 +118,7 @@ def ensure_own_account_transfer_storage(store: DuckDBStore) -> None:
 
 
 def refresh_own_account_transfers(store: DuckDBStore) -> int:
+    pair_number_payments(store)
     names = ", ".join(name for name, _ in MART_OWN_ACCOUNT_TRANSFERS_COLUMNS)
     store.execute(f"DELETE FROM {MART_OWN_ACCOUNT_TRANSFERS_TABLE}")
     store.execute(

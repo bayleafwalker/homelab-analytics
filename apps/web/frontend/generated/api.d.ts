@@ -3066,6 +3066,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/own-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Own Accounts */
+        get: operations["list_own_accounts_own_accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/own-accounts/questions/{run_id}/{row_number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Own Account */
+        post: operations["answer_own_account_own_accounts_questions__run_id___row_number__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/own-accounts/questions/{run_id}/{row_number}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Own Account */
+        get: operations["preview_own_account_own_accounts_questions__run_id___row_number__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/own-accounts/{answer_id}/bring-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring Back Answer */
+        post: operations["bring_back_answer_own_accounts__answer_id__bring_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/own-accounts/{answer_id}/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take Back Answer */
+        post: operations["take_back_answer_own_accounts__answer_id__take_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ready": {
         parameters: {
             query?: never;
@@ -4941,6 +5026,8 @@ export interface components {
             income_account: string | null;
             /** Income Booked At */
             income_booked_at: string | null;
+            /** Link Kind */
+            link_kind?: string | null;
         };
         /** CashflowMapTrendPoint */
         CashflowMapTrendPoint: {
@@ -6710,6 +6797,119 @@ export interface components {
         OperatingBaselineResponse: {
             /** Rows */
             rows: components["schemas"]["CurrentOperatingBaselineRow"][];
+        };
+        /** OwnAccountAnswerModel */
+        OwnAccountAnswerModel: {
+            /** Account Id */
+            account_id?: string | null;
+            /** Answer Id */
+            answer_id: string;
+            /** Changes */
+            changes: components["schemas"]["OwnAccountChangeModel"][];
+            /** Ends */
+            ends: string;
+            /** Left Out Count */
+            left_out_count: number;
+            /** Left Out Totals */
+            left_out_totals: components["schemas"]["OwnAccountTotalModel"][];
+            /** No File */
+            no_file: boolean;
+            /** Not Found */
+            not_found: components["schemas"]["OwnAccountNotFoundModel"][];
+            /** Own */
+            own: boolean;
+            /** Payee */
+            payee: string;
+            /** Taken Back */
+            taken_back: boolean;
+        };
+        /** OwnAccountAnswerRequest */
+        OwnAccountAnswerRequest: {
+            /** Account Id */
+            account_id?: string | null;
+            /** Own */
+            own: boolean;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** OwnAccountChangeModel */
+        OwnAccountChangeModel: {
+            /** Account Id */
+            account_id?: string | null;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "answered" | "taken_back" | "brought_back";
+            /** Actor */
+            actor: string;
+            /** At */
+            at: string;
+            /** Own */
+            own?: boolean | null;
+            /** Seq */
+            seq: number;
+        };
+        /** OwnAccountNotFoundModel */
+        OwnAccountNotFoundModel: {
+            /** Amount */
+            amount: string;
+            /** Booked At */
+            booked_at: string;
+            /** Currency */
+            currency: string;
+            /** Payee */
+            payee: string;
+        };
+        /** OwnAccountOptionModel */
+        OwnAccountOptionModel: {
+            /** Account Id */
+            account_id: string;
+            /** Count */
+            count: number;
+            /** Totals */
+            totals: components["schemas"]["OwnAccountTotalModel"][];
+        };
+        /** OwnAccountPreviewModel */
+        OwnAccountPreviewModel: {
+            /** Months */
+            months: components["schemas"]["ImportChangeMonthModel"][];
+        };
+        /** OwnAccountQuestionModel */
+        OwnAccountQuestionModel: {
+            /** Accounts */
+            accounts: components["schemas"]["OwnAccountOptionModel"][];
+            /** Ends */
+            ends: string;
+            /** Payee */
+            payee: string;
+            /** Row Number */
+            row_number: number;
+            /** Run Id */
+            run_id: string;
+        };
+        /** OwnAccountResultModel */
+        OwnAccountResultModel: {
+            /** Answer Id */
+            answer_id: string;
+            /** Figures Updated */
+            figures_updated: boolean;
+            /** Message */
+            message: string;
+        };
+        /** OwnAccountTotalModel */
+        OwnAccountTotalModel: {
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+        };
+        /** OwnAccountsModel */
+        OwnAccountsModel: {
+            /** Answers */
+            answers: components["schemas"]["OwnAccountAnswerModel"][];
+            /** Questions */
+            questions: components["schemas"]["OwnAccountQuestionModel"][];
         };
         /** PackActionRequest */
         PackActionRequest: {
@@ -14503,6 +14703,166 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    list_own_accounts_own_accounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnAccountsModel"];
+                };
+            };
+        };
+    };
+    answer_own_account_own_accounts_questions__run_id___row_number__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                row_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnAccountAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnAccountResultModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_own_account_own_accounts_questions__run_id___row_number__preview_get: {
+        parameters: {
+            query: {
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+                row_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnAccountPreviewModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bring_back_answer_own_accounts__answer_id__bring_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImportChangeRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnAccountResultModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_back_answer_own_accounts__answer_id__take_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImportChangeRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnAccountResultModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

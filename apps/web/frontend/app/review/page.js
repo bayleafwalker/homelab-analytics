@@ -1,9 +1,16 @@
 import { AppShell } from "@/components/app-shell";
 import { AttentionPill, AttentionTitle } from "@/components/attention-items";
 import {
+  OwnAccountChanged,
+  OwnAccountResult,
+  OwnAccountSection,
+  ownAccountError,
+} from "@/components/own-accounts";
+import {
   getAttentionItems,
   getCategoryDimension,
   getCurrentUser,
+  getOwnAccounts,
   getRecentLargeTransactions,
   getTransactionAnomalies,
   getUpcomingFixedCosts,
@@ -11,14 +18,17 @@ import {
 
 export default async function ReviewPage({ searchParams }) {
   const user = await getCurrentUser();
-  const [attentionItems, anomalies, largeTxs, upcomingCosts, categories] =
+  const [attentionItems, anomalies, largeTxs, upcomingCosts, categories, own] =
     await Promise.all([
       getAttentionItems(),
       getTransactionAnomalies(),
       getRecentLargeTransactions(),
       getUpcomingFixedCosts(),
       getCategoryDimension(),
+      getOwnAccounts(),
     ]);
+  const canAnswer = user.role !== "reader";
+  const ownError = ownAccountError(searchParams?.own_error);
 
   const notice = searchParams?.notice;
   const error = searchParams?.error;
@@ -41,7 +51,21 @@ export default async function ReviewPage({ searchParams }) {
       {notice && <div className="successBanner">{notice}</div>}
       {error && <div className="errorBanner">{error}</div>}
 
+      {ownError && <div className="errorBanner">{ownError}</div>}
+      <OwnAccountChanged change={searchParams?.own} later={Boolean(searchParams?.later)} />
+      {own.failed && (
+        <div className="errorBanner" id="own-accounts">
+          The questions about your own accounts couldn&apos;t be loaded. Reload the page to try again.
+        </div>
+      )}
+
       <div className="stack">
+        <OwnAccountResult
+          answer={own.answers.find((item) => item.answer_id === searchParams?.answered)}
+          canAnswer={canAnswer}
+          later={Boolean(searchParams?.later)}
+        />
+        <OwnAccountSection questions={own.questions} answers={own.answers} canAnswer={canAnswer} />
         <article className="panel section">
           <div className="sectionHeader">
             <div>
