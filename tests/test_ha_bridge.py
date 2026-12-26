@@ -433,6 +433,24 @@ class TestSlowDisk:
         assert service.store.fetchall("SELECT state FROM fact_ha_state_change") == [("21.5",)]
         manager.close()
 
+    def test_an_event_waits_when_no_thread_can_be_started(self, monkeypatch) -> None:
+        monkeypatch.setattr(ha_bridge, "_BACKOFF_BASE", 0.01)
+        in_thread, refused, stored = asyncio.to_thread, [], []
+
+        async def to_thread(*args):
+            if not refused:
+                refused.append(True)
+                raise RuntimeError("can't start new thread")
+            return await in_thread(*args)
+
+        monkeypatch.setattr(ha_bridge.asyncio, "to_thread", to_thread)
+        _handle(
+            _bridge(lambda states, **_: stored.append(states[0]["state"])),
+            _make_state_changed_msg(state="1"),
+            _make_state_changed_msg(state="2"),
+        )
+        assert stored == ["1", "2"]
+
     @pytest.mark.parametrize("ends_in_time", [True, False])
     def test_a_stop_waits_for_the_event_being_stored_but_not_for_long(
         self, monkeypatch, caplog, ends_in_time: bool
