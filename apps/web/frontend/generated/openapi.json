@@ -8323,10 +8323,15 @@
           "timezone": {
             "title": "Timezone",
             "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
           "entries",
+          "total",
           "timezone"
         ],
         "title": "ImportHistoryModel",

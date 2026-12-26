@@ -105,7 +105,7 @@ def register_run_routes(
     # Before /runs/{run_id}, which would take "changes" for an id.
     @app.get("/runs/changes", response_model=ImportHistoryModel)
     async def list_import_changes() -> dict[str, Any]:
-        return {"entries": import_changes.history(), "timezone": household_timezone}
+        return {**import_changes.history(), "timezone": household_timezone}
 
     @app.post("/runs/{run_id}/take-back", response_model=ImportChangeResultModel)
     async def take_back_import(
@@ -143,6 +143,8 @@ def register_run_routes(
     async def get_run(run_id: str) -> dict[str, Any]:
         run = service.get_run(run_id)
         return {
+            # The household clock, to show the run's times on.
+            "timezone": household_timezone,
             "run": {
                 **serialize_run_detail(run),
                 "awaiting_reports": run.run_id in unfinished_imports.awaiting([run]),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -166,6 +167,7 @@ def register_almanac_routes(
     reporting_service: ReportingService | None,
     household_timezone: ZoneInfo,
     holiday_country: str,
+    asked: Callable[[], None],
 ) -> None:
     def _reporting() -> ReportingService:
         if reporting_service is None:
@@ -194,6 +196,7 @@ def register_almanac_routes(
         reporting = _reporting()
         if updating := _updating(reporting):
             return updating
+        asked()
         first, last = needed_dates(month, today)
         holidays = public_holidays(
             holiday_country, [int(month[:4]), int(shift_month(month, -1)[:4])]
@@ -218,6 +221,7 @@ def register_almanac_routes(
         reporting = _reporting()
         if updating := _updating(reporting):
             return updating
+        asked()
         today = local_date(_now(), household_timezone)
         household, rows = read_calendar(reporting, household_timezone, date, date)
         return day_view(

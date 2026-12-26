@@ -27,15 +27,15 @@ def live_coverage(store: DuckDBStore) -> list[dict[str, Any]]:
 
 
 def live_day_sums(store: DuckDBStore) -> dict[tuple[date, str], tuple[Any, Any]]:
-    """Money in and out per day and currency, own moves left out."""
+    """Money in and out per day and currency with a booking; own moves add nothing."""
     pair_number_payments(store)
     return {
         (row["booked_at"], row["currency"]): (row["money_in"], row["money_out"])
         for row in store.fetchall_dicts(
             "SELECT booked_at, currency, "
-            "coalesce(sum(amount) FILTER (WHERE amount > 0), 0) AS money_in, "
-            "coalesce(-sum(amount) FILTER (WHERE amount < 0), 0) AS money_out "
-            f"FROM ({TRANSACTION_SOURCE}) WHERE NOT own_move GROUP BY ALL"
+            "coalesce(sum(amount) FILTER (WHERE amount > 0 AND NOT own_move), 0) AS money_in, "
+            "coalesce(-sum(amount) FILTER (WHERE amount < 0 AND NOT own_move), 0) AS money_out "
+            f"FROM ({TRANSACTION_SOURCE}) GROUP BY ALL"
         )
     }
 

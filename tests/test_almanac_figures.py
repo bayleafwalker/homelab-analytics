@@ -306,3 +306,27 @@ def test_a_month_that_ends_where_the_rows_end_is_not_complete() -> None:
               stated_period("a20261101-20261130.csv"), D("2026-12-05"), "EUR", True)]
     )
     assert _view(stated, rows, "2026-11")["totals"]["EUR"]["complete"] is True
+
+
+def test_all_accounts_means_every_account_of_the_currency() -> None:
+    rows = [_row("2026-11-02", "-10"), _row("2026-12-02", "-20"),
+            _row("2026-11-03", "5", "Savings")]
+    household = Household(
+        [
+            Held("1", "current", "Current", D("2026-11-01"), D("2026-12-18"), None, _LATE,
+                 "EUR", True),
+            Held("2", "savings", "Savings", D("2026-11-01"), D("2026-12-05"), None, _LATE,
+                 "EUR", False),
+        ]
+    )
+    compared = _view(household, rows, "2026-12")["comparison"]["EUR"]
+    assert (compared["all_accounts"], compared["accounts"]) == (False, ["Current"])
+    # Once Savings shows both stretches too, it is all of them.
+    both = Household(
+        [
+            Held(run, key, name, D("2026-11-01"), D("2026-12-18"), None, _LATE, "EUR", spends)
+            for run, key, name, spends in (
+                ("1", "current", "Current", True), ("2", "savings", "Savings", False))
+        ]
+    )
+    assert _view(both, rows, "2026-12")["comparison"]["EUR"]["all_accounts"] is True

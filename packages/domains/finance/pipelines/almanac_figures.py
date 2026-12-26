@@ -162,6 +162,33 @@ def _sum(rows: Iterable[Row]) -> Figures:
     return total
 
 
+def has_figures(
+    household: Household, month: str, today: date, currency: str, *, booked: bool
+) -> bool:
+    """Whether a month has sums in a currency: known on some day, or has rows.
+
+    Only accounts that hold the currency can show a day of it.
+    """
+    first, last = month_bounds(month)
+    holders = household.holders.get(currency, set())
+    return booked or any(
+        knows_any(a, first, min(last, today)) for a in household.accounts if a.key in holders
+    )
+
+
+def months_shown(household: Household) -> set[tuple[str, str]]:
+    """Every month and currency that a known period reaches."""
+    found: set[tuple[str, str]] = set()
+    for account in household.accounts:
+        currencies = [c for c, keys in household.holders.items() if account.key in keys]
+        for period in account.periods:
+            month = f"{period.start:%Y-%m}"
+            while month <= f"{period.end:%Y-%m}":
+                found.update((month, currency) for currency in currencies)
+                month = shift_month(month, 1)
+    return found
+
+
 def _month(
     household: Household, rows: Sequence[Row], month: str, today: date, currency: str
 ) -> dict[str, Any]:
@@ -170,10 +197,9 @@ def _month(
     accounts = household.accounts if first <= today else []
     whole = sum(knows_all(a, first, until) for a in accounts)
     partly = sum(knows_any(a, first, until) for a in accounts) - whole
-    known = any(
-        knows_any(a, first, until) for a in accounts if a.key in household.holders[currency]
+    figures = _sum(rows).as_dict(
+        known=has_figures(household, month, today, currency, booked=bool(rows))
     )
-    figures = _sum(rows).as_dict(known=known)
     figures["net"] = None if figures["in"] is None else figures["in"] - figures["out"]
     total = len(household.accounts)
     return {
@@ -231,7 +257,12 @@ def _comparison(
 
     return {
         "accounts": [account.name for account in used],
-        "all_accounts": len(used) == len(spenders),
+        # An account that only received still has to show the days it spent nothing.
+        "all_accounts": all(
+            knows_all(a, first, to) and knows_all(a, before_first, previous_to)
+            for a in household.accounts
+            if a.key in household.holders[currency]
+        ),
         "to": to,
         "previous_to": previous_to,
         "out": spent(first, to),
