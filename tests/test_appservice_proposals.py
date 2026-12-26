@@ -36,6 +36,24 @@ def test_dashboard_proposal_disables_flux_substitution() -> None:
     assert {"Off-site ship age", "Ingestion success (30d)", "HA bridge connected (30d)"} <= titles
 
 
+def test_local_inference_panels_preserve_missing_telemetry() -> None:
+    dashboard = json.loads(render.DASHBOARD_JSON.read_text())
+    panels = {panel["title"]: panel for panel in dashboard["panels"]}
+    expected = {
+        "Observed model transitions (24h)": "local_inference_transitions_24h",
+        "Observed transition stall lower bound (24h)": "local_inference_transition_lower_bound_seconds_24h",
+        "Minimum sampled free VRAM (24h)": "min_over_time(local_inference_gpu_free_bytes[24h])",
+        "Local inference observation freshness": "local_inference_observations_fresh",
+    }
+    for title, expression in expected.items():
+        panel = panels[title]
+        assert panel["targets"][0]["expr"] == expression
+        assert panel["fieldConfig"]["defaults"]["noValue"] == "No observations"
+        assert panel["fieldConfig"]["defaults"]["custom"]["spanNulls"] is False
+    assert "{{desktop}}" in panels["Minimum sampled free VRAM (24h)"]["targets"][0]["legendFormat"]
+    assert "{{steam}}" in panels["Minimum sampled free VRAM (24h)"]["targets"][0]["legendFormat"]
+
+
 @pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
 def test_rules_proposal_matches_chart_slo_group() -> None:
     assert render.RULES_PROPOSAL.read_text() == render.render_rules_proposal(), (
