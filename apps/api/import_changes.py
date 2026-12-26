@@ -248,7 +248,6 @@ class ImportChanges:
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
             reopen_stale_figures(self._transformation, self._runs)
             updated = settle_import_changes(self._transformation, self._reporting, self._runs)
-            self._notice_stale_calendar(retry=False)
             self._catch_up_calendar()
             return updated
         finally:
@@ -258,15 +257,11 @@ class ImportChanges:
         if self._calendar is not None and self._calendar.calendar_lags:
             catch_up_almanac(self._transformation, self._calendar)
 
-    def _notice_stale_calendar(self, *, retry: bool) -> None:
-        """A worker can change the warehouse and fail to publish; only this sees it."""
-        if self._calendar is None or self._calendar.calendar_lags:
-            return
-        if published_calendar_is_stale(self._transformation, self._calendar):
-            self._calendar.calendar_behind(retry=retry)
-
     def check_calendar_soon(self) -> None:
-        """For when the calendar is asked for: looks on the side, and not every time."""
+        """For when the calendar is asked for: looks on the side, and not every time.
+
+        A worker can change the warehouse and fail to publish; only this sees it.
+        """
         if self._calendar is None or self._transformation is None:
             return
         with self._thread_lock:
@@ -276,8 +271,12 @@ class ImportChanges:
         threading.Thread(target=self._check_calendar, name="calendar-check", daemon=True).start()
 
     def _check_calendar(self) -> None:
+        calendar = self._calendar
+        if calendar is None or calendar.calendar_lags:
+            return
         try:
-            self._notice_stale_calendar(retry=True)
+            if published_calendar_is_stale(self._transformation, calendar):
+                calendar.calendar_behind()
         except Exception:
             logger.warning("calendar not compared", exc_info=True)
 

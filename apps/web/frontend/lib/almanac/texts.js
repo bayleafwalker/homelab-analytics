@@ -116,10 +116,10 @@ const en = {
   accountWhole: (name) => `${name}: known for the whole month.`,
   accountToToday: (name) => `${name}: known up to today.`,
   accountFrom: (name, from) => `${name}: known from ${from}.`,
-  accountTo: (name, to, rows) => `${name}: known up to ${rows ? "its last booking, " : ""}${to}.`,
-  accountBetween: (name, from, to, rows) => `${name}: known from ${from} up to ${rows ? "its last booking, " : ""}${to}.`,
+  accountTo: (name, to, rows) => `${name}: known up to ${to}${rows ? ", going by its bookings" : ""}.`,
+  accountBetween: (name, from, to, rows) => `${name}: known from ${from} up to ${to}${rows ? ", going by its bookings" : ""}.`,
   accountNone: (name, month, to, rows) =>
-    `${name}: nothing in ${EN_MONTHS[monthOf(month)]}${to ? `, known up to ${rows ? "its last booking, " : ""}${to}` : ""}.`,
+    `${name}: nothing in ${EN_MONTHS[monthOf(month)]}${to ? `, known up to ${to}${rows ? ", going by its bookings" : ""}` : ""}.`,
   previousMonth: "Earlier",
   nextMonth: "Later",
   week: "Week",
@@ -154,7 +154,7 @@ const en = {
   noRowsFrom: (names) => `No rows from ${enAnd(names)}.`,
   notKnownLabel: "Not known:",
   missing: (name, { knownTo, rows, knownFrom }) =>
-    knownTo ? `${name}, known up to ${rows ? "its last booking, " : ""}${knownTo}.` : knownFrom ? `${name}, known from ${knownFrom}.` : `${name}.`,
+    knownTo ? `${name}, known up to ${knownTo}${rows ? ", going by its bookings" : ""}.` : knownFrom ? `${name}, known from ${knownFrom}.` : `${name}.`,
   dayNone: "No account is known on this day.",
   dayLater: "This day is still to come.",
 
@@ -326,10 +326,10 @@ const fi = {
   accountWhole: (name) => `${name}: koko kuukausi tiedossa.`,
   accountToToday: (name) => `${name}: tiedossa tähän päivään asti.`,
   accountFrom: (name, from) => `${name}: tiedossa ${from} alkaen.`,
-  accountTo: (name, to, rows) => `${name}: tiedossa ${rows ? `viimeiseen tapahtumaan, ${to}, asti` : `${to} asti`}.`,
-  accountBetween: (name, from, to, rows) => `${name}: tiedossa ${from} alkaen ${rows ? `viimeiseen tapahtumaan, ${to}, asti` : `${to} asti`}.`,
+  accountTo: (name, to, rows) => `${name}: tiedossa ${to} asti${rows ? " tapahtumien perusteella" : ""}.`,
+  accountBetween: (name, from, to, rows) => `${name}: tiedossa ${from} alkaen ${to} asti${rows ? " tapahtumien perusteella" : ""}.`,
   accountNone: (name, month, to, rows) =>
-    `${name}: ${inMonth(month)} ei mitään${to ? `, tiedossa ${rows ? `viimeiseen tapahtumaan, ${to}, asti` : `${to} asti`}` : ""}.`,
+    `${name}: ${inMonth(month)} ei mitään${to ? `, tiedossa ${to} asti${rows ? " tapahtumien perusteella" : ""}` : ""}.`,
   previousMonth: "Edellinen",
   nextMonth: "Seuraava",
   week: "Viikko",
@@ -364,7 +364,7 @@ const fi = {
   noRowsFrom: (names) => `Ei rivejä: ${fiAnd(names)}.`,
   notKnownLabel: "Ei tiedossa:",
   missing: (name, { knownTo, rows, knownFrom }) =>
-    knownTo ? `${name}, tiedossa ${rows ? `viimeiseen tapahtumaan, ${knownTo}, asti` : `${knownTo} asti`}.` : knownFrom ? `${name}, tiedossa ${knownFrom} alkaen.` : `${name}.`,
+    knownTo ? `${name}, tiedossa ${knownTo} asti${rows ? " tapahtumien perusteella" : ""}.` : knownFrom ? `${name}, tiedossa ${knownFrom} alkaen.` : `${name}.`,
   dayNone: "Tältä päivältä ei tunneta yhtään tiliä.",
   dayLater: "Tämä päivä ei ole vielä käsillä.",
 
@@ -405,7 +405,9 @@ const fi = {
   price: (value) => priceList("fi-FI", value),
   refusal: (reason, blockedByRunId) =>
     reason === "unreadable"
-      ? "Mitään ei muutettu: aiemman tuonnin tallennettua tiedostoa ei voi lukea, joten ei voida tietää, laskettaisiinko tapahtumia kahdesti."
+      ? blockedByRunId
+        ? "Mitään ei muutettu: aiemman tuonnin tallennettua tiedostoa ei voi lukea, joten ei voida tietää, laskettaisiinko tapahtumia kahdesti."
+        : "Mitään ei muutettu: tämän tuonnin tallennettua tiedostoa ei voi lukea."
       : blockedByRunId
         ? "Mitään ei muutettu: samat tapahtumat ovat jo toisessa tiedostossa, joten ne laskettaisiin kahdesti."
         : null,

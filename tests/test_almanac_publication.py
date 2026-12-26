@@ -217,12 +217,18 @@ def _republished(home: Household) -> bool:
     return bool(_bookings(home))
 
 
-def test_settling_notices_what_another_process_did_not_publish(tmp_path: Path) -> None:
+def test_a_preview_does_not_wait_for_the_published_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = Household(tmp_path)
     run_id = home.imported(_FIRST)
-    _as_a_worker_left_it(home)
+
+    def unreachable(*args: object, **kwargs: object) -> None:
+        raise OSError("not reachable")
+
+    for read in ("table_exists", "fetchall_dicts"):
+        monkeypatch.setattr(type(home.install.published), read, unreachable)
     assert home.client.get(f"/runs/{run_id}/take-back").status_code == 200
-    assert _bookings(home)
 
 
 def _checked() -> None:

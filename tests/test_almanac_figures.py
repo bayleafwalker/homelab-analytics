@@ -308,7 +308,7 @@ def test_a_month_that_ends_where_the_rows_end_is_not_complete() -> None:
     assert _view(stated, rows, "2026-11")["totals"]["EUR"]["complete"] is True
 
 
-def test_all_accounts_means_every_account_of_the_currency() -> None:
+def test_all_accounts_means_every_account() -> None:
     rows = [_row("2026-11-02", "-10"), _row("2026-12-02", "-20"),
             _row("2026-11-03", "5", "Savings")]
     household = Household(
@@ -330,3 +330,14 @@ def test_all_accounts_means_every_account_of_the_currency() -> None:
         ]
     )
     assert _view(both, rows, "2026-12")["comparison"]["EUR"]["all_accounts"] is True
+    # The page speaks of every account, so one in another currency counts too.
+    krona = Household(
+        [
+            Held("1", "current", "Current", D("2026-11-01"), D("2026-12-18"), None, _LATE,
+                 "EUR", True),
+            Held("2", "krona", "Krona", D("2026-11-01"), D("2026-11-20"), None, _LATE,
+                 "SEK", True),
+        ]
+    )
+    compared = _view(krona, rows, "2026-12")["comparison"]["EUR"]
+    assert (compared["all_accounts"], compared["accounts"]) == (False, ["Current"])

@@ -103,7 +103,7 @@ test("the day panel names who is missing and how far each is known", () => {
   };
   const html = render(DayPanel, { t: en, day: panel, accounts: [{ name: "Current" }, { name: "Joint" }] });
   assert.match(html, /No rows from Current\./);
-  assert.match(html, /Joint, known up to its last booking, 18 Dec\./);
+  assert.match(html, /Joint, known up to 18 Dec, going by its bookings\./);
   assert.doesNotMatch(html, /No payments\./);
 });
 
@@ -229,7 +229,7 @@ test("History and Now say when the answers about accounts couldn't be read", asy
 });
 
 test("Finnish sentences about a last row end once", () => {
-  assert.equal(fi.accountTo("Koti", fi.dayShort("2026-12-18"), true), "Koti: tiedossa viimeiseen tapahtumaan, 18.12., asti.");
+  assert.equal(fi.accountTo("Koti", fi.dayShort("2026-12-18"), true), "Koti: tiedossa 18.12. asti tapahtumien perusteella.");
 });
 
 // -- review round 2 ---------------------------------------------------------
@@ -358,8 +358,8 @@ test("Finnish reads as Finnish", () => {
 
 test("the words the newcomer asked for", () => {
   assert.equal(en.net("€1", 1, true), "As far as is known, €1 more came in than went out.");
-  assert.equal(en.accountTo("A", "18 Dec", true), "A: known up to its last booking, 18 Dec.");
-  assert.equal(fi.accountTo("A", "18.12.", true), "A: tiedossa viimeiseen tapahtumaan, 18.12., asti.");
+  assert.equal(en.accountTo("A", "18 Dec", true), "A: known up to 18 Dec, going by its bookings.");
+  assert.equal(fi.accountTo("A", "18.12.", true), "A: tiedossa 18.12. asti tapahtumien perusteella.");
   assert.equal(en.key.later, "Still to come");
   assert.equal(en.monthsDots, "A dotted month: nothing is known.");
   assert.equal(en.nav.bring, "Bring in a file");
@@ -404,7 +404,8 @@ test("a refusal, the ways to put a file back and the missing-data notice are in 
   }, { params: { runId: "r1" }, searchParams: { lang: "fi" } });
   const unreadable = await change({ blockedByRunId: "r2", blockedReason: "unreadable" });
   assert.doesNotMatch(unreadable, /Nothing was changed|If you used|Otherwise restore|Last resort|Take back, without/);
-  assert.match(unreadable, /Mitään ei muutettu/);
+  assert.match(unreadable, /Mitään ei muutettu: aiemman tuonnin/);
+  assert.match(await change({ blockedByRunId: null, blockedReason: "unreadable" }), /Mitään ei muutettu: tämän tuonnin/);
   const overlap = await change({ blockedByRunId: "r2", blockedReason: null });
   assert.doesNotMatch(overlap, /Nothing was changed: English/);
   assert.match(await change({}), /lang="en">Nothing was changed: English\./);

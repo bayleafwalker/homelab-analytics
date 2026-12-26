@@ -261,7 +261,6 @@ def _comparison(
         "all_accounts": all(
             knows_all(a, first, to) and knows_all(a, before_first, previous_to)
             for a in household.accounts
-            if a.key in household.holders[currency]
         ),
         "to": to,
         "previous_to": previous_to,

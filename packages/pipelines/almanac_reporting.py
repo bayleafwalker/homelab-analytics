@@ -86,11 +86,14 @@ def _mark(store: Any) -> tuple[str, bool]:
     return almanac_stamp(store), empty
 
 
-def _differs(published_store: Any, stamp: str, empty: bool) -> bool:
-    published = None
-    if published_store.table_exists(ALMANAC_STAMP_TABLE):
-        found = published_store.fetchall_dicts(f"SELECT stamp FROM {ALMANAC_STAMP_TABLE}")
-        published = found[0]["stamp"] if found else None
+def _published_stamp(published_store: Any) -> str | None:
+    if not published_store.table_exists(ALMANAC_STAMP_TABLE):
+        return None
+    found = published_store.fetchall_dicts(f"SELECT stamp FROM {ALMANAC_STAMP_TABLE}")
+    return found[0]["stamp"] if found else None
+
+
+def _differs(published: str | None, stamp: str, empty: bool) -> bool:
     # Nothing is published for an install that has nothing.
     return published != stamp and not (published is None and empty)
 
@@ -102,10 +105,12 @@ def published_calendar_is_stale(
     store = getattr(reporting_service, "publication_store", None)
     if store is None:
         return False
+    # Before the warehouse is held: an unreachable store can take long to say so.
+    published = _published_stamp(store)
     return on_warehouse(
         transformation_service,
         "almanac.compare",
-        lambda service: _differs(store, *_mark(service.store)),
+        lambda service: _differs(published, *_mark(service.store)),
         write=False,
     )
 
@@ -126,6 +131,6 @@ def catch_up_almanac(
     stamp, empty = on_warehouse(transformation_service, "almanac.refresh", refresh, write=True)
     # A warehouse-only or substitute reporting service has nothing to publish to.
     store = getattr(reporting_service, "publication_store", None)
-    if store is not None and _differs(store, stamp, empty):
+    if store is not None and _differs(_published_stamp(store), stamp, empty):
         reporting_service.publish_publications(list(ALMANAC_RELATIONS))
     reporting_service.calendar_caught_up(changes)
