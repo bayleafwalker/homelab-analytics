@@ -15,9 +15,8 @@ function rowWithLabels(row, headers) {
     const at = column;
     const span = Number(cell.props.colSpan || 1);
     column += span;
-    if (at === 0) return cloneElement(cell, { "data-primary": "true" });
-    const label = span === 1 ? headers[at] : undefined;
-    return cloneElement(cell, { "data-label": label }, <span className="rtableValue">{cell.props.children}</span>);
+    const mark = at === 0 ? { "data-primary": "true" } : { "data-label": span === 1 ? headers[at] : undefined };
+    return cloneElement(cell, mark, <span className="rtableValue">{cell.props.children}</span>);
   }));
 }
 

@@ -46,7 +46,7 @@ test("a retro table names every value but the row's title", async () => {
         [h("tr", { key: "a" }, h("td", null, "Housing"), h("td", null, "2026-12"), false, h("td", null, "0.0", "%"))],
         h("tr", null, h("td", null, "Debt"), h("td", { colSpan: 2 }, "Not known")))));
   assert.match(html, /role="region" aria-label="Ratios" tabindex="0"/);
-  assert.match(html, /<td data-primary="true">Housing<\/td><td data-label="Period"><span class="rtableValue">2026-12<\/span><\/td><td data-label="Share"><span class="rtableValue">0.0%<\/span>/);
+  assert.match(html, /<td data-primary="true"><span class="rtableValue">Housing<\/span><\/td><td data-label="Period"><span class="rtableValue">2026-12<\/span><\/td><td data-label="Share"><span class="rtableValue">0.0%<\/span>/);
   assert.match(html, /<td colSpan="2"><span class="rtableValue">Not known/i);
 });
 
