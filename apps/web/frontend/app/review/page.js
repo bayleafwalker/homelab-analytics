@@ -19,7 +19,7 @@ import {
 
 function CategoryForm({ row, categories }) {
   return (
-    <form action="/review/category-override" method="POST">
+    <form className="buttonRow" action="/review/category-override" method="POST">
       <input type="hidden" name="counterparty_name" value={row.counterparty_name} />
       <select name="category" aria-label={`Category for ${row.counterparty_name}`}>
         <option value="">— assign category —</option>
@@ -104,9 +104,9 @@ export default async function ReviewPage(props) {
               label="Attention items"
               rows={attentionItems}
               columns={[
+                { key: "title", header: "Title", primary: true, cell: (item) => <AttentionTitle item={item} /> },
                 { key: "severity", header: "Priority", cell: (item) => <AttentionPill severity={item.severity} /> },
                 { key: "type", header: "Type", cell: (item) => (item.item_type || "item").replaceAll("_", " ") },
-                { key: "title", header: "Title", primary: true, cell: (item) => <AttentionTitle item={item} /> },
                 { key: "source_domain", header: "Domain" },
               ]}
             />

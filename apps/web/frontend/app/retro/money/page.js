@@ -273,11 +273,11 @@ export default async function RetroMoneyPage() {
                 {affordability.slice(0, 8).map((row, index) => (
                   <tr key={`${row.ratio_name}-${row.period_label || index}`}>
                     <td>{AFFORDABILITY_LABELS[row.ratio_name] || row.ratio_name}</td>
-                    <td>{row.period_label || "latest"}</td>
-                    <td>
+                    <td className="figure">{row.period_label || "latest"}</td>
+                    <td className="figure">
                       {Number(row.numerator).toFixed(2)} {row.currency}
                     </td>
-                    <td>
+                    <td className="figure">
                       {Number(row.denominator).toFixed(2)} {row.currency}
                     </td>
                     <td>
