@@ -39,7 +39,7 @@ export function AlmanacShell({ user, t, href, current, children }) {
         ) : null}
       </header>
       <main id="main-content" tabIndex={-1}>
-        <UnpublishedNotice />
+        <UnpublishedNotice words={t.unpublished} />
         {children}
       </main>
       <footer className="foot">

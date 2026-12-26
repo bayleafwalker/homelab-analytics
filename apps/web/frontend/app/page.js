@@ -10,7 +10,13 @@ import { Questions } from "@/components/almanac/questions";
 import { AlmanacShell } from "@/components/almanac/shell";
 import { knownBetween, lastOfMonth, shiftMonth } from "@/lib/almanac/model";
 import { textsFor } from "@/lib/almanac/texts";
-import { getAlmanacDay, getAlmanacMonth, getCurrentUser, getOwnAccounts } from "@/lib/backend";
+import {
+  getAlmanacDay,
+  getAlmanacMonth,
+  getCurrentUser,
+  getImportHistory,
+  getOwnAccounts
+} from "@/lib/backend";
 import { hasRequiredRole } from "@/lib/nav-model";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -69,12 +75,16 @@ function Heading({ t, view, currency }) {
   ) : (
     view.accounts.map((account) => <p key={account.name}>{accountLine(t, account, view)}</p>)
   );
-  const trust = (
+  // A phone has room for one sentence: the comparison, when there is one.
+  const compare = view.comparison[currency];
+  const versus = <Versus t={t} view={view} currency={currency} />;
+  const net = known ? (
     <>
-      <Versus t={t} view={view} currency={currency} />
-      <div className="trust">{lines}</div>
+      {t.net(t.money(Math.abs(totals.net), currency), Math.sign(Number(totals.net)), partial)}
+      {totals.moves ? <span className="wide"> {t.movesOut}</span> : null}
     </>
-  );
+  ) : null;
+  const accountLines = <div className="trust">{lines}</div>;
   return (
     <div className={`mhead${current ? "" : " past-m"}`}>
       <div className="big" aria-hidden="true">
@@ -98,20 +108,22 @@ function Heading({ t, view, currency }) {
                 <b>{t.money(totals.out, currency)}</b> {t.moneyOut}
               </span>
             </p>
-            <p>
-              {t.net(t.money(Math.abs(totals.net), currency), Math.sign(Number(totals.net)), partial)}
-              {totals.moves ? <span className="wide"> {t.movesOut}</span> : null}
-            </p>
+            <p className={compare ? "wide" : undefined}>{net}</p>
           </>
         ) : (
           <p className="sum">{t.nothingKnownMonth}</p>
         )}
+        {compare ? <div className="narrow">{versus}</div> : null}
       </div>
       {/* Wide screens read it beside the figures; a phone opens it. */}
-      <div className="wide">{trust}</div>
+      <div className="wide">
+        {versus}
+        {accountLines}
+      </div>
       <details className="narrow">
         <summary>{totals && totals.accounts_whole < totals.accounts_total ? t.notAllKnown(view.month) : t.aboutAccounts}</summary>
-        {trust}
+        {compare && net ? <p>{net}</p> : null}
+        {accountLines}
       </details>
     </div>
   );
@@ -142,6 +154,12 @@ export default async function NowPage({ searchParams }) {
 
   if (!view.accounts.length) {
     const canBring = hasRequiredRole(user, "operator");
+    // Never having had a bank file is not the same as having none that counts.
+    const past = await getImportHistory().catch(() => null);
+    if (!past) return unread("failed");
+    const had = past.entries.some(
+      (entry) => entry.dataset_name === "account_transactions" || entry.accounts?.length
+    );
     return (
       <AlmanacShell user={user} t={t} href={href} current="now">
         <div className="mhead">
@@ -150,8 +168,15 @@ export default async function NowPage({ searchParams }) {
           </div>
           <div>
             <p className="date">{t.dayLong(view.today)}</p>
-            <h1>{t.emptyTitle}</h1>
-            <p className="lead">{canBring ? t.emptyLead : t.emptyReader}</p>
+            <h1>{had ? t.noneCountsTitle : t.emptyTitle}</h1>
+            <p className="lead">{had ? t.noneCountsLead : canBring ? t.emptyLead : t.emptyReader}</p>
+            {had ? (
+              <p>
+                <Link className="tl" href={href("/runs/changes")}>
+                  {t.seeHistory}
+                </Link>
+              </p>
+            ) : null}
             {canBring ? (
               <p>
                 <Link className="button primary" href="/upload">
@@ -244,7 +269,7 @@ export default async function NowPage({ searchParams }) {
               <DayKeys chosen={chosen} />
             </div>
             <div className="o3">
-              <CalendarKey t={t} view={view} currency={currency} />
+              <CalendarKey t={t} view={view} currency={currency} chosen={chosen} />
             </div>
           </div>
           <div>

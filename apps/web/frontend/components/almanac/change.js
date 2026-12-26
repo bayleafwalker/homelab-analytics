@@ -1,13 +1,14 @@
 import React from "react";
 
 import { Calendar, CalendarKey } from "@/components/almanac/calendar";
+import { headlineFigure, monthSide } from "@/lib/almanac/change";
 
 /** A still month with the file's rows hatched. */
 export function ChangePicture({ t, view, currency, parts, fresh, caption }) {
   return (
     <figure className={`pale${fresh ? " fresh" : ""}`}>
       <Calendar t={t} view={view} currency={currency} parts={parts} />
-      <CalendarKey t={t} view={view} currency={currency} hatched />
+      <CalendarKey t={t} view={view} currency={currency} hatched={Object.keys(parts).length > 0} />
       {caption ? <figcaption>{caption}</figcaption> : null}
     </figure>
   );
@@ -22,26 +23,28 @@ export function ChangeTable({ t, preview }) {
     // Newest month first: the one people ask about.
     ...[...preview.months].reverse().flatMap((month) =>
       ["income", "expense"]
-        .map((kind) => ({
-          key: `${month.month}-${month.currency}-${kind}`,
-          label: (kind === "income" ? t.monthIn : t.monthOut)(month.month),
-          before: month.known_before ? t.money(month[`${kind}_before`], month.currency) : null,
-          after: month.known_after ? t.money(month[`${kind}_after`], month.currency) : null
-        }))
+        .map((kind) => {
+          const show = (side) => {
+            const value = monthSide(month, kind, side);
+            return value === null ? null : t.money(value, month.currency);
+          };
+          return {
+            key: `${month.month}-${month.currency}-${kind}`,
+            label: (kind === "income" ? t.monthIn : t.monthOut)(month.month),
+            before: show("before"),
+            after: show("after")
+          };
+        })
         .filter((row) => row.before !== row.after)
     ),
-    ...(preview.headline || []).map((line) => {
-      const show = (value) =>
-        value === "none" ? null : line.currency ? t.money(value, line.currency) : value;
-      return {
-        key: `${line.label}-${line.currency}`,
-        label: t.headline(line.label),
-        before: show(line.before),
-        after: show(line.after)
-      };
-    })
+    ...(preview.headline || []).map((line) => ({
+      key: `${line.label}-${line.currency}`,
+      label: t.headline(line.label),
+      before: headlineFigure(t, line.before, line.currency),
+      after: headlineFigure(t, line.after, line.currency)
+    }))
   ];
-  if (!rows.length) return <p>{t.nothingChanges}</p>;
+  if (!rows.length) return <p>{preview.days?.length ? t.daysChange : t.nothingChanges}</p>;
   return (
     <table className="chg">
       <thead>

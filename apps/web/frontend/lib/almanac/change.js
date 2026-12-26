@@ -12,16 +12,17 @@ export function pictureMonth(days, thisMonth) {
  */
 export function withFileRows(view, days, currency, adding) {
   const found = new Map(days.filter((day) => day.currency === currency).map((day) => [day.date, day]));
+  const from = adding ? "after" : "before";
+  const without = adding ? "before" : "after";
   const parts = {};
   const shown = view.days.map((day) => {
     const change = found.get(day.date);
     if (!change) return day;
-    const from = adding ? "after" : "before";
-    const without = adding ? "before" : "after";
-    parts[day.date] = {
+    const part = {
       in: Math.max(0, Number(change[`in_${from}`]) - Number(change[`in_${without}`])),
       out: Math.max(0, Number(change[`out_${from}`]) - Number(change[`out_${without}`]))
     };
+    if (part.in || part.out) parts[day.date] = part;
     return {
       ...day,
       figures: {
@@ -30,7 +31,27 @@ export function withFileRows(view, days, currency, adding) {
       }
     };
   });
-  return { view: { ...view, days: shown }, parts };
+  // With nothing loaded there is no scale yet: the file's own days give one.
+  const scale =
+    view.scales.day[currency] ||
+    Math.max(0, ...[...found.values()].flatMap((day) => [Number(day[`in_${from}`]), Number(day[`out_${from}`])]));
+  const scales = { ...view.scales, day: { ...view.scales.day, [currency]: scale } };
+  return { view: { ...view, days: shown, scales }, parts };
+}
+
+/**
+ * One side of a month's sum, or null for "not known". An amount that is there
+ * is said even when the month is not known.
+ */
+export function monthSide(row, kind, side) {
+  const value = row[`${kind}_${side}`];
+  return row[`known_${side}`] || Number(value) !== 0 ? value : null;
+}
+
+/** A kept file's figure; "0" and "none" are how the preview says nothing is there. */
+export function headlineFigure(t, value, currency) {
+  if (value === "none" || value === "0") return null;
+  return currency ? t.money(value, currency) : t.price(value);
 }
 
 /** Accounts that will not show every day of a month, and did before. */

@@ -31,6 +31,32 @@ function moneyFormat(locale) {
       .replace("-", "−");
 }
 
+// "6.5 EUR, 12 EUR", as the preview writes prices, in the reader's way.
+function priceList(locale, value) {
+  return value
+    .split(", ")
+    .map((part) => {
+      const [, amount, currency] = /^(-?[\d.]+) ([A-Z]{3})$/.exec(part) || [];
+      if (!amount) return part;
+      const style = { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 6 };
+      return new Intl.NumberFormat(locale, style).format(Number(amount));
+    })
+    .join(", ");
+}
+
+const FI_SOURCES = {
+  "Home Assistant states": "Home Assistantin tilat",
+  "a subscriptions file": "tilaustiedosto",
+  "a contract prices file": "sopimushintatiedosto",
+  "utility bills and usage": "käyttölaskut ja kulutustiedot",
+  "loan repayments": "lainanlyhennykset",
+  "a budget file": "budjettitiedosto",
+  "a bank account statement": "pankkitilin tiliote"
+};
+
+// "3.7k" has one decimal; under a thousand and from ten thousand there is no room.
+const compactDecimals = (value) => (Math.abs(Number(value)) < 999.5 || Math.abs(Number(value)) >= 9950 ? 0 : 1);
+
 const enAnd = list("and");
 const fiAnd = list("ja");
 
@@ -45,7 +71,7 @@ const en = {
   join: enAnd,
   money: moneyFormat("en-GB"),
   compact: (value) =>
-    new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: Math.abs(Number(value)) >= 9950 ? 0 : 1 })
+    new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: compactDecimals(value) })
       .format(Math.abs(Number(value)))
       .replace("K", "k"),
   weekdays: EN_DAYS,
@@ -59,7 +85,7 @@ const en = {
   when: (iso, zone) =>
     new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }).format(new Date(iso)),
 
-  nav: { now: "Now", money: "Money", agreements: "Agreements", home: "Home", history: "History", bring: "Bring in" },
+  nav: { now: "Now", money: "Money", agreements: "Agreements", home: "Home", history: "History", bring: "Bring in a file" },
   main: "Main",
   skip: "Skip to content",
   more: "Everything else",
@@ -75,7 +101,7 @@ const en = {
   otherCurrency: (currency) => `Show ${currency}`,
   nothingKnownMonth: "Nothing is known.",
   net: (amount, sign, partial) => {
-    const start = partial ? "In what is known, " : "";
+    const start = partial ? "As far as is known, " : "";
     const text = sign === 0 ? "as much came in as went out" : sign < 0 ? `${amount} more went out than came in` : `${amount} more came in than went out`;
     return `${start ? start + text : capital(text)}.`;
   },
@@ -85,15 +111,15 @@ const en = {
   versusSome: (names, to, now, previousTo, then) =>
     `From ${enAnd(names)}, ${now} had gone out by ${to}. By ${previousTo} it was ${then}.`,
   notAllKnown: (month) => `Not every account is known for all of ${EN_MONTHS[monthOf(month)]}`,
-  aboutAccounts: "Comparison and accounts",
+  aboutAccounts: "Accounts",
   allWhole: "Every account is known for the whole month.",
   accountWhole: (name) => `${name}: known for the whole month.`,
   accountToToday: (name) => `${name}: known up to today.`,
   accountFrom: (name, from) => `${name}: known from ${from}.`,
-  accountTo: (name, to, rows) => `${name}: known up to ${rows ? "its last row, " : ""}${to}.`,
-  accountBetween: (name, from, to, rows) => `${name}: known from ${from} up to ${rows ? "its last row, " : ""}${to}.`,
+  accountTo: (name, to, rows) => `${name}: known up to ${rows ? "its last booking, " : ""}${to}.`,
+  accountBetween: (name, from, to, rows) => `${name}: known from ${from} up to ${rows ? "its last booking, " : ""}${to}.`,
   accountNone: (name, month, to, rows) =>
-    `${name}: nothing in ${EN_MONTHS[monthOf(month)]}${to ? `, known up to ${rows ? "its last row, " : ""}${to}` : ""}.`,
+    `${name}: nothing in ${EN_MONTHS[monthOf(month)]}${to ? `, known up to ${rows ? "its last booking, " : ""}${to}` : ""}.`,
   previousMonth: "Earlier",
   nextMonth: "Later",
   week: "Week",
@@ -101,7 +127,7 @@ const en = {
   amountsIn: (currency) => `amounts in ${currency}`,
   partly: (names) => `Partly known: ${enAnd(names)} missing.`,
   none: "Not known.",
-  later: "Not here yet.",
+  later: "Still to come.",
   noPayments: "No payments.",
   noPaymentsKnown: "No payments in what is known.",
   onlyMoves: "Only a move between your own accounts.",
@@ -120,16 +146,17 @@ const en = {
     all: "Known",
     some: "An account is missing",
     none: "Not known",
-    later: "Not here yet"
+    later: "Still to come",
+    chosen: "Chosen day"
   },
   rows: (count) => `All ${count} rows`,
   ownMove: "move between your own accounts",
   noRowsFrom: (names) => `No rows from ${enAnd(names)}.`,
   notKnownLabel: "Not known:",
   missing: (name, { knownTo, rows, knownFrom }) =>
-    knownTo ? `${name}, known up to ${rows ? "its last row, " : ""}${knownTo}.` : knownFrom ? `${name}, known from ${knownFrom}.` : `${name}.`,
+    knownTo ? `${name}, known up to ${rows ? "its last booking, " : ""}${knownTo}.` : knownFrom ? `${name}, known from ${knownFrom}.` : `${name}.`,
   dayNone: "No account is known on this day.",
-  dayLater: "This day is not here yet.",
+  dayLater: "This day is still to come.",
 
   months: "The last 12 months",
   inUnit: (currency) => `in ${currency}`,
@@ -144,7 +171,8 @@ const en = {
   notKnown: "not known",
   monthsHelp: "Press a month to open its calendar. The last line says how many accounts are known for every day of the month so far.",
   monthsCut: "A bar with a gap is cut: its amount is written below.",
-  monthsDots: "Dots mean nothing is known.",
+  monthsDots: "A dotted month: nothing is known.",
+  partlyShort: "partly",
 
   questions: (count) => `${count} ${count === 1 ? "question" : "questions"} for you`,
   isItYours: (ends) => `Is the account ending ${ends} yours?`,
@@ -158,6 +186,15 @@ const en = {
   emptyLead: "No bank file has been brought in. Bring in one file from your bank, and this calendar fills in.",
   emptyReader: "No bank file has been brought in. Ask someone who can bring one in.",
   bringFile: "Bring in a file",
+  noneCountsTitle: "No bank file counts now",
+  noneCountsLead: "None of the bank files brought in is counted. History shows what was done with them.",
+  seeHistory: "See History",
+  newestOf: (shown, total) => `The newest ${shown} of ${total} lines are listed.`,
+  onlyNewest: "Only the newest are listed.",
+  daysChange: "Some days change, but no month total does.",
+  changedLine: (label, now, before) => `${label}: now ${now}, before ${before}.`,
+  price: (value) => priceList("en-GB", value),
+  refusal: () => null,
 
   // History
   historyTitle: "History",
@@ -209,7 +246,8 @@ const en = {
   nothingChanges: "The totals stay the same.",
   monthIn: (month) => `${EN_MONTHS[monthOf(month)]} ${month.slice(0, 4)} in`,
   monthOut: (month) => `${EN_MONTHS[monthOf(month)]} ${month.slice(0, 4)} out`,
-  headline: (label) => label,
+  headline: (label) =>
+    label.replace(/^Budget for (\d{4}-\d\d)$/, (_, month) => `Budget for ${EN_MONTHS[monthOf(month)]} ${month.slice(0, 4)}`),
   goAway: (n) => `${n} ${n === 1 ? "row goes" : "rows go"} away.`,
   comeBack: (n) => `${n} ${n === 1 ? "row comes" : "rows come"} back.`,
   replaced: (n, takeBack) => `${n} ${n === 1 ? "row changes" : "rows change"} to ${takeBack ? "another file's value" : "this file's value"}.`,
@@ -246,7 +284,7 @@ const fi = {
   join: fiAnd,
   money: moneyFormat("fi-FI"),
   compact: (value) =>
-    new Intl.NumberFormat("fi-FI", { notation: "compact", maximumFractionDigits: Math.abs(Number(value)) >= 9950 ? 0 : 1 })
+    new Intl.NumberFormat("fi-FI", { notation: "compact", maximumFractionDigits: compactDecimals(value) })
       .format(Math.abs(Number(value)))
       .replace(/\s|\.$/g, ""),
   weekdays: FI_DAYS.map(capital),
@@ -276,29 +314,29 @@ const fi = {
   nothingKnownMonth: "Mitään ei ole tiedossa.",
   net: (amount, sign, partial) => {
     const text = sign === 0 ? "tuloja ja menoja oli yhtä paljon" : sign < 0 ? `menoja oli ${amount} enemmän kuin tuloja` : `tuloja oli ${amount} enemmän kuin menoja`;
-    return `${partial ? `Tiedossa olevien rivien mukaan ${text}` : capital(text)}.`;
+    return `${partial ? `Sikäli kuin tiedetään, ${text}` : capital(text)}.`;
   },
   movesOut: "Siirrot omien tilien välillä eivät ole mukana.",
   versusAll: (to, now, previousTo, then, stops) =>
-    `Menoja ${to} mennessä${stops ? ", johon asti kaikki tilit ovat tiedossa," : ""} oli ${now}. ${previousTo} mennessä niitä oli ${then}.`,
+    `${stops ? `Kaikki tilit ovat tiedossa ${to} asti. Siihen mennessä menoja oli ${now}` : `Menoja oli ${to} mennessä ${now}`}. ${previousTo} mennessä niitä oli ${then}.`,
   versusSome: (names, to, now, previousTo, then) =>
-    `Tileiltä ${fiAnd(names)} menoja oli ${to} mennessä ${now}. ${previousTo} mennessä niitä oli ${then}.`,
+    `${names.length > 1 ? "Tileiltä" : "Tililtä"} ${fiAnd(names)} menoja oli ${to} mennessä ${now}. ${previousTo} mennessä niitä oli ${then}.`,
   notAllKnown: (month) => `Kaikkia tilejä ei tunneta koko ${FI_MONTHS[monthOf(month)]}n ajalta`,
-  aboutAccounts: "Vertailu ja tilit",
+  aboutAccounts: "Tilit",
   allWhole: "Kaikilta tileiltä koko kuukausi on tiedossa.",
   accountWhole: (name) => `${name}: koko kuukausi tiedossa.`,
   accountToToday: (name) => `${name}: tiedossa tähän päivään asti.`,
   accountFrom: (name, from) => `${name}: tiedossa ${from} alkaen.`,
-  accountTo: (name, to, rows) => `${name}: tiedossa ${rows ? `viimeiseen riviin, ${to}, asti` : `${to} asti`}.`,
-  accountBetween: (name, from, to, rows) => `${name}: tiedossa ${from} alkaen ${rows ? `viimeiseen riviin, ${to}, asti` : `${to} asti`}.`,
+  accountTo: (name, to, rows) => `${name}: tiedossa ${rows ? `viimeiseen tapahtumaan, ${to}, asti` : `${to} asti`}.`,
+  accountBetween: (name, from, to, rows) => `${name}: tiedossa ${from} alkaen ${rows ? `viimeiseen tapahtumaan, ${to}, asti` : `${to} asti`}.`,
   accountNone: (name, month, to, rows) =>
-    `${name}: ${inMonth(month)} ei mitään${to ? `, tiedossa ${rows ? `viimeiseen riviin, ${to}, asti` : `${to} asti`}` : ""}.`,
+    `${name}: ${inMonth(month)} ei mitään${to ? `, tiedossa ${rows ? `viimeiseen tapahtumaan, ${to}, asti` : `${to} asti`}` : ""}.`,
   previousMonth: "Edellinen",
   nextMonth: "Seuraava",
   week: "Viikko",
   calendar: (month) => `${capital(FI_MONTHS[monthOf(month)])} ${month.slice(0, 4)}`,
   amountsIn: (currency) => `summat: ${currency}`,
-  partly: (names) => `Vain osa tiedossa: ${fiAnd(names)} puuttuu.`,
+  partly: (names) => `Vain osa tiedossa: ${fiAnd(names)} ${names.length > 1 ? "puuttuvat" : "puuttuu"}.`,
   none: "Ei tiedossa.",
   later: "Ei vielä.",
   noPayments: "Ei maksuja.",
@@ -319,14 +357,15 @@ const fi = {
     all: "Tiedossa",
     some: "Jokin tili puuttuu",
     none: "Ei tiedossa",
-    later: "Ei vielä"
+    later: "Ei vielä",
+    chosen: "Valittu päivä"
   },
   rows: (count) => `Kaikki ${count} riviä`,
   ownMove: "siirto omien tilien välillä",
   noRowsFrom: (names) => `Ei rivejä: ${fiAnd(names)}.`,
   notKnownLabel: "Ei tiedossa:",
   missing: (name, { knownTo, rows, knownFrom }) =>
-    knownTo ? `${name}, tiedossa ${rows ? `viimeiseen riviin, ${knownTo}, asti` : `${knownTo} asti`}.` : knownFrom ? `${name}, tiedossa ${knownFrom} alkaen.` : `${name}.`,
+    knownTo ? `${name}, tiedossa ${rows ? `viimeiseen tapahtumaan, ${knownTo}, asti` : `${knownTo} asti`}.` : knownFrom ? `${name}, tiedossa ${knownFrom} alkaen.` : `${name}.`,
   dayNone: "Tältä päivältä ei tunneta yhtään tiliä.",
   dayLater: "Tämä päivä ei ole vielä käsillä.",
 
@@ -343,7 +382,8 @@ const fi = {
   notKnown: "ei tiedossa",
   monthsHelp: "Paina kuukautta, niin sen kalenteri avautuu. Viimeinen rivi kertoo, monelta tililtä kuukauden jokainen tähänastinen päivä on tiedossa.",
   monthsCut: "Katkaistu pylväs ei mahdu kuvaan: sen summa lukee alla.",
-  monthsDots: "Pisteet tarkoittavat, että mitään ei ole tiedossa.",
+  monthsDots: "Pisteellinen kuukausi: mitään ei ole tiedossa.",
+  partlyShort: "osin",
 
   questions: (count) => `${count} ${count === 1 ? "kysymys" : "kysymystä"} sinulle`,
   isItYours: (ends) => `Onko numeroon ${ends} päättyvä tili sinun?`,
@@ -357,6 +397,37 @@ const fi = {
   emptyLead: "Yhtään pankin tiedostoa ei ole tuotu. Tuo yksi tiedosto pankistasi, niin kalenteri täyttyy.",
   emptyReader: "Yhtään pankin tiedostoa ei ole tuotu. Pyydä jotakuta, joka voi tuoda sen.",
   bringFile: "Tuo tiedosto",
+  noneCountsTitle: "Yksikään pankin tiedosto ei ole nyt mukana",
+  noneCountsLead: "Yhtään tuotua pankin tiedostoa ei lasketa mukaan. Historiasta näet, mitä niille on tehty.",
+  seeHistory: "Näytä historia",
+  newestOf: (shown, total) => `Näytetään ${shown} uusinta riviä, yhteensä ${total}.`,
+  onlyNewest: "Näytetään vain uusimmat.",
+  daysChange: "Jotkin päivät muuttuvat, mutta yhdenkään kuukauden summa ei muutu.",
+  changedLine: (label, now, before) => `${label}: nyt ${now}, aiemmin ${before}.`,
+  price: (value) => priceList("fi-FI", value),
+  refusal: (reason, blockedByRunId) =>
+    reason === "unreadable"
+      ? "Mitään ei muutettu: aiemman tuonnin tallennettua tiedostoa ei voi lukea, joten ei voida tietää, laskettaisiinko tapahtumia kahdesti."
+      : blockedByRunId
+        ? "Mitään ei muutettu: samat tapahtumat ovat jo toisessa tiedostossa, joten ne laskettaisiin kahdesti."
+        : null,
+  files: {
+    minio: "Jos käytit aiemmin MinIO- tai S3-tallennusta, kopioi tiedostot vanhalta levyltä:",
+    guide: "näin kopioit ne",
+    restore: "Muussa tapauksessa palauta tiedostot varmuuskopiosta.",
+    readNow: ["Tiedoston", "tallennettua versiota ei voitu silloin lukea. Nyt sen voi lukea: yritä uudelleen."],
+    earlier: [
+      "Aiemman tuonnin",
+      "tallennettua tiedostoa ei voi lukea. Siksi ei voida tietää, laskettaisiinko tapahtumia kahdesti, eikä mitään muutettu. Palauta tiedosto paikalleen ja yritä uudelleen:"
+    ],
+    lastResort:
+      "Viimeinen keino, vain jos tiedosto on lopullisesti poissa tai oli alun perin väärä: peru kyseinen tuonti. Sen tuomat tiedot poistuvat luvuistasi, eikä sitä voi kumota ilman luettavaa tiedostoa.",
+    takeBackForever: "Peru tuonti, jota ei voi kumota"
+  },
+  unpublished: {
+    text: (needed) => `Osalta sivua puuttuu vielä tietoja. Tuo ${needed.map((name) => FI_SOURCES[name] || "lisää tietoja").join(", ")}, niin se täyttyy.`,
+    link: "Siirry tuontiin"
+  },
 
   historyTitle: "Historia",
   historyLead: "Jokainen tiedosto ja jokainen vastaus tileistä, uusin ensin.",
@@ -408,7 +479,7 @@ const fi = {
   monthOut: (month) => `${capital(FI_MONTHS[monthOf(month)])} ${month.slice(0, 4)}, menot`,
   headline: (label) =>
     label
-      .replace(/^Budget for (.*)$/, "Budjetti, $1")
+      .replace(/^Budget for (\d{4}-\d\d)$/, (_, month) => `Budjetti, ${FI_MONTHS[monthOf(month)]} ${month.slice(0, 4)}`)
       .replace(/^Subscriptions per month$/, "Tilaukset kuukaudessa")
       .replace(/^Left to pay on loans$/, "Lainoja maksamatta")
       .replace(/ from (\d{4}-\d\d-\d\d)$/, (_, day) => `, ${fiDay(day)}${day.slice(0, 4)} alkaen`),

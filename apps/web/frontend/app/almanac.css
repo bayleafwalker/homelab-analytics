@@ -262,3 +262,9 @@ html:has(.alm){scroll-padding:var(--s3) 0}
 .alm .chg .n{text-align:right;padding:.45rem 0 .45rem .5rem}
 .alm .chg .n{white-space:nowrap}
 @media (max-width:400px){.alm .chg{font-size:var(--t-small)}}
+/* The chosen day in the key; the week numbers' heading. */
+.alm .chip.chosen{border:3px solid var(--ink)}
+.alm .cal th.wk .wkname{font-size:var(--t-tiny)}
+@media (max-width:860px){.alm .months .word{font-size:.66rem;letter-spacing:-.03em}}
+@media (max-width:374px){.alm .months .word{font-size:.56rem}}
+.alm .cal th.wk{width:3rem;padding-inline:0;white-space:nowrap}

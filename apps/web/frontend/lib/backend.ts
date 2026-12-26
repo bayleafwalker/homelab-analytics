@@ -621,9 +621,13 @@ export async function getOwnAccountPreview(runId: string, rowNumber: number, acc
 // Every change to a file, newest first, and the household clock to show it on.
 export async function getImportHistory() {
   const payload = await backendGet("/runs/changes");
+  // The list stops at its newest entries; say how many there are when told.
+  const cut = payload as { total?: number; total_count?: number; more?: boolean; has_more?: boolean };
   return {
     entries: getResponseArray(payload, "entries"),
-    timezone: getResponseField(payload, "timezone")
+    timezone: getResponseField(payload, "timezone"),
+    total: cut.total ?? cut.total_count,
+    more: cut.more ?? cut.has_more
   };
 }
 

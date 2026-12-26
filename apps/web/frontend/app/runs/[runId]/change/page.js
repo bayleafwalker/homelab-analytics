@@ -49,6 +49,9 @@ export default async function ImportChangePage({ params, searchParams }) {
   const gone = preview?.accounts_gone || [];
   const added = preview?.accounts_added || [];
   const verb = takeBack ? t.takeBack : t.bringBack;
+  const hatched = picture ? Object.keys(picture.parts).length : 0;
+  // In the reader's language where the API says which refusal it is.
+  const translated = refusal ? t.refusal(blockedReason, blockedByRunId) : null;
 
   return (
     <AlmanacShell user={user} t={t} href={href} current="history">
@@ -72,22 +75,18 @@ export default async function ImportChangePage({ params, searchParams }) {
       </div>
       <div className="sheet">
         {refusal ? (
-          <p className="alert" lang="en">
-            {refusal}
+          <p className="alert" lang={translated ? undefined : "en"}>
+            {translated || refusal}
           </p>
         ) : null}
         {run.file_unreadable ? (
           <>
             <p>{takeBack ? t.tryFirst : t.putBack}</p>
-            <div lang="en">
-              <WaysToPutFilesBack />
-            </div>
+            <WaysToPutFilesBack words={t.files} />
           </>
         ) : null}
         {blockedReason === "unreadable" ? (
-          <div lang="en">
-            <BlockedByNotice blockedBy={blockedBy} reason={blockedReason} canChange />
-          </div>
+          <BlockedByNotice blockedBy={blockedBy} reason={blockedReason} canChange words={t.files} />
         ) : null}
         {blockedBy?.can_take_back && blockedReason !== "unreadable" ? (
           <div className="vst" data-testid="blocked-by">
@@ -110,7 +109,7 @@ export default async function ImportChangePage({ params, searchParams }) {
               currency={picture.currency}
               parts={picture.parts}
               fresh={!takeBack}
-              caption={t.hatched(Object.keys(picture.parts).length, takeBack)}
+              caption={hatched ? t.hatched(hatched, takeBack) : null}
             />
           ) : null}
           <div className="slip">

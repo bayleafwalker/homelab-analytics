@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import React from "react";
 
 import { ChangePicture } from "@/components/almanac/change";
 import { Calendar, CalendarKey } from "@/components/almanac/calendar";
 import { AlmanacShell } from "@/components/almanac/shell";
-import { ImportChangeButton } from "@/components/take-back";
-import { pictureMonth, withFileRows } from "@/lib/almanac/change";
+import { ImportChangeButton, isAccountFile } from "@/components/take-back";
+import { headlineFigure, monthSide, pictureMonth, withFileRows } from "@/lib/almanac/change";
 import { textsFor } from "@/lib/almanac/texts";
 import {
   getAlmanacMonth,
@@ -20,13 +21,86 @@ export default async function ImportChangedPage({ params, searchParams }) {
   const { t, href, asked } = textsFor(searchParams);
   const user = await getCurrentUser();
   const run = await getRun(params.runId);
+  if (!run.taken_back && !(run.changes || []).some((change) => change.action !== "imported")) {
+    redirect(`/runs/${params.runId}`);
+  }
   const takenBack = run.taken_back;
   const canChange = user.role !== "reader" && (run.can_take_back || run.can_bring_back);
-  const [history, today] = await Promise.all([getImportHistory(), getAlmanacMonth()]);
-  // The way back, worked out the same way, is what it was before.
+  // The way back, worked out the same way, is what it was before. Asking for it
+  // also brings the figures up to date, so the calendar is read after it.
   const reverse = canChange
     ? (await getImportChangePreview(params.runId, takenBack ? "bring-back" : "take-back")).preview
     : null;
+  const shared = { t, href, asked, user, run, canChange };
+  const later = Boolean(searchParams?.later) && !reverse;
+  if (!isAccountFile(run)) return <KeptFileResult {...shared} reverse={reverse} later={later} />;
+  return accountFileResult({ ...shared, reverse, later });
+}
+
+function Result({ t, href, user, run, children, picture }) {
+  return (
+    <AlmanacShell user={user} t={t} href={href} current="history">
+      <div>
+        <h1>{run.taken_back ? t.takenBackTitle : t.broughtBackTitle}</h1>
+      </div>
+      <div className="sheet">
+        <div className={`two${picture ? "" : " one"}`}>
+          {picture}
+          <div className="slip" role="status">
+            <p>
+              <b>{run.taken_back ? t.noLonger(run.file_name) : t.again(run.file_name)}</b>
+            </p>
+            {children}
+          </div>
+        </div>
+      </div>
+    </AlmanacShell>
+  );
+}
+
+function Actions({ t, href, asked, run, canChange, children }) {
+  const takenBack = run.taken_back;
+  return (
+    <div className="row acts">
+      {children}
+      {canChange && !(takenBack && run.file_unreadable) ? (
+        <ImportChangeButton
+          runId={run.run_id}
+          action={takenBack ? "bring-back" : "take-back"}
+          label={takenBack ? t.bringBack : t.takeBack}
+          lang={asked}
+        />
+      ) : null}
+      <Link className="button" href={href("/runs/changes")}>
+        {t.toHistory}
+      </Link>
+    </div>
+  );
+}
+
+// A loan, budget, subscription or price file: its own figures, and no calendar.
+function KeptFileResult({ reverse, later, ...shared }) {
+  const { t, run } = shared;
+  const figure = (value, currency) => headlineFigure(t, value, currency) ?? t.notKnown;
+  return (
+    <Result {...shared}>
+      {later ? <p>{t.follows}</p> : null}
+      {reverse?.headline?.map((line) => (
+        <p key={`${line.label}-${line.currency}`}>
+          {t.changedLine(t.headline(line.label), figure(line.before, line.currency), figure(line.after, line.currency))}
+        </p>
+      ))}
+      {reverse && !reverse.headline?.length ? <p>{t.nothingChanges}</p> : null}
+      {run.taken_back && !run.file_unreadable ? <p>{t.keptInHistory}</p> : null}
+      <Actions {...shared} />
+    </Result>
+  );
+}
+
+async function accountFileResult({ reverse, later, ...shared }) {
+  const { t, href, run } = shared;
+  const takenBack = run.taken_back;
+  const [history, today] = await Promise.all([getImportHistory(), getAlmanacMonth()]);
   const thisMonth = today.view?.today.slice(0, 7);
   const month = pictureMonth(reverse?.days || [], thisMonth || reverse?.months?.at(-1)?.month);
   const read = !today.view || month === today.view.month ? today : await getAlmanacMonth(month);
@@ -42,82 +116,58 @@ export default async function ImportChangedPage({ params, searchParams }) {
   const gone = takenBack ? (reverse?.accounts_added ?? unseen) : [];
   const joined = takenBack ? [] : reverse?.accounts_gone || [];
 
-  const changed = (reverse?.months || []).map((row) => ({
-        month: row.month,
-        currency: row.currency,
-        now: row.known_before ? [row.income_before, row.expense_before] : null,
-    was: row.known_after ? [row.income_after, row.expense_after] : null
-  }));
-  const others = changed.filter((row) => row.month !== month).reverse();
+  // The reverse preview's "before" is now, and its "after" is how it was.
+  const sides = (row, side) => [monthSide(row, "income", side), monthSide(row, "expense", side)];
   const say = (row) => {
-    const money = (value) => t.money(value, row.currency);
+    const money = (value) => (value === null ? t.notKnown : t.money(value, row.currency));
+    const now = sides(row, "before");
+    const was = sides(row, "after");
     return (
       <p key={`${row.month}-${row.currency}`}>
-        {row.now
-          ? t.monthIs(t.monthYear(row.month), money(row.now[0]), money(row.now[1]))
+        {now.some((value) => value !== null)
+          ? t.monthIs(t.monthYear(row.month), ...now.map(money))
           : t.monthUnknown(t.monthYear(row.month))}
-        {row.was ? ` ${t.monthWas(money(row.was[0]), money(row.was[1]))}` : ""}
+        {was.some((value) => value !== null) ? ` ${t.monthWas(...was.map(money))}` : ""}
       </p>
     );
   };
+  const changed = reverse?.months || [];
+  const others = changed.filter((row) => row.month !== month).reverse();
+  const added = view && !takenBack && reverse?.days?.length ? withFileRows(view, reverse.days, currency, false) : null;
   const picture =
-    view && !takenBack && reverse?.days?.length ? withFileRows(view, reverse.days, currency, false) : null;
+    added && view.accounts.length ? (
+      <ChangePicture t={t} view={added.view} currency={currency} parts={added.parts} fresh />
+    ) : view?.accounts.length ? (
+      <figure>
+        <Calendar t={t} view={view} currency={currency} />
+        <CalendarKey t={t} view={view} currency={currency} />
+      </figure>
+    ) : null;
 
   return (
-    <AlmanacShell user={user} t={t} href={href} current="history">
-      <div>
-        <h1>{takenBack ? t.takenBackTitle : t.broughtBackTitle}</h1>
-      </div>
-      <div className="sheet">
-        {read.failed ? <p>{read.failed === "updating" ? t.updating : t.unread}</p> : null}
-        <div className={`two${view?.accounts.length ? "" : " one"}`}>
-          {picture ? (
-            <ChangePicture t={t} view={picture.view} currency={currency} parts={picture.parts} fresh />
-          ) : view?.accounts.length ? (
-            <figure>
-              <Calendar t={t} view={view} currency={currency} />
-              <CalendarKey t={t} view={view} currency={currency} />
-            </figure>
+    <Result {...shared} picture={picture}>
+      {read.failed ? <p>{read.failed === "updating" ? t.updating : t.unread}</p> : null}
+      {later && !view ? (
+        <p>{t.follows}</p>
+      ) : (
+        <>
+          {changed.filter((row) => row.month === month).map(say)}
+          {others.length ? (
+            <details>
+              <summary>{t.otherMonths(new Set(others.map((row) => row.month)).size)}</summary>
+              {others.map(say)}
+            </details>
           ) : null}
-          <div className="slip" role="status">
-            <p>
-              <b>{takenBack ? t.noLonger(run.file_name) : t.again(run.file_name)}</b>
-            </p>
-            {searchParams?.later ? (
-              <p>{t.follows}</p>
-            ) : (
-              <>
-                {changed.filter((row) => row.month === month).map(say)}
-                {others.length ? (
-                  <details>
-                    <summary>{t.otherMonths(new Set(others.map((row) => row.month)).size)}</summary>
-                    {others.map(say)}
-                  </details>
-                ) : null}
-              </>
-            )}
-            {gone.length ? <p>{t.left(gone)}</p> : null}
-            {joined.length ? <p>{t.joins(joined)}</p> : null}
-            {takenBack && !run.file_unreadable ? <p>{t.keptInHistory}</p> : null}
-            <div className="row acts">
-              <Link className="button primary" href={href(month === thisMonth ? "/" : `/?month=${month}`)}>
-                {t.see(month)}
-              </Link>
-              {canChange && !(takenBack && run.file_unreadable) ? (
-                <ImportChangeButton
-                  runId={run.run_id}
-                  action={takenBack ? "bring-back" : "take-back"}
-                  label={takenBack ? t.bringBack : t.takeBack}
-                  lang={asked}
-                />
-              ) : null}
-              <Link className="button" href={href("/runs/changes")}>
-                {t.toHistory}
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-    </AlmanacShell>
+        </>
+      )}
+      {gone.length ? <p>{t.left(gone)}</p> : null}
+      {joined.length ? <p>{t.joins(joined)}</p> : null}
+      {takenBack && !run.file_unreadable ? <p>{t.keptInHistory}</p> : null}
+      <Actions {...shared}>
+        <Link className="button primary" href={href(!month || month === thisMonth ? "/" : `/?month=${month}`)}>
+          {month ? t.see(month) : t.seeNow}
+        </Link>
+      </Actions>
+    </Result>
   );
 }

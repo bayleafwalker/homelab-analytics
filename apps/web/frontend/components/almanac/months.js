@@ -81,10 +81,16 @@ export function Months({ t, months, scale, currency, thisMonth, href }) {
             </th>
             {months.map((month) => (
               <td key={month.month} className={month.accounts_whole < month.accounts_total ? "less" : undefined}>
-                {month.accounts_whole}
-                <span aria-hidden="true">/</span>
-                <span className="sr"> {t.of} </span>
-                {month.accounts_total}
+                {month.accounts_whole === 0 && month.accounts_partly > 0 ? (
+                  <span className="word">{t.partlyShort}</span>
+                ) : (
+                  <>
+                    {month.accounts_whole}
+                    <span aria-hidden="true">/</span>
+                    <span className="sr"> {t.of} </span>
+                    {month.accounts_total}
+                  </>
+                )}
               </td>
             ))}
           </tr>

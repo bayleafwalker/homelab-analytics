@@ -103,7 +103,7 @@ test("the day panel names who is missing and how far each is known", () => {
   };
   const html = render(DayPanel, { t: en, day: panel, accounts: [{ name: "Current" }, { name: "Joint" }] });
   assert.match(html, /No rows from Current\./);
-  assert.match(html, /Joint, known up to its last row, 18 Dec\./);
+  assert.match(html, /Joint, known up to its last booking, 18 Dec\./);
   assert.doesNotMatch(html, /No payments\./);
 });
 
@@ -145,7 +145,7 @@ test("a month nothing will be known about reads not known, never zero", () => {
     t: en,
     preview: { months: [], headline: [{ label: "Budget for 2026-12", before: "730", after: "640", currency: "EUR" }] }
   });
-  assert.match(other, /Budget for 2026-12.*€730\.00.*€640\.00/);
+  assert.match(other, /Budget for December 2026.*€730\.00.*€640\.00/);
 });
 
 test("the picture hatches the share that is the file's", () => {
@@ -164,11 +164,12 @@ const unread = { questions: [], answers: [], failed: true };
 
 async function page(rel, backend, props = { searchParams: {} }) {
   const mod = load(rel, {
-    "next/navigation": { redirect: (to) => assert.fail(`redirected to ${to}`) },
+    "next/navigation": { redirect: (to) => { throw new Error(`redirected to ${to}`); }, useRouter: () => ({}) },
     "@/components/almanac/shell": shell,
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
       getOwnAccounts: async () => ({ questions: [], answers: [] }),
+      getImportHistory: async () => ({ entries: [], timezone: "UTC" }),
       ...backend
     }
   });
@@ -228,5 +229,208 @@ test("History and Now say when the answers about accounts couldn't be read", asy
 });
 
 test("Finnish sentences about a last row end once", () => {
-  assert.equal(fi.accountTo("Koti", fi.dayShort("2026-12-18"), true), "Koti: tiedossa viimeiseen riviin, 18.12., asti.");
+  assert.equal(fi.accountTo("Koti", fi.dayShort("2026-12-18"), true), "Koti: tiedossa viimeiseen tapahtumaan, 18.12., asti.");
+});
+
+// -- review round 2 ---------------------------------------------------------
+
+const noAccounts = { ...view, accounts: [], currencies: [], days: [day("2026-12-01", "none")], scales: { day: {}, month: {} } };
+const bankEntry = (action) => ({ run_id: "r1", seq: 1, action, at: "2026-12-02T10:00:00Z", file_name: "a.csv", dataset_name: "account_transactions", accounts: ["Current"] });
+const history = (entries, more = {}) => async () => ({ entries, timezone: "UTC", ...more });
+
+test("Now tells a household whose files were all taken back from one that never had any", async () => {
+  const now = (read) => page("app/page.js", { getAlmanacMonth: async () => ({ view: noAccounts, failed: null }), getImportHistory: read });
+  const none = await now(history([]));
+  assert.match(none, /No bank file has been brought in/);
+  const back = await now(history([bankEntry("taken_back"), bankEntry("imported")]));
+  assert.match(back, /No bank file counts now/);
+  assert.doesNotMatch(back, /has been brought in/);
+  assert.match(back, /href="\/runs\/changes"/);
+  const loans = await now(history([{ ...bankEntry("imported"), dataset_name: "loan_repayments", accounts: [] }]));
+  assert.match(loans, /No bank file has been brought in/);
+});
+
+const monthRow = (extra) => ({
+  month: "2026-12", currency: "EUR", income_before: "0", income_after: "0", expense_before: "700", expense_after: "0",
+  known_before: false, known_after: false, missing_before: [], missing_after: [], ...extra
+});
+
+test("money that moves is listed, and the totals are not said to stay", () => {
+  const html = render(ChangeTable, { t: en, preview: { months: [monthRow()] } });
+  assert.match(html, /December 2026 out<\/th><td class="n">€700\.00<\/td><td class="n"><b>not known<\/b>/);
+  assert.doesNotMatch(html, /December 2026 in|€0\.00/);
+  const days = render(ChangeTable, { t: en, preview: { months: [], days: [{ date: "2026-12-01", currency: "EUR" }] } });
+  assert.doesNotMatch(days, /totals stay the same/);
+  assert.match(days, /Some days change/);
+  assert.match(render(ChangeTable, { t: en, preview: { months: [], days: [] } }), /totals stay the same/);
+});
+
+test("nothing there reads as not known, and a real zero as zero", () => {
+  const line = (after) => render(ChangeTable, {
+    t: en,
+    preview: { months: [], headline: [{ label: "Left to pay on loans", currency: "EUR", before: "29550.00", after }] }
+  });
+  assert.match(line("0"), /€29,550\.00<\/td><td class="n"><b>not known/);
+  assert.match(line("0.00"), /<b>€0\.00/);
+});
+
+test("the picture gets a scale from the days that return, and counts the hatched ones", () => {
+  const days = [
+    { date: "2026-12-01", currency: "EUR", in_before: "0", in_after: "0", out_before: "0", out_after: "40" },
+    { date: "2026-12-02", currency: "EUR", in_before: "5", in_after: "5", out_before: "1", out_after: "1" }
+  ];
+  const shown = withFileRows(noAccounts, days, "EUR", true);
+  assert.equal(shown.view.scales.day.EUR, 40);
+  assert.deepEqual(Object.keys(shown.parts), ["2026-12-01"]);
+  assert.match(render(Calendar, { t: en, view: shown.view, currency: "EUR", parts: shown.parts }), /class="sq out"/);
+});
+
+const KINDS = {
+  loans: ["loan_name", "outstanding"], budgets: ["budget_name"], subscriptions: ["service_name"], prices: ["unit_price"],
+  account: ["booked_at", "account_id"]
+};
+const changedRun = (kind, extra = {}) => ({
+  run_id: "r1", file_name: `${kind}.csv`, header: KINDS[kind], taken_back: true, can_take_back: false, can_bring_back: true,
+  changes: [{ seq: 1, action: "imported" }, { seq: 2, action: "taken_back" }], ...extra
+});
+const reverse = {
+  months: [], days: [], accounts_gone: [], accounts_added: [],
+  headline: [{ label: "Left to pay on loans", currency: "EUR", before: "0", after: "29550.00" }]
+};
+
+function changed(run, backend = {}, searchParams = {}) {
+  return page("app/runs/[runId]/changed/page.js", {
+    getRun: async () => run,
+    getImportHistory: history([]),
+    getImportChangePreview: async () => ({ preview: reverse }),
+    getAlmanacMonth: async () => ({ view: null, failed: "updating" }),
+    ...backend
+  }, { params: { runId: "r1" }, searchParams });
+}
+
+test("the result page of every kind of file stands without the calendar", async () => {
+  for (const kind of Object.keys(KINDS)) {
+    for (const failed of ["updating", "failed"]) {
+      for (const preview of [reverse, null, { ...reverse, headline: [] }]) {
+        const html = await changed(changedRun(kind), {
+          getAlmanacMonth: async () => ({ view: null, failed }),
+          getImportChangePreview: async () => ({ preview })
+        });
+        assert.match(html, new RegExp(`${kind}\\.csv no longer counts`));
+      }
+    }
+  }
+});
+
+test("a loan file's result says what changed, without a calendar", async () => {
+  const html = await changed(changedRun("loans"), { getAlmanacMonth: async () => assert.fail("read the calendar") });
+  assert.match(html, /Left to pay on loans: now not known, before €29,550\.00\./);
+  assert.doesNotMatch(html, /<table|See December|calendar/);
+});
+
+test("figures are said to follow only while they do, and an untouched file has no result", async () => {
+  const settled = await changed(changedRun("loans"), {}, { later: "1" });
+  assert.doesNotMatch(settled, /will follow/);
+  const waiting = await changed(changedRun("loans"), { getImportChangePreview: async () => ({ preview: null }) }, { later: "1" });
+  assert.match(waiting, /will follow/);
+  await assert.rejects(
+    changed(changedRun("loans", { taken_back: false, can_take_back: true, changes: [{ seq: 1, action: "imported" }] })),
+    /redirected to \/runs\/r1/
+  );
+});
+
+test("Finnish reads as Finnish", () => {
+  assert.match(fi.versusSome(["Current"], "20.12.", "1 €", "20.11.", "2 €"), /^Tililtä Current /);
+  assert.match(fi.versusSome(["A", "B"], "20.12.", "1 €", "20.11.", "2 €"), /^Tileiltä A ja B /);
+  assert.match(fi.partly(["A"]), /A puuttuu\./);
+  assert.match(fi.partly(["A", "B"]), /A ja B puuttuvat\./);
+  assert.equal(
+    fi.versusAll("20.12.", "1 €", "20.11.", "2 €", true),
+    "Kaikki tilit ovat tiedossa 20.12. asti. Siihen mennessä menoja oli 1 €. 20.11. mennessä niitä oli 2 €."
+  );
+  assert.equal(fi.headline("Budget for 2026-02"), "Budjetti, helmikuu 2026");
+  const prices = render(ChangeTable, {
+    t: fi,
+    preview: { months: [], headline: [{ label: "Sähkö, energy from 2026-02-01", currency: "", before: "6.5 EUR", after: "0.0789 EUR, 12 EUR" }] }
+  });
+  assert.match(prices.replace(/\s/g, " "), /6,50 €.*0,0789 €, 12,00 €/);
+});
+
+test("the words the newcomer asked for", () => {
+  assert.equal(en.net("€1", 1, true), "As far as is known, €1 more came in than went out.");
+  assert.equal(en.accountTo("A", "18 Dec", true), "A: known up to its last booking, 18 Dec.");
+  assert.equal(fi.accountTo("A", "18.12.", true), "A: tiedossa viimeiseen tapahtumaan, 18.12., asti.");
+  assert.equal(en.key.later, "Still to come");
+  assert.equal(en.monthsDots, "A dotted month: nothing is known.");
+  assert.equal(en.nav.bring, "Bring in a file");
+});
+
+test("the key names the chosen day, and the week numbers have a heading", () => {
+  assert.match(render(CalendarKey, { t: en, view, currency: "EUR", chosen: "2026-12-01" }), /Chosen day/);
+  assert.doesNotMatch(render(CalendarKey, { t: en, view, currency: "EUR" }), /Chosen day/);
+  assert.match(render(Calendar, { t: en, view, currency: "EUR" }), /<th[^>]*class="wk"[^>]*>(<span[^>]*>)?Week/);
+});
+
+test("a month no account knows whole, and some partly, says partly", () => {
+  const { Months } = load("components/almanac/months.js");
+  const month = (name, whole, partly) => ({ month: name, in: null, out: null, accounts_whole: whole, accounts_partly: partly, accounts_total: 3 });
+  const html = render(Months, { t: en, months: [month("2026-11", 0, 0), month("2026-12", 0, 2)], scale: "1", currency: "EUR", thisMonth: "2026-12", href: (p) => p });
+  assert.equal(html.match(/partly/g).length, 1);
+  assert.match(html, />0<span aria-hidden="true">\/<\/span>/);
+});
+
+test("on a phone the one sentence is the comparison, when there is one", async () => {
+  const totals = { EUR: { in: "10", out: "5", net: "5", moves: 0, accounts_whole: 1, accounts_total: 1, complete: false } };
+  const comparison = { EUR: { accounts: ["Current"], all_accounts: false, to: "2026-12-02", previous_to: "2026-11-02", out: "5", previous_out: "4" } };
+  const now = (found) => page("app/page.js", {
+    getAlmanacMonth: async () => ({ view: { ...view, accounts, currencies: ["EUR"], totals, comparison: found, months: { EUR: [] } }, failed: null }),
+    getAlmanacDay: async () => ({ day: { date: "2026-12-03", state: "none", missing: [], rows: [], holiday: null }, failed: null })
+  });
+  const html = await now(comparison);
+  assert.match(html, /<p class="wide">€5\.00 more came in/);
+  assert.match(html, /<div class="narrow"><p>From Current/);
+  assert.match(html, /<details class="narrow"><summary>[^<]*<\/summary><p>€5\.00 more came in/);
+  assert.match(await now({}), /<p>€5\.00 more came in/);
+});
+
+test("a refusal, the ways to put a file back and the missing-data notice are in Finnish", async () => {
+  const run = { run_id: "r1", file_name: "a.csv", header: KINDS.account, taken_back: true, can_take_back: false, can_bring_back: true, file_unreadable: true };
+  const blockedBy = { run_id: "r2", file_name: "b.csv", file_unreadable: true, can_take_back: true, taken_back: false };
+  const change = (answer) => page("app/runs/[runId]/change/page.js", {
+    getRun: async () => run,
+    getBlockingRun: async () => blockedBy,
+    getImportHistory: history([]),
+    getImportChangePreview: async () => ({ preview: null, refusal: "Nothing was changed: English.", ...answer })
+  }, { params: { runId: "r1" }, searchParams: { lang: "fi" } });
+  const unreadable = await change({ blockedByRunId: "r2", blockedReason: "unreadable" });
+  assert.doesNotMatch(unreadable, /Nothing was changed|If you used|Otherwise restore|Last resort|Take back, without/);
+  assert.match(unreadable, /Mitään ei muutettu/);
+  const overlap = await change({ blockedByRunId: "r2", blockedReason: null });
+  assert.doesNotMatch(overlap, /Nothing was changed: English/);
+  assert.match(await change({}), /lang="en">Nothing was changed: English\./);
+  const { UnpublishedNotice } = load("components/unpublished-notice.js", {
+    "../lib/unpublished": { unpublishedPublications: () => ["x"], uploadsFor: () => ["a budget file"] }
+  });
+  assert.match(render(UnpublishedNotice, { words: fi.unpublished }), /budjettitiedosto/);
+  assert.match(render(UnpublishedNotice, {}), /Upload a budget file to fill it/);
+});
+
+test("History says when it lists only the newest, and keeps the language when an answer changes", async () => {
+  const entries = [bankEntry("imported")];
+  const list = (more) => page("app/runs/changes/page.js", { getImportHistory: history(entries, more) });
+  assert.match(await list({ total: 350 }), /The newest 1 of 350/);
+  assert.match(await list({ more: true }), /Only the newest are listed/);
+  assert.doesNotMatch(await list({ total: 1 }), /newest 1|Only the newest/);
+  const { changeOwnAccountAnswer } = load("lib/own-account-change.js", {
+    "@/lib/backend": { backendJsonRequest: async () => ({ response: { ok: true }, data: { figures_updated: true } }) },
+    "@/lib/redirect": { redirectTo: (to) => to }
+  });
+  const post = new Request("http://web/x", { method: "POST", body: new URLSearchParams({ back: "/runs/changes", lang: "fi" }) });
+  assert.equal(await changeOwnAccountAnswer(post, "a1", "take-back"), "/runs/changes?own=taken-back&lang=fi");
+});
+
+test("a sum under a thousand fits a phone's narrow month", () => {
+  assert.equal(en.compact("982.4"), "982");
+  assert.equal(fi.compact("982.4"), "982");
+  assert.equal(en.compact("3682"), "3.7k");
 });

@@ -88,7 +88,7 @@ export function Calendar({ t, view, currency, chosen, hrefFor, parts, caption })
       <thead>
         <tr>
           <th scope="col" className="wk">
-            <span className="sr">{t.week}</span>
+            <span className="wkname">{t.week}</span>
           </th>
           {t.weekdaysShort.map((short, index) => (
             <th key={short} scope="col" className={index === 6 ? "red" : undefined} abbr={t.weekdays[index]}>
@@ -144,7 +144,7 @@ export function Calendar({ t, view, currency, chosen, hrefFor, parts, caption })
 }
 
 /** Only the marks that are on this calendar. */
-export function CalendarKey({ t, view, currency, hatched }) {
+export function CalendarKey({ t, view, currency, hatched, chosen }) {
   const scale = view.scales.day[currency];
   const money = view.days.map((day) => dayMoney(day, currency));
   const squares = money.flatMap((found) => [squareOf(found.in, scale), squareOf(found.out, scale)]).filter(Boolean);
@@ -163,6 +163,7 @@ export function CalendarKey({ t, view, currency, hatched }) {
     money.some((found) => found.moveOnly) && ["move", <i key="m" className="move" />],
     view.days.some((day) => day.date === view.today) && ["today", <i key="m" className="chip bar" />],
     ["holiday", <b key="m" className="num red">7</b>],
+    view.days.some((day) => day.date === chosen) && ["chosen", <i key="m" className="chip chosen" />],
     states.has("known") && ["all", <i key="m" className="chip all" />],
     states.has("some") && ["some", <i key="m" className="chip some" />],
     states.has("none") && ["none", <i key="m" className="chip none" />],
