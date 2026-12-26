@@ -1,12 +1,15 @@
 import Link from "next/link";
 
+import { Calendar, CalendarKey } from "@/components/almanac/calendar";
 import { AttentionTitle } from "@/components/attention-items";
 import { RetroShell } from "@/components/retro-shell";
 import { SparklineChart } from "@/components/sparkline-chart";
+import { TEXTS } from "@/lib/almanac/texts";
 import { attentionPriority } from "@/lib/attention";
 import { splitByCurrency, sumField } from "@/lib/currency-groups";
 import { formatMoney } from "@/lib/format";
 import {
+  getAlmanacMonth,
   getAttentionItems,
   getCurrentUser,
   getHouseholdOverviewRows,
@@ -136,6 +139,7 @@ export default async function RetroDashboardPage() {
     recurringBaseline,
     utilityTrend,
     subscriptions,
+    almanac,
   ] = await Promise.all([
     optionalPanelData(getWebRendererDiscovery(), EMPTY_DISCOVERY),
     optionalPanelData(getMonthlyCashflow(), []),
@@ -146,8 +150,11 @@ export default async function RetroDashboardPage() {
     optionalPanelData(getRecurringCostBaseline(), []),
     optionalPanelData(getUtilityCostTrend(undefined), []),
     optionalPanelData(getSubscriptionSummary(), []),
+    optionalPanelData(getAlmanacMonth(), {}),
   ]);
   const modules = buildLauncherModules(discovery, user);
+  const month = almanac.view?.accounts?.length ? almanac.view : null;
+  const monthCurrency = month?.currencies.includes("EUR") ? "EUR" : month?.currencies[0];
   // Every figure stays inside its own currency (no conversion, no blending).
   const latestMonth = [...new Set(cashflowRows.map((row) => row.booking_month))].sort().at(-1);
   const amountsText = (amounts) => amounts.map((a) => formatMoney(a.value, a.currency)).join(" · ");
@@ -221,6 +228,24 @@ export default async function RetroDashboardPage() {
           </div>
         </div>
       </section>
+
+      {month ? (
+        <article className="retroPanel">
+          <div className="retroSectionHeader">
+            <div>
+              <div className="retroEyebrow">Day Grid{monthCurrency ? ` / ${monthCurrency}` : ""}</div>
+              <h2>Known and unknown days</h2>
+            </div>
+            <Link className="retroActionLink" href="/">
+              Open
+            </Link>
+          </div>
+          <div className="almanac">
+            <Calendar t={TEXTS.en} view={month} currency={monthCurrency} />
+            <CalendarKey t={TEXTS.en} view={month} currency={monthCurrency} />
+          </div>
+        </article>
+      ) : null}
 
       <section className="retroModuleGrid">
         {modules.map((module) => (

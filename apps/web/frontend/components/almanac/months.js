@@ -15,7 +15,7 @@ export function Months({ t, months, scale, currency, thisMonth, href }) {
   const figure = (value) =>
     value === null ? (
       <>
-        <span className="sr">{t.notKnown}</span>
+        <span className="srOnly">{t.notKnown}</span>
         <span aria-hidden="true">?</span>
       </>
     ) : (
@@ -28,7 +28,7 @@ export function Months({ t, months, scale, currency, thisMonth, href }) {
     <>
       <table className="months">
         <caption>
-          {t.months} <span className="soft">{t.inUnit(currency)}</span>
+          {t.months} <span className="muted">{t.inUnit(currency)}</span>
           <span className="key">
             <span>
               <i className="sq in k" aria-hidden="true" />
@@ -54,7 +54,7 @@ export function Months({ t, months, scale, currency, thisMonth, href }) {
                     <span className="l3" aria-hidden="true">
                       {t.monthShort(month.month)}
                     </span>
-                    <span className="sr">{t.monthYear(month.month)}</span>
+                    <span className="srOnly">{t.monthYear(month.month)}</span>
                     {month.month === thisMonth ? <small>{t.so}</small> : null}
                   </span>
                 </Link>
@@ -87,7 +87,7 @@ export function Months({ t, months, scale, currency, thisMonth, href }) {
                   <>
                     {month.accounts_whole}
                     <span aria-hidden="true">/</span>
-                    <span className="sr"> {t.of} </span>
+                    <span className="srOnly"> {t.of} </span>
                     {month.accounts_total}
                   </>
                 )}
@@ -96,7 +96,7 @@ export function Months({ t, months, scale, currency, thisMonth, href }) {
           </tr>
         </tbody>
       </table>
-      <p className="soft">
+      <p className="muted">
         {t.monthsHelp} {months.some((month) => cut(month.in) || cut(month.out)) ? `${t.monthsCut} ` : ""}
         {t.monthsDots}
       </p>

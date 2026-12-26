@@ -8,6 +8,7 @@ import { DayPanel } from "@/components/almanac/day-panel";
 import { Months } from "@/components/almanac/months";
 import { Questions } from "@/components/almanac/questions";
 import { AlmanacShell } from "@/components/almanac/shell";
+import { StatePanel } from "@/components/state-panel";
 import { knownBetween, lastOfMonth, shiftMonth } from "@/lib/almanac/model";
 import { textsFor } from "@/lib/almanac/texts";
 import {
@@ -64,10 +65,20 @@ function Versus({ t, view, currency }) {
   );
 }
 
-function Heading({ t, view, currency }) {
+/** Which month, and today with it. */
+function titlesOf(t, view) {
   const current = view.month === view.today.slice(0, 7);
-  const totals = view.totals[currency];
   const today = view.days.find((day) => day.date === view.today);
+  return {
+    title: current ? t.soFar(view.month) : t.monthYear(view.month),
+    eyebrow: current
+      ? [t.dayLong(view.today), today?.holiday && t.holidayName(today.holiday)].filter(Boolean).join(", ")
+      : t.calendarTitle
+  };
+}
+
+function Heading({ t, view, currency }) {
+  const totals = view.totals[currency];
   const known = totals && totals.in !== null;
   const partial = known && totals.accounts_whole < totals.accounts_total;
   const lines = totals?.complete ? (
@@ -84,23 +95,12 @@ function Heading({ t, view, currency }) {
       {totals.moves ? <span className="wide"> {t.movesOut}</span> : null}
     </>
   ) : null;
-  const accountLines = <div className="trust">{lines}</div>;
   return (
-    <div className={`mhead${current ? "" : " past-m"}`}>
-      <div className="big" aria-hidden="true">
-        {current ? Number(view.today.slice(8)) : t.monthShort(view.month)}
-      </div>
-      <div>
-        {current ? (
-          <p className="date">
-            {t.dayLong(view.today)}
-            {today?.holiday ? `, ${t.holidayName(today.holiday)}` : ""}
-          </p>
-        ) : null}
-        <h1>{current ? t.soFar(view.month) : t.monthYear(view.month)}</h1>
+    <section className="hero almanacHero">
+      <article className="panel heroCard">
         {known ? (
           <>
-            <p className="sum">
+            <p className="almanacSum">
               <span>
                 <b>{t.money(totals.in, currency)}</b> {t.moneyIn},
               </span>{" "}
@@ -111,40 +111,36 @@ function Heading({ t, view, currency }) {
             <p className={compare ? "wide" : undefined}>{net}</p>
           </>
         ) : (
-          <p className="sum">{t.nothingKnownMonth}</p>
+          <p className="almanacSum">{t.nothingKnownMonth}</p>
         )}
-        {compare ? <div className="narrow">{versus}</div> : null}
-      </div>
-      {/* Wide screens read it beside the figures; a phone opens it. */}
-      <div className="wide">
         {versus}
-        {accountLines}
-      </div>
-      <details className="narrow">
-        <summary>{totals && totals.accounts_whole < totals.accounts_total ? t.notAllKnown(view.month) : t.aboutAccounts}</summary>
-        {compare && net ? <p>{net}</p> : null}
-        {accountLines}
-      </details>
-    </div>
+      </article>
+      <article className="panel heroCard">
+        {/* Wide screens read it beside the figures; a phone opens it. */}
+        <div className="wide">
+          <h2 className="metricLabel">{t.aboutAccounts}</h2>
+          {lines}
+        </div>
+        <details className="narrow">
+          <summary>{totals && totals.accounts_whole < totals.accounts_total ? t.notAllKnown(view.month) : t.aboutAccounts}</summary>
+          {compare && net ? <p>{net}</p> : null}
+          {lines}
+        </details>
+      </article>
+    </section>
   );
 }
 
 export default async function NowPage({ searchParams }) {
   // Links from before the front page moved.
   if (searchParams?.asof) redirect(`/overview?asof=${encodeURIComponent(searchParams.asof)}`);
-  const { t, href, asked } = textsFor(searchParams);
+  const { t, href } = textsFor(searchParams);
   const user = await getCurrentUser();
   const [read, own] = await Promise.all([monthView(searchParams?.month), getOwnAccounts()]);
+  const shell = { user, t, href, currentPath: "/" };
   const unread = (failed) => (
-    <AlmanacShell user={user} t={t} href={href} current="now">
-      <div className="mhead">
-        <div>
-          <h1 className="sr">{t.nav.now}</h1>
-          <p className="lead" role="status">
-            {failed === "updating" ? t.updating : t.unread}
-          </p>
-        </div>
-      </div>
+    <AlmanacShell {...shell} title={t.calendarTitle}>
+      <StatePanel tone={failed === "updating" ? "loading" : "error"} title={failed === "updating" ? t.updating : t.unread} />
     </AlmanacShell>
   );
   if (read.failed) return unread(read.failed);
@@ -161,40 +157,19 @@ export default async function NowPage({ searchParams }) {
       (entry) => entry.dataset_name === "account_transactions" || entry.accounts?.length
     );
     return (
-      <AlmanacShell user={user} t={t} href={href} current="now">
-        <div className="mhead">
-          <div className="big" aria-hidden="true">
-            {Number(view.today.slice(8))}
-          </div>
-          <div>
-            <p className="date">{t.dayLong(view.today)}</p>
-            <h1>{had ? t.noneCountsTitle : t.emptyTitle}</h1>
-            <p className="lead">{had ? t.noneCountsLead : canBring ? t.emptyLead : t.emptyReader}</p>
-            {had ? (
-              <p>
-                <Link className="tl" href={href("/runs/changes")}>
-                  {t.seeHistory}
-                </Link>
-              </p>
-            ) : null}
-            {canBring ? (
-              <p>
-                <Link className="button primary" href="/upload">
-                  {t.bringFile}
-                </Link>
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <div className="sheet">
-          <div className="two">
-            <div>
-              <Calendar t={t} view={view} />
-              <CalendarKey t={t} view={view} />
-            </div>
-            <Questions t={t} questions={own.questions} failed={own.failed} canAnswer={hasRequiredRole(user, "operator")} />
-          </div>
-        </div>
+      <AlmanacShell {...shell} {...titlesOf(t, view)} title={had ? t.noneCountsTitle : t.emptyTitle}>
+        <StatePanel
+          title={had ? t.noneCountsLead : canBring ? t.emptyLead : t.emptyReader}
+          action={canBring ? { href: "/upload", label: t.bringFile } : undefined}
+          secondaryAction={had ? { href: href("/runs/changes"), label: t.seeHistory } : undefined}
+        />
+        <section className="almanacColumns">
+          <article className="panel section">
+            <Calendar t={t} view={view} />
+            <CalendarKey t={t} view={view} />
+          </article>
+          <Questions t={t} questions={own.questions} failed={own.failed} canAnswer={hasRequiredRole(user, "operator")} />
+        </section>
       </AlmanacShell>
     );
   }
@@ -222,67 +197,61 @@ export default async function NowPage({ searchParams }) {
   const later = shiftMonth(view.month, 1);
 
   return (
-    <AlmanacShell user={user} t={t} href={href} current="now">
+    <AlmanacShell {...shell} {...titlesOf(t, view)}>
       <Heading t={t} view={view} currency={currency} />
-      <div className="sheet">
-        <div className="two calp">
-          <div>
-            <div className="o1">
-              <p className="mnav">
-                {view.month > firstMonth ? (
-                  <Link href={address({ month: earlier })} prefetch={false}>
-                    <span aria-hidden="true">‹ </span>
-                    <span className="sr">{t.previousMonth}: </span>
-                    {t.month(earlier)}
-                  </Link>
-                ) : (
-                  <span />
-                )}
-                {view.month < thisMonth ? (
-                  <Link href={address({ month: later === thisMonth ? undefined : later })} prefetch={false}>
-                    <span className="sr">{t.nextMonth}: </span>
-                    {t.month(later)}
-                    <span aria-hidden="true"> ›</span>
-                  </Link>
-                ) : null}
-              </p>
-              {several ? (
-                <p className="row">
-                  {t.inCurrency(currency)}
-                  {view.currencies
-                    .filter((code) => code !== currency)
-                    .map((code) => (
-                      <Link key={code} href={address({ month: searchParams?.month && view.month, currency: code })}>
-                        {t.otherCurrency(code)}
-                      </Link>
-                    ))}
-                </p>
-              ) : null}
-              <Calendar
-                t={t}
-                view={view}
-                currency={currency}
-                chosen={chosen}
-                hrefFor={(date) => address({ month: view.month, day: String(Number(date.slice(8))) })}
-                caption={several ? `${t.calendar(view.month)}, ${t.amountsIn(currency)}` : undefined}
-              />
-              <DayKeys chosen={chosen} />
-            </div>
-            <div className="o3">
-              <CalendarKey t={t} view={view} currency={currency} chosen={chosen} />
-            </div>
+      <section className="almanacColumns almanacCalendar">
+        <article className="panel section">
+          <div className="almanacBar">
+            {view.month > firstMonth ? (
+              <Link className="ghostButton" href={address({ month: earlier })} prefetch={false}>
+                <span aria-hidden="true">‹ </span>
+                <span className="srOnly">{t.previousMonth}: </span>
+                {t.month(earlier)}
+              </Link>
+            ) : null}
+            {view.month < thisMonth ? (
+              <Link className="ghostButton" href={address({ month: later === thisMonth ? undefined : later })} prefetch={false}>
+                <span className="srOnly">{t.nextMonth}: </span>
+                {t.month(later)}
+                <span aria-hidden="true"> ›</span>
+              </Link>
+            ) : null}
+            {several ? (
+              <>
+                <span className="muted">{t.inCurrency(currency)}</span>
+                {view.currencies
+                  .filter((code) => code !== currency)
+                  .map((code) => (
+                    <Link
+                      key={code}
+                      className="ghostButton"
+                      href={address({ month: searchParams?.month && view.month, currency: code })}
+                    >
+                      {t.otherCurrency(code)}
+                    </Link>
+                  ))}
+              </>
+            ) : null}
           </div>
-          <div>
-            <div className="o2" id="day-panel" aria-live="polite">
-              <DayPanel t={t} day={day} accounts={view.accounts} />
-            </div>
-            <div className="o4">
-              <Questions t={t} questions={own.questions} failed={own.failed} canAnswer={hasRequiredRole(user, "operator")} />
-            </div>
-          </div>
+          <Calendar
+            t={t}
+            view={view}
+            currency={currency}
+            chosen={chosen}
+            hrefFor={(date) => address({ month: view.month, day: String(Number(date.slice(8))) })}
+            caption={several ? `${t.calendar(view.month)}, ${t.amountsIn(currency)}` : undefined}
+          />
+          <DayKeys chosen={chosen} />
+          <CalendarKey t={t} view={view} currency={currency} chosen={chosen} />
+        </article>
+        <div className="stack">
+          <article className="panel section" id="day-panel" aria-live="polite">
+            <DayPanel t={t} day={day} accounts={view.accounts} />
+          </article>
+          <Questions t={t} questions={own.questions} failed={own.failed} canAnswer={hasRequiredRole(user, "operator")} />
         </div>
-      </div>
-      <div className="sheet">
+      </section>
+      <article className="panel section">
         <Months
           t={t}
           months={view.months[currency]}
@@ -291,7 +260,7 @@ export default async function NowPage({ searchParams }) {
           thisMonth={thisMonth}
           href={(path) => (several ? href(`${path}${path.includes("?") ? "&" : "?"}currency=${currency}`) : href(path))}
         />
-      </div>
+      </article>
     </AlmanacShell>
   );
 }

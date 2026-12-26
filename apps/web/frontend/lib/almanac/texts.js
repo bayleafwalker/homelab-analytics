@@ -85,13 +85,7 @@ const en = {
   when: (iso, zone) =>
     new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }).format(new Date(iso)),
 
-  nav: { now: "Now", money: "Money", agreements: "Agreements", home: "Home", history: "History", bring: "Bring in a file" },
-  main: "Main",
-  skip: "Skip to content",
-  more: "Everything else",
-  overview: "Overview",
-  retro: "Retro",
-  signOut: "Sign out",
+  calendarTitle: "Calendar",
 
   // Now
   soFar: (month) => `${EN_MONTHS[monthOf(month)]} so far`,
@@ -297,13 +291,51 @@ const fi = {
   when: (iso, zone) =>
     new Intl.DateTimeFormat("fi-FI", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }).format(new Date(iso)),
 
-  nav: { now: "Nyt", money: "Raha", agreements: "Sopimukset", home: "Koti", history: "Historia", bring: "Tuo tiedosto" },
-  main: "Päävalikko",
-  skip: "Siirry sisältöön",
-  more: "Kaikki muu",
-  overview: "Yleiskuva",
-  retro: "Retro",
-  signOut: "Kirjaudu ulos",
+  calendarTitle: "Kalenteri",
+  // The site's shell around these pages. In English it has its own words.
+  shell: {
+    unpublished: {
+      text: (needed) => `Osalta sivua puuttuu vielä tietoja. Tuo ${needed.map((name) => FI_SOURCES[name] || "lisää tietoja").join(", ")}, niin se täyttyy.`,
+      link: "Siirry tuontiin"
+    },
+    skip: "Siirry sisältöön",
+    home: "Kotonan etusivu",
+    primary: "Päävalikko",
+    signOut: "Kirjaudu ulos",
+    menu: { open: "Valikko", close: "Sulje valikko" },
+    palette: {
+      jump: "Siirry sivulle",
+      search: "Etsi sivuja",
+      pages: "Sivut",
+      here: "Olet tässä",
+      noMatch: "Mikään sivu ei vastaa hakua ”{query}”. Kokeile lyhyempää sanaa.",
+      hint: "Nuolilla liikut, Enter avaa, Esc sulkee."
+    },
+    sections: { Today: "Tänään", Money: "Raha", Home: "Koti", Data: "Tiedot", Admin: "Ylläpito", More: "Lisää" },
+    pages: {
+      "/": "Nyt",
+      "/overview": "Yleiskuva",
+      "/operating-picture": "Tilannekuva",
+      "/briefing": "Aamukatsaus",
+      "/cashflow": "Rahavirrat",
+      "/wallboard": "Seinätaulu",
+      "/console": "Valvontakonsoli",
+      "/reports": "Raportit",
+      "/budgets": "Budjetit",
+      "/loans": "Lainat",
+      "/costs": "Kustannukset",
+      "/scenarios": "Skenaariot",
+      "/utilities": "Sähkö ja vesi",
+      "/homelab": "Kotipalvelin",
+      "/sources": "Lähteet",
+      "/upload": "Tuo tiedosto",
+      "/onboarding": "Käyttöönotto",
+      "/runs/changes": "Historia",
+      "/runs": "Ajot",
+      "/review": "Tarkistettavat",
+      "/control": "Hallinta"
+    }
+  },
 
   soFar: (month) => `${capital(FI_MONTHS[monthOf(month)])} tähän mennessä`,
   moneyIn: "tuloja",
@@ -423,10 +455,6 @@ const fi = {
     lastResort:
       "Viimeinen keino, vain jos tiedosto on lopullisesti poissa tai oli alun perin väärä: peru kyseinen tuonti. Sen tuomat tiedot poistuvat luvuistasi, eikä sitä voi kumota ilman luettavaa tiedostoa.",
     takeBackForever: "Peru tuonti, jota ei voi kumota"
-  },
-  unpublished: {
-    text: (needed) => `Osalta sivua puuttuu vielä tietoja. Tuo ${needed.map((name) => FI_SOURCES[name] || "lisää tietoja").join(", ")}, niin se täyttyy.`,
-    link: "Siirry tuontiin"
   },
 
   historyTitle: "Historia",

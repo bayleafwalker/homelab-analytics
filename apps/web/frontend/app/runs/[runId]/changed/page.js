@@ -39,21 +39,25 @@ export default async function ImportChangedPage({ params, searchParams }) {
 
 function Result({ t, href, user, run, children, picture }) {
   return (
-    <AlmanacShell user={user} t={t} href={href} current="history">
-      <div>
-        <h1>{run.taken_back ? t.takenBackTitle : t.broughtBackTitle}</h1>
-      </div>
-      <div className="sheet">
-        <div className={`two${picture ? "" : " one"}`}>
+    <AlmanacShell
+      user={user}
+      t={t}
+      href={href}
+      currentPath="/runs/changes"
+      title={run.taken_back ? t.takenBackTitle : t.broughtBackTitle}
+      eyebrow={t.historyTitle}
+    >
+      <article className="panel section">
+        <div className={picture ? "almanacColumns" : undefined}>
           {picture}
-          <div className="slip" role="status">
+          <div className="stack compactStack" role="status">
             <p>
               <b>{run.taken_back ? t.noLonger(run.file_name) : t.again(run.file_name)}</b>
             </p>
             {children}
           </div>
         </div>
-      </div>
+      </article>
     </AlmanacShell>
   );
 }
@@ -61,7 +65,7 @@ function Result({ t, href, user, run, children, picture }) {
 function Actions({ t, href, asked, run, canChange, children }) {
   const takenBack = run.taken_back;
   return (
-    <div className="row acts">
+    <div className="buttonRow">
       {children}
       {canChange && !(takenBack && run.file_unreadable) ? (
         <ImportChangeButton
@@ -71,7 +75,7 @@ function Actions({ t, href, asked, run, canChange, children }) {
           lang={asked}
         />
       ) : null}
-      <Link className="button" href={href("/runs/changes")}>
+      <Link className="ghostButton" href={href("/runs/changes")}>
         {t.toHistory}
       </Link>
     </div>
@@ -164,7 +168,7 @@ async function accountFileResult({ reverse, later, ...shared }) {
       {joined.length ? <p>{t.joins(joined)}</p> : null}
       {takenBack && !run.file_unreadable ? <p>{t.keptInHistory}</p> : null}
       <Actions {...shared}>
-        <Link className="button primary" href={href(!month || month === thisMonth ? "/" : `/?month=${month}`)}>
+        <Link className="primaryButton" href={href(!month || month === thisMonth ? "/" : `/?month=${month}`)}>
           {month ? t.see(month) : t.seeNow}
         </Link>
       </Actions>
