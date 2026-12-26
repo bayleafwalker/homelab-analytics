@@ -14,7 +14,6 @@ import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
 import {
   getBlockingRun,
   getCurrentUser,
-  getImportHistory,
   getPublicationAudit,
   getRun,
   getSourceLineage,
@@ -81,7 +80,7 @@ export default async function RunDetailPage({ params, searchParams }) {
   const error = errorCopy(searchParams?.error);
   const contextRows = contextEntries(run.context);
   // The household clock, so this page and History give the same times.
-  const timeZone = (await getImportHistory().catch(() => null))?.timezone;
+  const timeZone = run.timezone;
   const retrySupported = Boolean(run.recovery?.retry_supported);
   const canChange = user.role !== "reader";
   const canRetry = retrySupported && canChange && !run.taken_back && !run.file_unreadable;

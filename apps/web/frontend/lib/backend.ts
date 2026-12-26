@@ -585,7 +585,9 @@ export async function getRun(runId: PathValue<"/runs/{run_id}", "run_id">) {
   const payload = await backendGet("/runs/{run_id}", {
     params: { path: { run_id: runId } }
   });
-  return getResponseField(payload, "run");
+  // With the household clock to show its times on.
+  const run = getResponseField(payload, "run");
+  return run && { ...run, timezone: getResponseField(payload, "timezone") };
 }
 
 // The questions and answers about account numbers. A page is worth showing
@@ -621,13 +623,11 @@ export async function getOwnAccountPreview(runId: string, rowNumber: number, acc
 // Every change to a file, newest first, and the household clock to show it on.
 export async function getImportHistory() {
   const payload = await backendGet("/runs/changes");
-  // The list stops at its newest entries; say how many there are when told.
-  const cut = payload as { total?: number; total_count?: number; more?: boolean; has_more?: boolean };
   return {
     entries: getResponseArray(payload, "entries"),
     timezone: getResponseField(payload, "timezone"),
-    total: cut.total ?? cut.total_count,
-    more: cut.more ?? cut.has_more
+    // The list stops at its newest entries; this counts them all.
+    total: getResponseField(payload, "total")
   };
 }
 

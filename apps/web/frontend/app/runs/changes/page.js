@@ -101,7 +101,7 @@ function AnswerLine({ t, asked, answer, change, newest, zone, canChange }) {
 export default async function HistoryPage({ searchParams }) {
   const { t, href, asked } = textsFor(searchParams);
   const user = await getCurrentUser();
-  const [{ entries: imports, timezone, total, more }, own] = await Promise.all([getImportHistory(), getOwnAccounts()]);
+  const [{ entries: imports, timezone, total }, own] = await Promise.all([getImportHistory(), getOwnAccounts()]);
   const canChange = user.role !== "reader";
   // Newest first, so the first line of a file says whether it counts now.
   const takenBack = new Set();
@@ -167,8 +167,6 @@ export default async function HistoryPage({ searchParams }) {
         )}
         {total > imports.length ? (
           <p className="soft">{t.newestOf(imports.length, total)}</p>
-        ) : more ? (
-          <p className="soft">{t.onlyNewest}</p>
         ) : null}
         <p className="mt">
           <Link className="tl" href="/runs" prefetch={false}>

@@ -419,8 +419,7 @@ test("History says when it lists only the newest, and keeps the language when an
   const entries = [bankEntry("imported")];
   const list = (more) => page("app/runs/changes/page.js", { getImportHistory: history(entries, more) });
   assert.match(await list({ total: 350 }), /The newest 1 of 350/);
-  assert.match(await list({ more: true }), /Only the newest are listed/);
-  assert.doesNotMatch(await list({ total: 1 }), /newest 1|Only the newest/);
+  assert.doesNotMatch(await list({ total: 1 }), /newest 1/);
   const { changeOwnAccountAnswer } = load("lib/own-account-change.js", {
     "@/lib/backend": { backendJsonRequest: async () => ({ response: { ok: true }, data: { figures_updated: true } }) },
     "@/lib/redirect": { redirectTo: (to) => to }
