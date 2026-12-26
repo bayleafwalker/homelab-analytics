@@ -95,7 +95,8 @@ function UploadCard({ eyebrow, title, action, description, takeBack = CANNOT_BE_
   );
 }
 
-export default async function UploadPage({ searchParams }) {
+export default async function UploadPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (user.role === "reader") {
     redirect("/");

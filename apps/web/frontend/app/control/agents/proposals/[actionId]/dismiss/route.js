@@ -10,9 +10,10 @@ import { redirectTo } from "@/lib/redirect";
  * reason. Dismissal is final: the proposal cannot be approved afterwards.
  *
  * @param {Request} request
- * @param {{ params: { actionId: string } }} context
+ * @param {{ params: Promise<{ actionId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const reason = await resolutionReason(request);
   const response = await backendRequest(
     "post",

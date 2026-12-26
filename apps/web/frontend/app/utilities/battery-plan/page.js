@@ -124,7 +124,8 @@ function ValuesTable({ values, withheld = false }) {
   );
 }
 
-export default async function BatteryPlanPage({ searchParams }) {
+export default async function BatteryPlanPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const [outcome, decisionRecords, reviews] = await Promise.all([
     getBatteryPlanOutcome(searchParams?.decision_month || undefined),

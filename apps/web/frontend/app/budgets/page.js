@@ -12,7 +12,8 @@ function money(value, currency) {
   return `${Number(value).toFixed(2)} ${currency}`;
 }
 
-export default async function BudgetsPage({ searchParams }) {
+export default async function BudgetsPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const budgetName = searchParams?.budget_name || "";
   const category = searchParams?.category || "";

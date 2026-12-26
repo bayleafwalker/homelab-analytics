@@ -12,9 +12,10 @@ import { redirectTo } from "@/lib/redirect";
  * (403); both come back as distinct notices so the inbox can say why.
  *
  * @param {Request} request
- * @param {{ params: { actionId: string } }} context
+ * @param {{ params: Promise<{ actionId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const reason = await resolutionReason(request);
   const response = await backendRequest(
     "post",

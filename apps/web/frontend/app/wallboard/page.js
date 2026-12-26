@@ -20,7 +20,8 @@ export const metadata = {
   title: "Wallboard | Kotona",
 };
 
-export default async function WallboardPage({ searchParams }) {
+export default async function WallboardPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   // URL-only: the kiosk's bookmark decides the mode; nothing is remembered.
   const compact = searchParams?.compact === "1";

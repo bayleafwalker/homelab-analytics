@@ -16,7 +16,8 @@ import {
   getUpcomingFixedCosts,
 } from "@/lib/backend";
 
-export default async function ReviewPage({ searchParams }) {
+export default async function ReviewPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const [attentionItems, anomalies, largeTxs, upcomingCosts, categories, own] =
     await Promise.all([

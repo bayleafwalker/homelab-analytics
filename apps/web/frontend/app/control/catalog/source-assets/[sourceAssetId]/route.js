@@ -6,9 +6,10 @@ import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
- * @param {{ params: { sourceAssetId: string } }} context
+ * @param {{ params: Promise<{ sourceAssetId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const formData = await request.formData();
   const response = await backendRequest("patch", "/config/source-assets/{source_asset_id}", {
     cookieHeader: request.headers.get("cookie") || "",

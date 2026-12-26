@@ -115,7 +115,8 @@ function EvaluationSummary({ result }) {
   );
 }
 
-export default async function ControlPoliciesPage({ searchParams }) {
+export default async function ControlPoliciesPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (user.role !== "admin") {
     redirect("/");

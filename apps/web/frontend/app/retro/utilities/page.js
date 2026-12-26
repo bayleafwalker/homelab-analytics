@@ -20,7 +20,8 @@ const PRIMARY_DESCRIPTOR_KEYS = new Set([
   "contract-renewals",
 ]);
 
-export default async function RetroUtilitiesPage({ searchParams }) {
+export default async function RetroUtilitiesPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   const utilityType = searchParams?.utility_type || "";
   const meterId = searchParams?.meter_id || "";

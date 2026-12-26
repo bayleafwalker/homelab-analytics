@@ -65,7 +65,8 @@ function snapshotReads(month) {
   }));
 }
 
-export default async function OverviewPage({ searchParams }) {
+export default async function OverviewPage(props) {
+  const searchParams = await props.searchParams;
   const requestedAsOf = MONTH_RE.test(searchParams?.asof || "") ? searchParams.asof : null;
   const user = await getCurrentUser();
   const { questions: ownQuestions } = await getOwnAccounts();

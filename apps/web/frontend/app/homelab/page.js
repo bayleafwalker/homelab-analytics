@@ -81,7 +81,8 @@ const CLASS_LABELS = {
   other: "Other",
 };
 
-export default async function HomelabPage({ searchParams }) {
+export default async function HomelabPage(props) {
+  const searchParams = await props.searchParams;
   const [
     user,
     discovery,

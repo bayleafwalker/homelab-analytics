@@ -57,7 +57,8 @@ function isRedirect(error) {
   );
 }
 
-export default async function LineagePage({ searchParams }) {
+export default async function LineagePage(props) {
+  const searchParams = await props.searchParams;
   const publicationKey = typeof searchParams?.publication_key === "string" ? searchParams.publication_key : "";
   const user = await getCurrentUser();
 

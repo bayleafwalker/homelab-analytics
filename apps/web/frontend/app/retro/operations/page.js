@@ -49,7 +49,8 @@ const CLASS_LABELS = {
   other: "Other",
 };
 
-export default async function RetroOperationsPage({ searchParams }) {
+export default async function RetroOperationsPage(props) {
+  const searchParams = await props.searchParams;
   const [user, discovery, entities, bridge, mqtt, policies, actions, actionsStatus, proposals] =
     await Promise.all([
       getCurrentUser(),

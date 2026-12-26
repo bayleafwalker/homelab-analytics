@@ -7,9 +7,10 @@ import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
- * @param {{ params: { policyId: string } }} context
+ * @param {{ params: Promise<{ policyId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const formData = await request.formData();
   const response = await backendRequest("patch", "/control/policies/{policy_id}", {
     cookieHeader: request.headers.get("cookie") || "",

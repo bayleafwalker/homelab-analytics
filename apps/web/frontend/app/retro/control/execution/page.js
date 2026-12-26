@@ -52,7 +52,8 @@ function isRetryableDispatch(record) {
   return record.status === "completed" || record.status === "failed";
 }
 
-export default async function RetroControlExecutionPage({ searchParams }) {
+export default async function RetroControlExecutionPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (user.role !== "admin") {
     redirect("/retro");

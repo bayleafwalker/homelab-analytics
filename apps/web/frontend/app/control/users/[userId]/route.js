@@ -6,9 +6,10 @@ import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
- * @param {{ params: { userId: string } }} context
+ * @param {{ params: Promise<{ userId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const formData = await request.formData();
   const roleValue = String(formData.get("role") || "reader");
   const role =

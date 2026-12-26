@@ -18,10 +18,10 @@ const SCENARIO_API_PREFIX = "/api/scenarios";
 
 /**
  * @param {Request} request
- * @param {{ params: { path?: string[] } }} context
+ * @param {{ params: Promise<{ path?: string[] }> }} context
  */
 async function forward(request, context) {
-  const segments = context?.params?.path || [];
+  const { path: segments = [] } = await context.params;
   const suffix = segments.map((segment) => encodeURIComponent(segment)).join("/");
   const search = new URL(request.url).search;
   const backendPath = `${SCENARIO_API_PREFIX}${suffix ? `/${suffix}` : ""}${search}`;

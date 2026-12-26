@@ -77,9 +77,10 @@ function lines(value) {
 export function createFollowUpPost(pagePath) {
   /**
    * @param {Request} request
-   * @param {{ params: { decisionId: string } }} context
+   * @param {{ params: Promise<{ decisionId: string }> }} context
    */
-  return async function POST(request, { params }) {
+  return async function POST(request, context) {
+    const params = await context.params;
     const formData = await request.formData();
     const realizedValue = String(formData.get("realized_value_eur") || "");
     const attentionMinutes = String(formData.get("attention_minutes") || "");
@@ -115,9 +116,10 @@ export function createFollowUpPost(pagePath) {
 export function createStopPost(pagePath) {
   /**
    * @param {Request} request
-   * @param {{ params: { decisionId: string } }} context
+   * @param {{ params: Promise<{ decisionId: string }> }} context
    */
-  return async function POST(request, { params }) {
+  return async function POST(request, context) {
+    const params = await context.params;
     const formData = await request.formData();
     const response = await backendRequest("post", "/control/decisions/{decision_id}/stop", {
       cookieHeader: request.headers.get("cookie") || "",
@@ -137,9 +139,10 @@ export function createStopPost(pagePath) {
 export function createReopenPost(pagePath) {
   /**
    * @param {Request} request
-   * @param {{ params: { decisionId: string } }} context
+   * @param {{ params: Promise<{ decisionId: string }> }} context
    */
-  return async function POST(request, { params }) {
+  return async function POST(request, context) {
+    const params = await context.params;
     const formData = await request.formData();
     const response = await backendRequest("post", "/control/decisions/{decision_id}/reopen", {
       cookieHeader: request.headers.get("cookie") || "",

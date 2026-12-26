@@ -7,7 +7,9 @@ import { ATTENTION_KINDS, isAttentionKind } from "@/lib/attention";
 import { getAttentionRecord, getCurrentUser } from "@/lib/backend";
 
 // One attention item's source record in the current report.
-export default async function AttentionRecordPage({ params, searchParams }) {
+export default async function AttentionRecordPage(props) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const { kind } = params;
   if (!isAttentionKind(kind)) notFound();
   const user = await getCurrentUser();

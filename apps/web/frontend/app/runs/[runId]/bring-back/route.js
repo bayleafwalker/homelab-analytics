@@ -4,8 +4,9 @@ import { changeImport } from "@/lib/import-change";
 
 /**
  * @param {Request} request
- * @param {{ params: { runId: string } }} context
+ * @param {{ params: Promise<{ runId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   return changeImport(request, params.runId, "bring-back");
 }

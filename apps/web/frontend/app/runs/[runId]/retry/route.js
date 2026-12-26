@@ -6,9 +6,10 @@ import { redirectTo } from "@/lib/redirect";
 
 /**
  * @param {Request} request
- * @param {{ params: { runId: string } }} context
+ * @param {{ params: Promise<{ runId: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const { response, data } = await backendJsonRequest("post", "/runs/{run_id}/retry", {
     cookieHeader: request.headers.get("cookie") || "",
     params: { path: { run_id: params.runId } }

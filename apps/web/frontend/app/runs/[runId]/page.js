@@ -65,7 +65,9 @@ function contextEntries(context) {
   return Object.entries(context).filter(([, value]) => Boolean(value));
 }
 
-export default async function RunDetailPage({ params, searchParams }) {
+export default async function RunDetailPage(props) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const user = await getCurrentUser();
   const runId = params.runId;
   const [run, sourceLineage, publicationAudit, transformationAudit] = await Promise.all([

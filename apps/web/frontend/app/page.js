@@ -131,7 +131,8 @@ function Heading({ t, view, currency }) {
   );
 }
 
-export default async function NowPage({ searchParams }) {
+export default async function NowPage(props) {
+  const searchParams = await props.searchParams;
   // Links from before the front page moved.
   if (searchParams?.asof) redirect(`/overview?asof=${encodeURIComponent(searchParams.asof)}`);
   const { t, href } = textsFor(searchParams);

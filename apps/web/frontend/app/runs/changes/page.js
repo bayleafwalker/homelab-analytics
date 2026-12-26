@@ -98,7 +98,8 @@ function AnswerLine({ t, asked, answer, change, newest, zone, canChange }) {
 }
 
 // Everything that changed what is known, newest first. Nothing here is ever removed.
-export default async function HistoryPage({ searchParams }) {
+export default async function HistoryPage(props) {
+  const searchParams = await props.searchParams;
   const { t, href, asked } = textsFor(searchParams);
   const user = await getCurrentUser();
   const [{ entries: imports, timezone, total }, own] = await Promise.all([getImportHistory(), getOwnAccounts()]);

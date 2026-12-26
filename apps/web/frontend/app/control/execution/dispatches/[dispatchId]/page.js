@@ -37,7 +37,9 @@ function isRetryableStatus(status) {
   return status === "completed" || status === "failed";
 }
 
-export default async function DispatchDetailPage({ params, searchParams }) {
+export default async function DispatchDetailPage(props) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const user = await getCurrentUser();
   if (user.role !== "admin") {
     redirect("/");

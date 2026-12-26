@@ -19,7 +19,8 @@ function errorMessageFor(error) {
   return "";
 }
 
-export default function LoginPage({ searchParams }) {
+export default async function LoginPage(props) {
+  const searchParams = await props.searchParams;
   const error = searchParams?.error;
   const identityMode = IDENTITY_MODE.toLowerCase();
   const isOidc = identityMode === "oidc";

@@ -17,9 +17,10 @@ import { redirectTo } from "@/lib/redirect";
  * if anything blocks it; a blank reason or unknown action never leaves here.
  *
  * @param {Request} request
- * @param {{ params: { packKey: string } }} context
+ * @param {{ params: Promise<{ packKey: string }> }} context
  */
-export async function POST(request, { params }) {
+export async function POST(request, context) {
+  const params = await context.params;
   const { action, version, reason } = await packActionForm(request);
   if (!isPackAction(action) || !reason) {
     return redirectTo(

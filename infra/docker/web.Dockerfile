@@ -1,11 +1,11 @@
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 
 WORKDIR /app
 
 COPY apps/web/frontend/package.json apps/web/frontend/package-lock.json ./
 RUN npm ci
 
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -16,7 +16,14 @@ COPY apps/web/frontend ./
 RUN chmod -R a+rX /app
 RUN npm run build
 
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
+
+# The app needs node alone. The package managers bring their own old libraries,
+# and the base image's system packages can be behind Alpine's fixes.
+RUN apk upgrade --no-cache \
+  && rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0

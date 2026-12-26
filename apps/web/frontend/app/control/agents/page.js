@@ -437,7 +437,8 @@ function ToolsView({ tools }) {
   );
 }
 
-export default async function ControlAgentsPage({ searchParams }) {
+export default async function ControlAgentsPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   // Operators resolve proposals (control.action_proposals.write); readers
   // and agents never do, so they are sent home.

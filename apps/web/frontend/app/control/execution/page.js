@@ -160,7 +160,8 @@ function retryAction(record) {
   );
 }
 
-export default async function ControlExecutionPage({ searchParams }) {
+export default async function ControlExecutionPage(props) {
+  const searchParams = await props.searchParams;
   const user = await getCurrentUser();
   if (user.role !== "admin") {
     redirect("/");
