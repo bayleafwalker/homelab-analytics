@@ -159,8 +159,8 @@ test("an account that joins or leaves is not also said to be incomplete", () => 
 });
 
 const shell = {
-  AlmanacShell: ({ title, lede, children }) =>
-    React.createElement(React.Fragment, null, React.createElement("h1", null, title), lede, children)
+  AlmanacShell: ({ title, eyebrow, lede, children }) =>
+    React.createElement(React.Fragment, null, eyebrow || "NO EYEBROW", React.createElement("h1", null, title), lede, children)
 };
 const accounts = [{ name: "Current", periods: [{ from: "2026-12-01", to: "2026-12-02", basis: "rows" }] }];
 const unread = { questions: [], answers: [], failed: true };
@@ -191,7 +191,9 @@ test("Now shows a sentence and no figures while the calendar is updated or can't
   for (const [failed, words] of [["updating", /The calendar is being updated\. Reload in a moment\./], ["failed", /The calendar couldn(&#x27;|')t be loaded/]]) {
     const html = await page("app/page.js", { getAlmanacMonth: async () => ({ view: null, failed }) });
     assert.match(html, words);
-    assert.match(html, /<h1/);
+    assert.match(html, /^Today<h1/);
+    const finnish = await page("app/page.js", { getAlmanacMonth: async () => ({ view: null, failed }) }, { searchParams: { lang: "fi" } });
+    assert.match(finnish, /^Tänään<h1/);
     assert.doesNotMatch(html, /<table|€|class="sq/);
   }
   const later = await page("app/page.js", {
@@ -465,9 +467,10 @@ test("the pages stand in the site's shell, and a Finnish page has Finnish words 
   assert.equal(finnish.match(/aria-current="page"/g).length, 1);
   assert.match(finnish, /href="\/runs" class="navLink"/);
   assert.doesNotMatch(finnish, />(Skip to content|Sign Out|Menu|Jump to a page)</);
-  const { navGroupsForUser } = load("lib/nav-model.js");
-  for (const group of navGroupsForUser(user)) {
-    assert.ok(fi.shell.sections[group.label], group.label);
-    for (const entry of group.entries) assert.ok(fi.shell.pages[entry.href], entry.href);
+  const { navGroupsForUser, paletteEntriesForUser } = load("lib/nav-model.js");
+  for (const group of navGroupsForUser(user)) assert.ok(fi.shell.sections[group.label], group.label);
+  for (const entry of paletteEntriesForUser(user)) {
+    assert.ok(fi.shell.sections[entry.section], entry.section);
+    assert.ok(fi.shell.pages[entry.href], entry.href);
   }
 });

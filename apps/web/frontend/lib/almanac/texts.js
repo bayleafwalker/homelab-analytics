@@ -333,7 +333,18 @@ const fi = {
       "/runs/changes": "Historia",
       "/runs": "Ajot",
       "/review": "Tarkistettavat",
-      "/control": "Hallinta"
+      "/control": "Hallinta",
+      "/control/catalog": "Hallinta: luettelo",
+      "/control/execution": "Hallinta: ajot",
+      "/control/policies": "Hallinta: säännöt",
+      "/control/packs": "Hallinta: lisäosat",
+      "/control/freshness": "Hallinta: tietojen tuoreus",
+      "/control/lineage": "Hallinta: tietojen alkuperä",
+      "/control/confidence": "Hallinta: luotettavuus",
+      "/control#users": "Hallinta: käyttäjät",
+      "/control#service-tokens": "Hallinta: palvelutunnukset",
+      "/first-answer": "Ensimmäinen vastaus",
+      "/retro": "Retro-näkymä"
     }
   },
 

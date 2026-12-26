@@ -139,7 +139,7 @@ export default async function NowPage({ searchParams }) {
   const [read, own] = await Promise.all([monthView(searchParams?.month), getOwnAccounts()]);
   const shell = { user, t, href, currentPath: "/" };
   const unread = (failed) => (
-    <AlmanacShell {...shell} title={t.calendarTitle}>
+    <AlmanacShell {...shell} title={t.calendarTitle} eyebrow={t.shell?.sections.Today || "Today"}>
       <StatePanel tone={failed === "updating" ? "loading" : "error"} title={failed === "updating" ? t.updating : t.unread} />
     </AlmanacShell>
   );
