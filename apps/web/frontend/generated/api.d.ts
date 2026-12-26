@@ -6712,6 +6712,8 @@ export interface components {
             entries: components["schemas"]["ImportHistoryEntryModel"][];
             /** Timezone */
             timezone: string;
+            /** Total */
+            total: number;
         };
         /** ImportPreviewMonthModel */
         ImportPreviewMonthModel: {

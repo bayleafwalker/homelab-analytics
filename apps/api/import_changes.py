@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
@@ -27,7 +28,10 @@ from packages.pipelines.account_overlap import (
     own_file_refusal,
     read_stored_files,
 )
-from packages.pipelines.almanac_reporting import catch_up_almanac
+from packages.pipelines.almanac_reporting import (
+    catch_up_almanac,
+    published_calendar_is_stale,
+)
 from packages.pipelines.import_changes import (
     can_be_taken_back,
     preview_import_change,
@@ -66,6 +70,8 @@ NOT_YET = "This kind of import can't be taken back yet."
 _RETRY_SECONDS = (2, 5, 15, 60)
 _WAIT_SECONDS = 15.0
 _HISTORY_LIMIT = 200
+#: How often at most being asked for the calendar compares what is published.
+_CHECK_SECONDS = 180
 #: Files people import; readings and other telemetry are not listed.
 _FILE_DATASETS = frozenset(
     {"account_transactions", "subscriptions", "contract_prices", "budgets", "loan_repayments"}
@@ -97,6 +103,7 @@ class ImportChanges:
         self._lock = threading.Lock()
         self._thread_lock = threading.Lock()
         self._more_to_settle = False
+        self._next_check = 0.0
         if self._calendar is not None:
             self._calendar.on_calendar_lag = self._continue_later
 
@@ -241,6 +248,7 @@ class ImportChanges:
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
             reopen_stale_figures(self._transformation, self._runs)
             updated = settle_import_changes(self._transformation, self._reporting, self._runs)
+            self._notice_stale_calendar(retry=False)
             self._catch_up_calendar()
             return updated
         finally:
@@ -249,6 +257,29 @@ class ImportChanges:
     def _catch_up_calendar(self) -> None:
         if self._calendar is not None and self._calendar.calendar_lags:
             catch_up_almanac(self._transformation, self._calendar)
+
+    def _notice_stale_calendar(self, *, retry: bool) -> None:
+        """A worker can change the warehouse and fail to publish; only this sees it."""
+        if self._calendar is None or self._calendar.calendar_lags:
+            return
+        if published_calendar_is_stale(self._transformation, self._calendar):
+            self._calendar.calendar_behind(retry=retry)
+
+    def check_calendar_soon(self) -> None:
+        """For when the calendar is asked for: looks on the side, and not every time."""
+        if self._calendar is None or self._transformation is None:
+            return
+        with self._thread_lock:
+            if time.monotonic() < self._next_check:
+                return
+            self._next_check = time.monotonic() + _CHECK_SECONDS
+        threading.Thread(target=self._check_calendar, name="calendar-check", daemon=True).start()
+
+    def _check_calendar(self) -> None:
+        try:
+            self._notice_stale_calendar(retry=True)
+        except Exception:
+            logger.warning("calendar not compared", exc_info=True)
 
     def follow(self) -> bool:
         """Bring the figures up to a change that was just recorded."""
@@ -420,8 +451,8 @@ class ImportChanges:
         except WarehouseBusyError:
             return {}  # History is worth showing without them.
 
-    def history(self) -> list[dict[str, Any]]:
-        """What was done with files, newest first."""
+    def history(self) -> dict[str, Any]:
+        """What was done with files, newest first, and how many lines there are."""
         changes: dict[str, list[ChangeRecord]] = defaultdict(list)
         for change in self._runs.list_changes(IMPORT):
             changes[change.target_id].append(change)
@@ -463,7 +494,7 @@ class ImportChanges:
                     }
                 )
         entries.sort(key=lambda entry: (entry["at"], entry["seq"] or 0), reverse=True)
-        return entries[:_HISTORY_LIMIT]
+        return {"entries": entries[:_HISTORY_LIMIT], "total": len(entries)}
 
 
 def _describe(run: IngestionRunRecord, changes: list[ChangeRecord]) -> dict[str, Any]:

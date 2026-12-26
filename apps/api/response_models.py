@@ -255,6 +255,8 @@ class ImportHistoryModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entries: list[ImportHistoryEntryModel]
+    # All lines there are; ``entries`` holds the newest.
+    total: int
     # The household clock, to show the times on.
     timezone: str
 

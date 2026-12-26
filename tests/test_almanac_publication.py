@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from datetime import date
 from pathlib import Path
@@ -24,8 +25,9 @@ _SECOND = csv(("2026-11-05", "Joint", "Example Grocer", "-7.50"))
 
 
 def _published(install: Household, relation: str, columns: str) -> list[tuple[Any, ...]]:
-    store = install.install.published.store
-    return sorted(store.fetchall(f"SELECT {columns} FROM {relation}"))
+    published = install.install.published
+    with published.lock:  # A check may be reading on its own thread.
+        return sorted(published.store.fetchall(f"SELECT {columns} FROM {relation}"))
 
 
 def _bookings(install: Household, columns: str = "booked_at, amount") -> list[tuple[Any, ...]]:
@@ -199,3 +201,49 @@ def test_rows_of_an_earlier_release_show_after_the_upgrade(tmp_path: Path) -> No
     store = upgraded.published.store
     assert store.fetchall("SELECT count(*) FROM mart_almanac_transaction") == [(5,)]
     assert store.fetchall("SELECT count(*) FROM mart_account_coverage") == [(1,)]
+
+
+def _as_a_worker_left_it(home: Household) -> None:
+    """The warehouse moved on, and publishing what it holds never happened."""
+    store = home.install.published.store
+    store.execute("DELETE FROM mart_almanac_transaction")
+    store.execute("UPDATE almanac_published_stamp SET stamp = 'older'")
+
+
+def _republished(home: Household) -> bool:
+    deadline = time.monotonic() + 20
+    while not _bookings(home) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return bool(_bookings(home))
+
+
+def test_settling_notices_what_another_process_did_not_publish(tmp_path: Path) -> None:
+    home = Household(tmp_path)
+    run_id = home.imported(_FIRST)
+    _as_a_worker_left_it(home)
+    assert home.client.get(f"/runs/{run_id}/take-back").status_code == 200
+    assert _bookings(home)
+
+
+def _checked() -> None:
+    for thread in threading.enumerate():
+        if thread.name == "calendar-check":
+            thread.join(20)
+
+
+def test_being_asked_checks_now_and_then_without_holding_up_the_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(import_changes, "_RETRY_SECONDS", (0.05,))
+    home = Household(tmp_path)
+    home.imported(_FIRST)
+    assert _calendar(home).status_code == 200  # Looks, and nothing differs.
+    _checked()
+    _as_a_worker_left_it(home)
+    assert _calendar(home).status_code == 200
+    _checked()
+    assert not _bookings(home)  # Not again so soon.
+    home.client = home.install.client()  # A process that has not looked yet.
+    assert _calendar(home).status_code == 200  # The answer does not wait.
+    _checked()
+    assert _republished(home)

@@ -80,6 +80,36 @@ def _day_of(utc: datetime, zone: ZoneInfo) -> date:
     return local_date(utc.replace(tzinfo=timezone.utc), zone)
 
 
+def _mark(store: Any) -> tuple[str, bool]:
+    """The warehouse's stamp, and whether it holds nothing at all."""
+    empty = not store.fetchall(f"SELECT 1 FROM {MART_ACCOUNT_COVERAGE_TABLE} LIMIT 1")
+    return almanac_stamp(store), empty
+
+
+def _differs(published_store: Any, stamp: str, empty: bool) -> bool:
+    published = None
+    if published_store.table_exists(ALMANAC_STAMP_TABLE):
+        found = published_store.fetchall_dicts(f"SELECT stamp FROM {ALMANAC_STAMP_TABLE}")
+        published = found[0]["stamp"] if found else None
+    # Nothing is published for an install that has nothing.
+    return published != stamp and not (published is None and empty)
+
+
+def published_calendar_is_stale(
+    transformation_service: Any, reporting_service: ReportingService
+) -> bool:
+    """Whether another process changed the warehouse and did not publish it."""
+    store = getattr(reporting_service, "publication_store", None)
+    if store is None:
+        return False
+    return on_warehouse(
+        transformation_service,
+        "almanac.compare",
+        lambda service: _differs(store, *_mark(service.store)),
+        write=False,
+    )
+
+
 def catch_up_almanac(
     transformation_service: Any, reporting_service: ReportingService
 ) -> None:
@@ -91,20 +121,11 @@ def catch_up_almanac(
         with service.store.atomic():
             if almanac_marts_behind(service.store):
                 service.refresh_publications(list(ALMANAC_RELATIONS))
-            empty = not service.store.fetchall(
-                f"SELECT 1 FROM {MART_ACCOUNT_COVERAGE_TABLE} LIMIT 1"
-            )
-            return almanac_stamp(service.store), empty
+            return _mark(service.store)
 
     stamp, empty = on_warehouse(transformation_service, "almanac.refresh", refresh, write=True)
     # A warehouse-only or substitute reporting service has nothing to publish to.
     store = getattr(reporting_service, "publication_store", None)
-    if store is not None:
-        published = None
-        if store.table_exists(ALMANAC_STAMP_TABLE):
-            found = store.fetchall_dicts(f"SELECT stamp FROM {ALMANAC_STAMP_TABLE}")
-            published = found[0]["stamp"] if found else None
-        # Nothing is published for an install that has nothing.
-        if published != stamp and not (published is None and empty):
-            reporting_service.publish_publications(list(ALMANAC_RELATIONS))
+    if store is not None and _differs(store, stamp, empty):
+        reporting_service.publish_publications(list(ALMANAC_RELATIONS))
     reporting_service.calendar_caught_up(changes)

@@ -876,6 +876,7 @@ def create_app(
         reporting_service=reporting_service,
         household_timezone=household_zone(resolved_household_timezone),
         holiday_country=container.settings.holiday_country,
+        asked=import_changes.check_calendar_soon,
     )
     register_report_routes(
         app,
