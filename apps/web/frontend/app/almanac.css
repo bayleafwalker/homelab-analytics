@@ -17,6 +17,8 @@
   --unknown: radial-gradient(circle at 50% 50%, var(--quiet) 1.1px, transparent 1.6px) 0 0 / 7px 7px;
   --partly: radial-gradient(circle at 50% 50%, var(--mark) 1.1px, transparent 1.5px) 0 0 / 4px 4px;
   overflow-wrap: anywhere;
+  /* Printed without its dots, an unknown day would look known. */
+  print-color-adjust: exact;
 }
 
 /* Bringing back is not a loss, so its hatch has another colour. */
@@ -737,5 +739,14 @@
   .almanac .cal td,
   .almanac .day {
     color: CanvasText;
+  }
+
+  .almanac .day:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .almanac .chip.later,
+  .almanac .cal .later {
+    border-style: dashed;
   }
 }
