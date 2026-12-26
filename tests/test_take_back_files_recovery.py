@@ -214,7 +214,7 @@ def test_a_stop_anywhere_is_finished_after_a_restart(
         imported(household, kind, source(kind, 1, 2))
     second = imported(home, kind, source(kind, (2, 1), 3))
     other.restart()
-    monkeypatch.setattr("apps.api.import_changes.ImportChanges._continue_later", lambda self: None)
+    monkeypatch.setattr("apps.api.import_changes.ImportChanges._catch_up", lambda self: None)
     if stop == "while publishing":
         original, calls = DuckPublicationStore.replace_rows, []
 

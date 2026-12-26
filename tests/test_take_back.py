@@ -148,7 +148,7 @@ def test_6_a_stop_anywhere_is_finished_after_a_restart(
         "while publishing": (DuckPublicationStore, "replace_rows"),
     }[stop]
     # No background thread: the process is gone.
-    monkeypatch.setattr("apps.api.import_changes.ImportChanges._continue_later", lambda self: None)
+    monkeypatch.setattr("apps.api.import_changes.ImportChanges._catch_up", lambda self: None)
     if stop == "while publishing":
         original, calls = DuckPublicationStore.replace_rows, []
 
