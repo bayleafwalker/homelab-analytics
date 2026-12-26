@@ -30,7 +30,7 @@ data:
       ],
       "timezone": "browser",
       "schemaVersion": 39,
-      "version": 3,
+      "version": 4,
       "editable": false,
       "refresh": "1m",
       "time": {
@@ -1957,7 +1957,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "local_inference_transitions_24h",
+              "expr": "local_inference_transitions_24h and (time() - timestamp(local_inference_transitions_24h) <= 180)",
               "legendFormat": "{{instance}}",
               "datasource": {
                 "type": "prometheus",
@@ -2005,7 +2005,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "local_inference_transition_lower_bound_seconds_24h",
+              "expr": "local_inference_transition_lower_bound_seconds_24h and (time() - timestamp(local_inference_transition_lower_bound_seconds_24h) <= 180)",
               "legendFormat": "{{instance}}",
               "datasource": {
                 "type": "prometheus",
@@ -2091,7 +2091,7 @@ data:
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "1 means a fresh local observation file was exposed; 0 means the reachable proxy found missing, stale or empty observations. No data means the optional scrape or freshness series is unavailable, including an offline workstation.",
+          "description": "1 means the publisher delivered a fresh local observation file; 0 means the running publisher found missing, stale or invalid observations. A gap after three minutes means publication is unavailable, including an offline workstation or network outage.",
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -2101,7 +2101,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "local_inference_observations_fresh",
+              "expr": "local_inference_observations_fresh and (time() - timestamp(local_inference_observations_fresh) <= 180)",
               "legendFormat": "{{instance}}",
               "datasource": {
                 "type": "prometheus",
