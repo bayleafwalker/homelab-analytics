@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import threading
 from collections import defaultdict
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
@@ -15,6 +17,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
     UploadRefused,
 )
+from packages.domains.finance.pipelines.almanac_marts import accounts_of_runs
 from packages.domains.finance.pipelines.bank_references import read_bank_references
 from packages.domains.finance.pipelines.own_numbers import read_own_number_payments
 from packages.pipelines.account_overlap import (
@@ -49,6 +52,7 @@ from packages.pipelines.runs_in_force import (
     taken_back_run_ids,
 )
 from packages.pipelines.stored_files import OriginalUnreadable
+from packages.shared.household_time import local_date
 from packages.storage.change_record import ChangeConflict, ChangeRecord, ChangeRequest
 from packages.storage.duckdb_store import WarehouseBusyError, WarehouseInUseError
 from packages.storage.run_metadata import IngestionRunRecord
@@ -74,7 +78,9 @@ class ImportChanges:
         transformation_service: Any,
         reporting_service: ReportingService | None,
         unfinished_imports: UnfinishedImports,
+        household_timezone: ZoneInfo,
     ) -> None:
+        self._zone = household_timezone
         self._service = service
         self._runs = service.metadata_repository
         self._transformation = transformation_service
@@ -139,7 +145,14 @@ class ImportChanges:
         self.settle()
         return {
             "file_name": run.file_name,
-            **preview_import_change(self._transformation, self._runs, run_id, in_force=in_force),
+            **preview_import_change(
+                self._transformation,
+                self._runs,
+                run_id,
+                in_force=in_force,
+                zone=self._zone,
+                today=local_date(datetime.now(UTC), self._zone),
+            ),
         }
 
     def _changeable(self, run_id: str) -> IngestionRunRecord:
@@ -367,11 +380,25 @@ class ImportChanges:
         except (KeyError, WarehouseBusyError):
             return None  # The page is worth showing without it.
 
+    def _accounts_of_runs(self) -> dict[str, list[str]]:
+        if self._transformation is None:
+            return {}
+        try:
+            return run_on_warehouse(
+                self._transformation,
+                "almanac.accounts_of_runs",
+                accounts_of_runs,
+                write=False,
+            )
+        except WarehouseBusyError:
+            return {}  # History is worth showing without them.
+
     def history(self) -> list[dict[str, Any]]:
         """What was done with files, newest first."""
         changes: dict[str, list[ChangeRecord]] = defaultdict(list)
         for change in self._runs.list_changes(IMPORT):
             changes[change.target_id].append(change)
+        accounts = self._accounts_of_runs()
         entries = []
         for run in self._runs.list_runs():
             if not run.passed or not (
@@ -401,6 +428,7 @@ class ImportChanges:
                         "run_id": run.run_id,
                         "note": uncounted_outcome(reason)["messages"][0] if reason else None,
                         "file_name": run.file_name,
+                        "accounts": accounts.get(run.run_id, []),
                         "dataset_name": run.dataset_name,
                         # Only the newest line of an import offers a change.
                         "can_take_back": number == len(shown) - 1 and described["can_take_back"],

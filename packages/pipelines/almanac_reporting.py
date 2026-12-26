@@ -36,6 +36,16 @@ def read_household(
     metadata_repository: RunMetadataStore,
     zone: ZoneInfo,
 ) -> Household:
+    return household_of(
+        _published(reporting_service.get_account_coverage), metadata_repository, zone
+    )
+
+
+def household_of(
+    coverage_rows: Iterable[dict[str, Any]],
+    metadata_repository: RunMetadataStore,
+    zone: ZoneInfo,
+) -> Household:
     held = [
         Held(
             row["run_id"],
@@ -46,7 +56,7 @@ def read_household(
             row["currency"],
             bool(row["has_outgoing"]),
         )
-        for row in _published(reporting_service.get_account_coverage)
+        for row in coverage_rows
     ]
     run_ids = {item.run_id for item in held if item.run_id}
     return Household(held, _file_names(metadata_repository, run_ids, zone))

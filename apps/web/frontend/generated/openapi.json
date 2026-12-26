@@ -7907,6 +7907,45 @@
         "title": "HouseholdOverviewSnapshotRow",
         "type": "object"
       },
+      "ImportChangeDayModel": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "in_after": {
+            "title": "In After",
+            "type": "string"
+          },
+          "in_before": {
+            "title": "In Before",
+            "type": "string"
+          },
+          "out_after": {
+            "title": "Out After",
+            "type": "string"
+          },
+          "out_before": {
+            "title": "Out Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "currency",
+          "in_before",
+          "in_after",
+          "out_before",
+          "out_after"
+        ],
+        "title": "ImportChangeDayModel",
+        "type": "object"
+      },
       "ImportChangeHeadlineModel": {
         "additionalProperties": false,
         "properties": {
@@ -8035,6 +8074,27 @@
       "ImportChangePreviewModel": {
         "additionalProperties": false,
         "properties": {
+          "accounts_added": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts Added",
+            "type": "array"
+          },
+          "accounts_gone": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts Gone",
+            "type": "array"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ImportChangeDayModel"
+            },
+            "title": "Days",
+            "type": "array"
+          },
           "file_name": {
             "title": "File Name",
             "type": "string"
@@ -8048,7 +8108,7 @@
           },
           "months": {
             "items": {
-              "$ref": "#/components/schemas/ImportChangeMonthModel"
+              "$ref": "#/components/schemas/ImportPreviewMonthModel"
             },
             "title": "Months",
             "type": "array"
@@ -8133,6 +8193,13 @@
       "ImportHistoryEntryModel": {
         "additionalProperties": false,
         "properties": {
+          "accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
           "action": {
             "enum": [
               "imported",
@@ -8232,12 +8299,82 @@
             },
             "title": "Entries",
             "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
           }
         },
         "required": [
-          "entries"
+          "entries",
+          "timezone"
         ],
         "title": "ImportHistoryModel",
+        "type": "object"
+      },
+      "ImportPreviewMonthModel": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "expense_after": {
+            "title": "Expense After",
+            "type": "string"
+          },
+          "expense_before": {
+            "title": "Expense Before",
+            "type": "string"
+          },
+          "income_after": {
+            "title": "Income After",
+            "type": "string"
+          },
+          "income_before": {
+            "title": "Income Before",
+            "type": "string"
+          },
+          "known_after": {
+            "title": "Known After",
+            "type": "boolean"
+          },
+          "known_before": {
+            "title": "Known Before",
+            "type": "boolean"
+          },
+          "missing_after": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing After",
+            "type": "array"
+          },
+          "missing_before": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Before",
+            "type": "array"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "currency",
+          "income_before",
+          "income_after",
+          "expense_before",
+          "expense_after",
+          "known_before",
+          "known_after",
+          "missing_before",
+          "missing_after"
+        ],
+        "title": "ImportPreviewMonthModel",
         "type": "object"
       },
       "ImportStateModel": {

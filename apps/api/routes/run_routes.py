@@ -59,6 +59,7 @@ def register_run_routes(
     serialize_run_detail: Callable[[IngestionRunRecord], dict[str, Any]],
     build_run_response: Callable[..., JSONResponse],
     publish_reporting: Callable[[PromotionResult | None], None],
+    household_timezone: str,
 ) -> None:
     @app.get("/runs")
     async def list_runs(
@@ -104,7 +105,7 @@ def register_run_routes(
     # Before /runs/{run_id}, which would take "changes" for an id.
     @app.get("/runs/changes", response_model=ImportHistoryModel)
     async def list_import_changes() -> dict[str, Any]:
-        return {"entries": import_changes.history()}
+        return {"entries": import_changes.history(), "timezone": household_timezone}
 
     @app.post("/runs/{run_id}/take-back", response_model=ImportChangeResultModel)
     async def take_back_import(

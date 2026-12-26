@@ -8,8 +8,13 @@ It repeats safely, so whatever stopped it, calling it again finishes the work.
 from __future__ import annotations
 
 from contextlib import suppress
+from datetime import date
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
+from packages.domains.finance.pipelines.almanac_coverage import knows_all, knows_any
+from packages.domains.finance.pipelines.almanac_figures import Household, month_bounds
+from packages.domains.finance.pipelines.almanac_marts import live_coverage, live_day_sums
 from packages.domains.finance.pipelines.own_numbers import answered_since, figures_seq
 from packages.domains.finance.pipelines.scenario_service import get_latest_transaction_run_id
 from packages.domains.finance.pipelines.subscription_models import (
@@ -28,6 +33,7 @@ from packages.domains.finance.pipelines.transaction_recompute import (
     write_import_mark,
 )
 from packages.pipelines.account_overlap import books_accounts
+from packages.pipelines.almanac_reporting import household_of
 from packages.pipelines.household_packages import (
     BUILTIN_TRANSFORMATION_PACKAGE_SPECS,
     get_builtin_transformation_package_spec,
@@ -279,6 +285,8 @@ def preview_import_change(
     run_id: str,
     *,
     in_force: bool,
+    zone: ZoneInfo,
+    today: date,
 ) -> dict[str, Any]:
     """Make the change in a transaction, read the result, and roll it back."""
     run = cast(Any, metadata_repository).get_run(run_id)
@@ -306,16 +314,40 @@ def preview_import_change(
                 for row in store.fetchall_dicts(f"SELECT * FROM {MART_MONTHLY_CASHFLOW_TABLE}")
             }
 
+        def calendar() -> tuple[Household, dict[tuple[date, str], tuple[Any, Any]]]:
+            household = household_of(
+                live_coverage(store), cast(Any, metadata_repository), zone
+            )
+            return household, live_day_sums(store)
+
         with suppress(_Undo), store.atomic():
             taken_back = import_state(metadata_repository).taken_back
             after_change = taken_back - {run_id} if in_force else taken_back | {run_id}
             rows_before, months_before = rows(), months()
+            calendar_before = calendar()
             recompute_transactions(store, {run_id}, after_change)
             # Not through the service: that would record confidence as well.
             service.publication_refresh_registry.refresh(service, (MART_MONTHLY_CASHFLOW_TABLE,))
             rows_after, months_after = rows(), months()
             nothing = (0, 0)
+            (before, days_before), (after, days_after) = calendar_before, calendar()
+            names = before.names | after.names
             result = {
+                "accounts_gone": sorted(names[key] for key in before.names.keys() - after.names),
+                "accounts_added": sorted(names[key] for key in after.names.keys() - before.names),
+                "days": [
+                    {
+                        "date": day.isoformat(),
+                        "currency": currency,
+                        "in_before": str(days_before.get((day, currency), nothing)[0]),
+                        "in_after": str(days_after.get((day, currency), nothing)[0]),
+                        "out_before": str(days_before.get((day, currency), nothing)[1]),
+                        "out_after": str(days_after.get((day, currency), nothing)[1]),
+                    }
+                    for day, currency in sorted(days_before.keys() | days_after.keys())
+                    if days_before.get((day, currency), nothing)
+                    != days_after.get((day, currency), nothing)
+                ],
                 "rows_changed": abs(rows_after - rows_before),
                 "rows_unchanged": min(rows_after, rows_before),
                 "months": [
@@ -326,6 +358,7 @@ def preview_import_change(
                         "income_after": str(months_after.get(key, nothing)[0]),
                         "expense_before": str(months_before.get(key, nothing)[1]),
                         "expense_after": str(months_after.get(key, nothing)[1]),
+                        **_known(before, after, key[0], today),
                     }
                     for key in sorted(months_before.keys() | months_after.keys())
                     if months_before.get(key) != months_after.get(key)
@@ -335,6 +368,25 @@ def preview_import_change(
         return result
 
     return on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
+
+
+def _known(before: Household, after: Household, month: str, today: date) -> dict[str, Any]:
+    """Whether a month is known at all before and after, and who is not all there."""
+    first, last = month_bounds(month)
+    until = max(first, min(last, today))
+
+    def missing(household: Household) -> list[str]:
+        return [a.name for a in household.accounts if not knows_all(a, first, until)]
+
+    def known(household: Household) -> bool:
+        return any(knows_any(a, first, until) for a in household.accounts)
+
+    return {
+        "known_before": known(before),
+        "known_after": known(after),
+        "missing_before": missing(before),
+        "missing_after": missing(after),
+    }
 
 
 #: The mart and the sum a person would look at first, for each kind.

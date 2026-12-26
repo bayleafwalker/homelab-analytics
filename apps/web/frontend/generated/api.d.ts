@@ -6570,6 +6570,21 @@ export interface components {
             /** Utility Cost Total */
             utility_cost_total: string | null;
         };
+        /** ImportChangeDayModel */
+        ImportChangeDayModel: {
+            /** Currency */
+            currency: string;
+            /** Date */
+            date: string;
+            /** In After */
+            in_after: string;
+            /** In Before */
+            in_before: string;
+            /** Out After */
+            out_after: string;
+            /** Out Before */
+            out_before: string;
+        };
         /** ImportChangeHeadlineModel */
         ImportChangeHeadlineModel: {
             /** After */
@@ -6614,12 +6629,18 @@ export interface components {
         };
         /** ImportChangePreviewModel */
         ImportChangePreviewModel: {
+            /** Accounts Added */
+            accounts_added?: string[];
+            /** Accounts Gone */
+            accounts_gone?: string[];
+            /** Days */
+            days?: components["schemas"]["ImportChangeDayModel"][];
             /** File Name */
             file_name: string;
             /** Headline */
             headline?: components["schemas"]["ImportChangeHeadlineModel"][];
             /** Months */
-            months: components["schemas"]["ImportChangeMonthModel"][];
+            months: components["schemas"]["ImportPreviewMonthModel"][];
             /** Rows Changed */
             rows_changed: number;
             /**
@@ -6647,6 +6668,8 @@ export interface components {
         };
         /** ImportHistoryEntryModel */
         ImportHistoryEntryModel: {
+            /** Accounts */
+            accounts?: string[];
             /**
              * Action
              * @enum {string}
@@ -6677,6 +6700,31 @@ export interface components {
         ImportHistoryModel: {
             /** Entries */
             entries: components["schemas"]["ImportHistoryEntryModel"][];
+            /** Timezone */
+            timezone: string;
+        };
+        /** ImportPreviewMonthModel */
+        ImportPreviewMonthModel: {
+            /** Currency */
+            currency: string;
+            /** Expense After */
+            expense_after: string;
+            /** Expense Before */
+            expense_before: string;
+            /** Income After */
+            income_after: string;
+            /** Income Before */
+            income_before: string;
+            /** Known After */
+            known_after: boolean;
+            /** Known Before */
+            known_before: boolean;
+            /** Missing After */
+            missing_after: string[];
+            /** Missing Before */
+            missing_before: string[];
+            /** Month */
+            month: string;
         };
         /** ImportStateModel */
         ImportStateModel: {

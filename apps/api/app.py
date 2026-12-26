@@ -726,6 +726,7 @@ def create_app(
         transformation_service=transformation_service,
         reporting_service=reporting_service,
         unfinished_imports=unfinished_imports,
+        household_timezone=household_zone(resolved_household_timezone),
     )
 
     def respond_finishing_saved(run, *, promotion=None):
@@ -776,6 +777,7 @@ def create_app(
         serialize_run_detail=serialize_run_detail,
         build_run_response=build_run_response,
         publish_reporting=publish_reporting,
+        household_timezone=str(resolved_household_timezone),
     )
     register_config_routes(
         app,
