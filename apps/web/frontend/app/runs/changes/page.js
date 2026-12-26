@@ -129,6 +129,11 @@ export default async function HistoryPage({ searchParams }) {
       <div>
         <h1>{t.historyTitle}</h1>
         <p className="lead">{t.historyLead}</p>
+        {own.failed ? (
+          <p className="alert" role="alert">
+            {t.answersUnread}
+          </p>
+        ) : null}
         {error ? (
           <p className="alert" role="alert">
             {t.ownError[error] || t.ownError.failed}
@@ -154,7 +159,7 @@ export default async function HistoryPage({ searchParams }) {
               )
             )}
           </ul>
-        ) : (
+        ) : own.failed ? null : (
           <>
             <h2>{t.historyEmpty}</h2>
             <p>{t.historyEmptyLead}</p>

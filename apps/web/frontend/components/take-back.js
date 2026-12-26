@@ -174,21 +174,21 @@ export function BlockedByNotice({ blockedBy, reason, canChange, bringingBack = f
   );
 }
 
-export function formatWhen(value) {
-  return new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+export function formatWhen(value, timeZone) {
+  return new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone });
 }
 
 /** Who imported it, took it back and brought it back. */
-export function ImportChangeList({ run }) {
+export function ImportChangeList({ run, timeZone }) {
   const changes = run?.changes || [];
   return (
     <ul className="stack compactStack" data-testid="import-changes">
       {changes[0]?.action === "imported" ? null : (
-        <li>Imported {formatWhen(run.created_at)}. Who did it was not kept then.</li>
+        <li>Imported {formatWhen(run.created_at, timeZone)}. Who did it was not kept then.</li>
       )}
       {changes.map((change) => (
         <li key={change.seq}>
-          {ACTIONS[change.action]} {formatWhen(change.at)} by {change.actor}
+          {ACTIONS[change.action]} {formatWhen(change.at, timeZone)} by {change.actor}
           {change.reason ? `: ${change.reason}` : ""}
         </li>
       ))}

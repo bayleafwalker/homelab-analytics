@@ -14,6 +14,7 @@ import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
 import {
   getBlockingRun,
   getCurrentUser,
+  getImportHistory,
   getPublicationAudit,
   getRun,
   getSourceLineage,
@@ -79,6 +80,8 @@ export default async function RunDetailPage({ params, searchParams }) {
   const notice = noticeCopy(searchParams?.notice);
   const error = errorCopy(searchParams?.error);
   const contextRows = contextEntries(run.context);
+  // The household clock, so this page and History give the same times.
+  const timeZone = (await getImportHistory().catch(() => null))?.timezone;
   const retrySupported = Boolean(run.recovery?.retry_supported);
   const canChange = user.role !== "reader";
   const canRetry = retrySupported && canChange && !run.taken_back && !run.file_unreadable;
@@ -204,7 +207,7 @@ export default async function RunDetailPage({ params, searchParams }) {
                 <h2>What was done with this file</h2>
               </div>
             </div>
-            <ImportChangeList run={run} />
+            <ImportChangeList run={run} timeZone={timeZone} />
             {run.can_take_back || run.can_bring_back ? null : (
               <div className="muted">This kind of import can&apos;t be taken back yet.</div>
             )}

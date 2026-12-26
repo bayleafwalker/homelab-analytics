@@ -16,7 +16,7 @@ const { renderToStaticMarkup } = req("react-dom/server");
 const Link = ({ href, children, scroll, replace, prefetch, ...rest }) =>
   React.createElement("a", { href, ...rest }, children);
 
-function load(rel) {
+function load(rel, stubs = {}) {
   const filename = path.join(FRONTEND, rel);
   const { outputFiles } = esbuild.buildSync({
     entryPoints: [filename],
@@ -27,12 +27,13 @@ function load(rel) {
     platform: "node",
     jsx: "automatic",
     loader: { ".js": "jsx" },
-    external: ["react", "react/*", "next/*"]
+    external: ["react", "react/*", "next/*", ...Object.keys(stubs)]
   });
   const mod = new Module(filename, module);
   const original = Module._load;
   Module._load = function (request, parent, isMain) {
     if (parent === mod && request === "next/link") return { __esModule: true, default: Link };
+    if (parent === mod && request in stubs) return stubs[request];
     if (parent === mod && request.startsWith("react")) return req(request);
     return original.call(this, request, parent, isMain);
   };
@@ -150,4 +151,82 @@ test("a month nothing will be known about reads not known, never zero", () => {
 test("the picture hatches the share that is the file's", () => {
   const days = [{ date: "2026-12-01", currency: "EUR", in_before: "4", in_after: "0", out_before: "30", out_after: "20" }];
   assert.deepEqual(withFileRows(view, days, "EUR", false).parts, { "2026-12-01": { in: 4, out: 10 } });
+});
+
+test("an account that joins or leaves is not also said to be incomplete", () => {
+  const month = { missing_before: [], missing_after: ["Daily", "Card"] };
+  assert.deepEqual(newlyMissing(month, ["Daily"]), ["Card"]);
+});
+
+const shell = { AlmanacShell: ({ children }) => children };
+const accounts = [{ name: "Current", periods: [{ from: "2026-12-01", to: "2026-12-02", basis: "rows" }] }];
+const unread = { questions: [], answers: [], failed: true };
+
+async function page(rel, backend, props = { searchParams: {} }) {
+  const mod = load(rel, {
+    "next/navigation": { redirect: (to) => assert.fail(`redirected to ${to}`) },
+    "@/components/almanac/shell": shell,
+    "@/lib/backend": {
+      getCurrentUser: async () => ({ role: "admin" }),
+      getOwnAccounts: async () => ({ questions: [], answers: [] }),
+      ...backend
+    }
+  });
+  return renderToStaticMarkup(await mod.default(props));
+}
+
+test("the endpoint's code is told apart from any other failure", () => {
+  const { almanacFailure } = load("lib/almanac/read.js");
+  assert.equal(almanacFailure(503, { code: "calendar_updating" }), "updating");
+  assert.equal(almanacFailure(503, { detail: { code: "calendar_updating" } }), "updating");
+  assert.equal(almanacFailure(503, { detail: "x" }), "failed");
+  assert.equal(almanacFailure(500, null), "failed");
+});
+
+test("Now shows a sentence and no figures while the calendar is updated or can't be read", async () => {
+  for (const [failed, words] of [["updating", /The calendar is being updated\. Reload in a moment\./], ["failed", /The calendar couldn(&#x27;|')t be loaded/]]) {
+    const html = await page("app/page.js", { getAlmanacMonth: async () => ({ view: null, failed }) });
+    assert.match(html, words);
+    assert.match(html, /<h1/);
+    assert.doesNotMatch(html, /<table|€|class="sq/);
+  }
+  const later = await page("app/page.js", {
+    getAlmanacMonth: async () => ({ view: { ...view, accounts, currencies: ["EUR"] }, failed: null }),
+    getAlmanacDay: async () => ({ day: null, failed: "updating" })
+  });
+  assert.match(later, /being updated/);
+  assert.doesNotMatch(later, /<table|€/);
+});
+
+test("the newest day with bookings reads as partly known when its file was loaded that day", () => {
+  const figures = { EUR: { in: "0", out: "12", moves: 0, moves_in: "0", moves_out: "0", rows: 1 } };
+  const loaded = { ...view, days: [day("2026-12-01", "some", { figures, missing: [missing("Current")] })] };
+  const html = render(Calendar, { t: en, view: loaded, currency: "EUR" });
+  assert.match(html, /<td class="some/);
+  assert.doesNotMatch(html, /<td class="all/);
+});
+
+test("a month that rests on a last row says so", () => {
+  const known = knownBetween([{ from: "2026-07-01", to: "2026-10-31", basis: "rows" }], "2026-10-01", "2026-10-31");
+  assert.equal(known.endsOnRow, true);
+  const stated = knownBetween([{ from: "2026-07-01", to: "2026-10-31", basis: "stated" }], "2026-10-01", "2026-10-31");
+  assert.equal(stated.endsOnRow, false);
+});
+
+test("History and Now say when the answers about accounts couldn't be read", async () => {
+  const history = await page("app/runs/changes/page.js", {
+    getOwnAccounts: async () => unread,
+    getImportHistory: async () => ({ entries: [], timezone: "UTC" })
+  });
+  assert.match(history, /role="alert"[^>]*>Your answers about accounts couldn(&#x27;|')t be loaded/);
+  assert.doesNotMatch(history, /Nothing has happened yet/);
+  const now = await page("app/page.js", {
+    getOwnAccounts: async () => unread,
+    getAlmanacMonth: async () => ({ view: { ...view, accounts: [] }, failed: null })
+  });
+  assert.match(now, /Questions about your accounts couldn(&#x27;|')t be loaded/);
+});
+
+test("Finnish sentences about a last row end once", () => {
+  assert.equal(fi.accountTo("Koti", fi.dayShort("2026-12-18"), true), "Koti: tiedossa viimeiseen riviin, 18.12., asti.");
 });

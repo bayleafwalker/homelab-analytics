@@ -168,6 +168,11 @@ const en = {
     gone: "There is no question about this payment any more.",
     failed: "It could not be saved. Try again."
   },
+  otherMonths: (n) => (n === 1 ? "1 other month changed too" : `${n} other months changed too`),
+  updating: "The calendar is being updated. Reload in a moment.",
+  unread: "The calendar couldn't be loaded. Reload to try again.",
+  answersUnread: "Your answers about accounts couldn't be loaded, so they are not listed. Reload to try again.",
+  questionsUnread: "Questions about your accounts couldn't be loaded. Reload to try again.",
   historyEmpty: "Nothing has happened yet",
   historyEmptyLead: "Each file and answer gets a line here.",
   allRuns: "All runs, also refused files",
@@ -284,7 +289,7 @@ const fi = {
   accountWhole: (name) => `${name}: koko kuukausi tiedossa.`,
   accountToToday: (name) => `${name}: tiedossa tähän päivään asti.`,
   accountFrom: (name, from) => `${name}: tiedossa ${from} alkaen.`,
-  accountTo: (name, to, rows) => `${name}: tiedossa ${rows ? "viimeiseen riviin asti, " : ""}${to}${rows ? "" : " asti"}.`,
+  accountTo: (name, to, rows) => `${name}: tiedossa ${rows ? `viimeiseen riviin, ${to}, asti` : `${to} asti`}.`,
   accountBetween: (name, from, to, rows) => `${name}: tiedossa ${from} alkaen ${rows ? `viimeiseen riviin, ${to}, asti` : `${to} asti`}.`,
   accountNone: (name, month, to, rows) =>
     `${name}: ${inMonth(month)} ei mitään${to ? `, tiedossa ${rows ? `viimeiseen riviin, ${to}, asti` : `${to} asti`}` : ""}.`,
@@ -361,6 +366,11 @@ const fi = {
     gone: "Tästä maksusta ei ole enää kysymystä.",
     failed: "Tallennus ei onnistunut. Yritä uudelleen."
   },
+  otherMonths: (n) => (n === 1 ? "Myös 1 muu kuukausi muuttui" : `Myös ${n} muuta kuukautta muuttui`),
+  updating: "Kalenteria päivitetään. Lataa sivu hetken päästä uudelleen.",
+  unread: "Kalenteria ei voitu ladata. Yritä lataamalla sivu uudelleen.",
+  answersUnread: "Vastauksiasi tileistä ei voitu ladata, joten niitä ei näy luettelossa. Lataa sivu uudelleen.",
+  questionsUnread: "Tilejäsi koskevia kysymyksiä ei voitu ladata. Lataa sivu uudelleen.",
   historyEmpty: "Mitään ei ole vielä tapahtunut",
   historyEmptyLead: "Jokainen tiedosto ja vastaus saa tähän oman rivin.",
   allRuns: "Kaikki ajot, myös hylätyt tiedostot",
@@ -375,7 +385,7 @@ const fi = {
   details: "Lisätiedot",
   takeBack: "Peru tuonti",
   bringBack: "Palauta",
-  takeBackThe: "Peru…",
+  takeBackThe: "Peru tuonti…",
   bringBackThe: "Palauta…",
 
   changeTitle: (takeBack, file) => `${takeBack ? "Peru tuonti" : "Palauta"}: ${file}`,

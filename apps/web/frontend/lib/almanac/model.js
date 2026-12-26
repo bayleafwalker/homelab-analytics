@@ -57,5 +57,7 @@ export function knownBetween(periods, first, until) {
     rows: period.basis === "rows"
   }));
   const whole = parts.length === 1 && !parts[0].from && !parts[0].to;
-  return { state: whole ? "whole" : "part", parts };
+  // Known to the very end, but only because the file's last row is there.
+  const endsOnRow = whole && inside[0].to === until && inside[0].basis === "rows";
+  return { state: whole ? "whole" : "part", parts, endsOnRow };
 }

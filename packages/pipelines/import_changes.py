@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from contextlib import suppress
 from datetime import date
+from types import SimpleNamespace
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from packages.domains.finance.pipelines.almanac_coverage import knows_all, knows_any
 from packages.domains.finance.pipelines.almanac_figures import Household, month_bounds
-from packages.domains.finance.pipelines.almanac_marts import live_coverage, live_day_sums
+from packages.domains.finance.pipelines.almanac_live import live_coverage, live_day_sums
 from packages.domains.finance.pipelines.own_numbers import answered_since, figures_seq
 from packages.domains.finance.pipelines.scenario_service import get_latest_transaction_run_id
 from packages.domains.finance.pipelines.subscription_models import (
@@ -33,7 +34,7 @@ from packages.domains.finance.pipelines.transaction_recompute import (
     write_import_mark,
 )
 from packages.pipelines.account_overlap import books_accounts
-from packages.pipelines.almanac_reporting import household_of
+from packages.pipelines.almanac_reporting import read_household
 from packages.pipelines.household_packages import (
     BUILTIN_TRANSFORMATION_PACKAGE_SPECS,
     get_builtin_transformation_package_spec,
@@ -315,9 +316,8 @@ def preview_import_change(
             }
 
         def calendar() -> tuple[Household, dict[tuple[date, str], tuple[Any, Any]]]:
-            household = household_of(
-                live_coverage(store), cast(Any, metadata_repository), zone
-            )
+            live = SimpleNamespace(get_account_coverage=lambda: live_coverage(store))
+            household = read_household(cast(Any, live), cast(Any, metadata_repository), zone)
             return household, live_day_sums(store)
 
         with suppress(_Undo), store.atomic():

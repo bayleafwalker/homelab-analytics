@@ -2,6 +2,7 @@ import createClient, { type MaybeOptionalInit } from "openapi-fetch";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { almanacFailure } from "./almanac/read";
 import { noteUnpublished, unpublishedPublication } from "./unpublished";
 
 import type {
@@ -590,11 +591,15 @@ export async function getRun(runId: PathValue<"/runs/{run_id}", "run_id">) {
 // The questions and answers about account numbers. A page is worth showing
 // without them, so a failure is an empty list.
 export async function getOwnAccounts() {
-  const { response, data } = await backendJsonRequest("get", "/own-accounts", {
+  const read = await backendJsonRequest("get", "/own-accounts", {
     cookieHeader: cookies().toString()
-  });
-  const found = response.ok ? data : null;
-  return { questions: found?.questions ?? [], answers: found?.answers ?? [] };
+  }).catch(() => null);
+  const found = read?.response.ok ? read.data : null;
+  return {
+    questions: found?.questions ?? [],
+    answers: found?.answers ?? [],
+    failed: !found
+  };
 }
 
 // The months "yes" would change, or null.
@@ -852,16 +857,37 @@ export async function getMonthlyCashflow() {
 }
 
 // The calendar. Its endpoints read nothing-published as nothing known.
+// The calendar says why it has nothing, and is never shown empty instead.
 export async function getAlmanacMonth(month?: string) {
-  const payload = await backendGet("/reports/almanac/month", {
-    params: { query: definedValues({ month }) }
-  });
-  return payload as NonNullable<typeof payload>;
+  try {
+    const { response, data, error } = await backendJsonRequest("get", "/reports/almanac/month", {
+      cookieHeader: cookies().toString(),
+      params: { query: definedValues({ month }) }
+    });
+    if (response.ok && data) return { view: data, failed: null };
+    if (response.status !== 401) {
+      return { view: null, failed: almanacFailure(response.status, error) };
+    }
+  } catch {
+    return { view: null, failed: "failed" as const };
+  }
+  redirect("/login");
 }
 
 export async function getAlmanacDay(date: string) {
-  const payload = await backendGet("/reports/almanac/day", { params: { query: { date } } });
-  return payload as NonNullable<typeof payload>;
+  try {
+    const { response, data, error } = await backendJsonRequest("get", "/reports/almanac/day", {
+      cookieHeader: cookies().toString(),
+      params: { query: { date } }
+    });
+    if (response.ok && data) return { day: data, failed: null };
+    if (response.status !== 401) {
+      return { day: null, failed: almanacFailure(response.status, error) };
+    }
+  } catch {
+    return { day: null, failed: "failed" as const };
+  }
+  redirect("/login");
 }
 
 export async function getPublicationContracts() {

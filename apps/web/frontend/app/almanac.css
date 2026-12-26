@@ -256,3 +256,9 @@ html:has(.alm){scroll-padding:var(--s3) 0}
 .alm .ghostButton{background:var(--sheet);border:1.5px solid var(--edge);color:var(--act)}
 .alm .acts{margin-top:var(--s3)}
 .alm .pale .sq:not(:has(.doubt)),.alm .pale .move{opacity:.35}.alm .pale .key .sq{opacity:1}
+.alm .chg{width:100%;border-collapse:collapse}
+.alm .chg th,.alm .chg td{padding:.45rem .5rem .45rem 0;border-top:var(--hair) solid var(--line)}
+.alm .chg thead th{border:0;color:var(--soft)}
+.alm .chg .n{text-align:right;padding:.45rem 0 .45rem .5rem}
+.alm .chg .n{white-space:nowrap}
+@media (max-width:400px){.alm .chg{font-size:var(--t-small)}}

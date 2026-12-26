@@ -19,7 +19,8 @@ export function ChangePicture({ t, view, currency, parts, fresh, caption }) {
  */
 export function ChangeTable({ t, preview }) {
   const rows = [
-    ...preview.months.flatMap((month) =>
+    // Newest month first: the one people ask about.
+    ...[...preview.months].reverse().flatMap((month) =>
       ["income", "expense"]
         .map((kind) => ({
           key: `${month.month}-${month.currency}-${kind}`,

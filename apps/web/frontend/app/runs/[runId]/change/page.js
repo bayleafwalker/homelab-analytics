@@ -33,13 +33,18 @@ export default async function ImportChangePage({ params, searchParams }) {
   const blockedBy = await getBlockingRun(blockedByRunId);
   const imported = history.entries.filter((entry) => entry.run_id === run.run_id).at(-1);
 
+  // The figures come with the preview; only the picture needs the calendar.
   let picture = null;
+  let calendarFailed = null;
   if (preview?.days?.length) {
     const today = await getAlmanacMonth();
-    const month = pictureMonth(preview.days, today.today.slice(0, 7));
-    const view = month === today.month ? today : await getAlmanacMonth(month);
-    const currency = (preview.days.find((day) => day.date.startsWith(month)) || preview.days[0]).currency;
-    picture = { currency, ...withFileRows(view, preview.days, currency, !takeBack) };
+    const month = today.view && pictureMonth(preview.days, today.view.today.slice(0, 7));
+    const read = !today.view || month === today.view.month ? today : await getAlmanacMonth(month);
+    calendarFailed = read.failed;
+    if (read.view) {
+      const currency = (preview.days.find((day) => day.date.startsWith(month)) || preview.days[0]).currency;
+      picture = { currency, ...withFileRows(read.view, preview.days, currency, !takeBack) };
+    }
   }
   const gone = preview?.accounts_gone || [];
   const added = preview?.accounts_added || [];
@@ -96,6 +101,7 @@ export default async function ImportChangePage({ params, searchParams }) {
             />
           </div>
         ) : null}
+        {calendarFailed ? <p>{calendarFailed === "updating" ? t.updating : t.unread}</p> : null}
         <div className={`two${picture ? "" : " one"}`}>
           {picture ? (
             <ChangePicture
@@ -124,7 +130,7 @@ export default async function ImportChangePage({ params, searchParams }) {
                 ) : null}
                 {added.length ? <p>{t.joins(added)}</p> : null}
                 {preview.months.map((month) => {
-                  const names = newlyMissing(month, gone);
+                  const names = newlyMissing(month, [...gone, ...added]);
                   return names.length ? (
                     <p key={`${month.month}-${month.currency}`}>{t.notAll(t.monthYear(month.month), names)}</p>
                   ) : null;

@@ -17,7 +17,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
     UploadRefused,
 )
-from packages.domains.finance.pipelines.almanac_marts import accounts_of_runs
+from packages.domains.finance.pipelines.almanac_live import accounts_of_runs
 from packages.domains.finance.pipelines.bank_references import read_bank_references
 from packages.domains.finance.pipelines.own_numbers import read_own_number_payments
 from packages.pipelines.account_overlap import (

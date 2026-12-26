@@ -17,8 +17,8 @@ const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** The month asked for, never past today. */
 async function monthView(asked) {
-  const view = await getAlmanacMonth(MONTH_RE.test(asked || "") ? asked : undefined);
-  return view.month > view.today.slice(0, 7) ? getAlmanacMonth() : view;
+  const read = await getAlmanacMonth(MONTH_RE.test(asked || "") ? asked : undefined);
+  return read.view?.month > read.view?.today.slice(0, 7) ? getAlmanacMonth() : read;
 }
 
 function accountLine(t, account, view) {
@@ -26,6 +26,7 @@ function accountLine(t, account, view) {
   const last = lastOfMonth(view.month);
   const until = view.today < last ? view.today : last;
   const known = knownBetween(account.periods, first, until);
+  if (known.endsOnRow) return t.accountTo(account.name, t.dayShort(until), true);
   if (known.state === "whole") {
     return until === last ? t.accountWhole(account.name) : t.accountToToday(account.name);
   }
@@ -121,7 +122,21 @@ export default async function NowPage({ searchParams }) {
   if (searchParams?.asof) redirect(`/overview?asof=${encodeURIComponent(searchParams.asof)}`);
   const { t, href, asked } = textsFor(searchParams);
   const user = await getCurrentUser();
-  const [view, own] = await Promise.all([monthView(searchParams?.month), getOwnAccounts()]);
+  const [read, own] = await Promise.all([monthView(searchParams?.month), getOwnAccounts()]);
+  const unread = (failed) => (
+    <AlmanacShell user={user} t={t} href={href} current="now">
+      <div className="mhead">
+        <div>
+          <h1 className="sr">{t.nav.now}</h1>
+          <p className="lead" role="status">
+            {failed === "updating" ? t.updating : t.unread}
+          </p>
+        </div>
+      </div>
+    </AlmanacShell>
+  );
+  if (read.failed) return unread(read.failed);
+  const { view } = read;
   const thisMonth = view.today.slice(0, 7);
   const current = view.month === thisMonth;
 
@@ -152,7 +167,7 @@ export default async function NowPage({ searchParams }) {
               <Calendar t={t} view={view} />
               <CalendarKey t={t} view={view} />
             </div>
-            <Questions t={t} questions={own.questions} canAnswer={hasRequiredRole(user, "operator")} />
+            <Questions t={t} questions={own.questions} failed={own.failed} canAnswer={hasRequiredRole(user, "operator")} />
           </div>
         </div>
       </AlmanacShell>
@@ -173,7 +188,8 @@ export default async function NowPage({ searchParams }) {
   const chosen = view.days.some((day) => day.date === wanted)
     ? wanted
     : withMoney.at(-1)?.date || (current ? view.today : `${view.month}-01`);
-  const day = await getAlmanacDay(chosen);
+  const { day, failed } = await getAlmanacDay(chosen);
+  if (failed) return unread(failed);
   const firstMonth = view.accounts
     .flatMap((account) => account.periods.map((period) => period.from.slice(0, 7)))
     .sort()[0];
@@ -236,7 +252,7 @@ export default async function NowPage({ searchParams }) {
               <DayPanel t={t} day={day} accounts={view.accounts} />
             </div>
             <div className="o4">
-              <Questions t={t} questions={own.questions} canAnswer={hasRequiredRole(user, "operator")} />
+              <Questions t={t} questions={own.questions} failed={own.failed} canAnswer={hasRequiredRole(user, "operator")} />
             </div>
           </div>
         </div>

@@ -27,17 +27,19 @@ export default async function ImportChangedPage({ params, searchParams }) {
   const reverse = canChange
     ? (await getImportChangePreview(params.runId, takenBack ? "bring-back" : "take-back")).preview
     : null;
-  const thisMonth = today.today.slice(0, 7);
-  const month = pictureMonth(reverse?.days || [], thisMonth);
-  const view = month === today.month ? today : await getAlmanacMonth(month);
+  const thisMonth = today.view?.today.slice(0, 7);
+  const month = pictureMonth(reverse?.days || [], thisMonth || reverse?.months?.at(-1)?.month);
+  const read = !today.view || month === today.view.month ? today : await getAlmanacMonth(month);
+  const view = read.view;
   const currency =
     reverse?.days?.find((day) => day.date.startsWith(month))?.currency ||
-    (view.currencies.includes("EUR") ? "EUR" : view.currencies[0]);
+    (view?.currencies.includes("EUR") ? "EUR" : view?.currencies[0]);
 
-  // Accounts of this file that the calendar no longer checks.
+  // Accounts that left the calendar with this change, or came back to it.
   const listed = history.entries.find((entry) => entry.run_id === run.run_id)?.accounts || [];
-  const shown = new Set(view.accounts.map((account) => account.name.toLowerCase()));
-  const gone = takenBack ? listed.filter((name) => !shown.has(name.toLowerCase())) : [];
+  const shown = view && new Set(view.accounts.map((account) => account.name.toLowerCase()));
+  const unseen = shown ? listed.filter((name) => !shown.has(name.toLowerCase())) : [];
+  const gone = takenBack ? (reverse?.accounts_added ?? unseen) : [];
   const joined = takenBack ? [] : reverse?.accounts_gone || [];
 
   const changed = (reverse?.months || []).map((row) => ({
@@ -46,6 +48,7 @@ export default async function ImportChangedPage({ params, searchParams }) {
         now: row.known_before ? [row.income_before, row.expense_before] : null,
     was: row.known_after ? [row.income_after, row.expense_after] : null
   }));
+  const others = changed.filter((row) => row.month !== month).reverse();
   const say = (row) => {
     const money = (value) => t.money(value, row.currency);
     return (
@@ -58,7 +61,7 @@ export default async function ImportChangedPage({ params, searchParams }) {
     );
   };
   const picture =
-    !takenBack && reverse?.days?.length ? withFileRows(view, reverse.days, currency, false) : null;
+    view && !takenBack && reverse?.days?.length ? withFileRows(view, reverse.days, currency, false) : null;
 
   return (
     <AlmanacShell user={user} t={t} href={href} current="history">
@@ -66,10 +69,11 @@ export default async function ImportChangedPage({ params, searchParams }) {
         <h1>{takenBack ? t.takenBackTitle : t.broughtBackTitle}</h1>
       </div>
       <div className="sheet">
-        <div className={`two${view.accounts.length ? "" : " one"}`}>
+        {read.failed ? <p>{read.failed === "updating" ? t.updating : t.unread}</p> : null}
+        <div className={`two${view?.accounts.length ? "" : " one"}`}>
           {picture ? (
             <ChangePicture t={t} view={picture.view} currency={currency} parts={picture.parts} fresh />
-          ) : view.accounts.length ? (
+          ) : view?.accounts.length ? (
             <figure>
               <Calendar t={t} view={view} currency={currency} />
               <CalendarKey t={t} view={view} currency={currency} />
@@ -79,7 +83,19 @@ export default async function ImportChangedPage({ params, searchParams }) {
             <p>
               <b>{takenBack ? t.noLonger(run.file_name) : t.again(run.file_name)}</b>
             </p>
-            {searchParams?.later ? <p>{t.follows}</p> : changed.map(say)}
+            {searchParams?.later ? (
+              <p>{t.follows}</p>
+            ) : (
+              <>
+                {changed.filter((row) => row.month === month).map(say)}
+                {others.length ? (
+                  <details>
+                    <summary>{t.otherMonths(new Set(others.map((row) => row.month)).size)}</summary>
+                    {others.map(say)}
+                  </details>
+                ) : null}
+              </>
+            )}
             {gone.length ? <p>{t.left(gone)}</p> : null}
             {joined.length ? <p>{t.joins(joined)}</p> : null}
             {takenBack && !run.file_unreadable ? <p>{t.keptInHistory}</p> : null}

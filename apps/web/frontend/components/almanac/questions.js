@@ -4,7 +4,8 @@ import React from "react";
 import { AnswerForm, confirmHref } from "@/components/own-accounts";
 
 /** The open own-account questions, answered by the routes /review uses. */
-export function Questions({ t, questions, canAnswer }) {
+export function Questions({ t, questions, canAnswer, failed }) {
+  if (failed) return <p className="alert">{t.questionsUnread}</p>;
   if (!questions.length) return null;
   return (
     <section aria-labelledby="questions">
