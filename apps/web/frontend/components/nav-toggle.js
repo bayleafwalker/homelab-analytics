@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 
 // Narrow-screen menu button for the shell rail. The rail is always rendered;
 // below the rail breakpoint CSS hides it unless data-open="true".
-export function NavToggle({ controls }) {
+export function NavToggle({ controls, words }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function NavToggle({ controls }) {
       aria-controls={controls}
       onClick={() => setOpen((value) => !value)}
     >
-      {open ? "Close menu" : "Menu"}
+      {open ? words?.close || "Close menu" : words?.open || "Menu"}
     </button>
   );
 }

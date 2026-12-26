@@ -1,270 +1,752 @@
-/* The Almanac pages. Colours and sizes are in almanac-tokens.css. */
-body:has(.alm){margin:0;background:var(--wall)}
-.alm th,.alm td{padding:0;border:0;text-align:left;vertical-align:top;font-size:inherit;font-weight:inherit;letter-spacing:normal;text-transform:none;color:inherit}
-.alm{min-height:100vh;display:flex;flex-direction:column}
-.alm *{box-sizing:border-box}
-html:has(.alm){scroll-padding:var(--s3) 0}
-.alm{margin:0;background:var(--wall);color:var(--ink);font:var(--normal) var(--t-text)/var(--lead) var(--font);font-feature-settings:var(--dates);overflow-wrap:anywhere;min-height:100vh;display:flex;flex-direction:column}
-.alm h1,.alm h2,.alm h3{line-height:1.2;margin:0;font-weight:var(--bold);text-wrap:balance}
-.alm h1{font-size:var(--t-h1)}
-.alm h2{font-size:var(--t-h2)}
-.alm h3{font-size:var(--t-text)}
-.alm p,.alm ul,.alm ol,.alm table,.alm figure{margin:0}
-.alm p{max-width:62ch}
-.alm a{color:var(--act);text-underline-offset:.2em}
-.alm abbr{text-decoration:none}
-.alm :focus-visible{outline:3px solid var(--act);outline-offset:3px}
-.alm main:focus,.alm h1:focus,.alm h2:focus{outline:none}
-.alm .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.alm .skip{position:absolute;left:-99rem;background:var(--sheet);padding:var(--s2) var(--s3);z-index:9}
-.alm .skip:focus{left:var(--s2);top:var(--s2)}
-.alm .soft{color:var(--soft)}
-.alm .bad{color:var(--red)}
-.alm .mt{margin-top:var(--s3)}
-.alm .lead{max-width:48ch}
-.alm .num,.alm .months td,.alm .amts,.alm .big{font-feature-settings:var(--amount)}
-.alm .num{white-space:nowrap}
-.alm .button,.alm button,.alm select,.alm input,.alm textarea{font:inherit;font-feature-settings:inherit;color:inherit;min-height:var(--tap);border-radius:0;border:1.5px solid var(--edge);background:var(--sheet);padding:.45rem .9rem;max-width:100%}
-.alm .button,.alm button{display:inline-flex;align-items:center;justify-content:center;font-weight:var(--semi);color:var(--act);text-decoration:none;cursor:pointer;text-align:center}
-.alm .primary{background:var(--act);border-color:var(--act);color:var(--on-act)}
-.alm .button:hover,.alm button:hover{text-decoration:underline}
-.alm button.link,.alm .tl{border:0;background:none;padding:.6rem 0;text-decoration:underline;text-underline-offset:.2em;font-weight:var(--semi)}
-.alm .row{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
-.alm .vst>*+*{margin-top:var(--s2)}
-.alm .top{background:var(--bar);color:var(--on-bar);display:flex;align-items:center;gap:var(--s3);padding-inline:max(var(--pad),calc((100% - var(--page))/2))}
-.alm .kname{color:inherit;font-weight:var(--bold);font-size:var(--t-h1);text-decoration:none;min-height:var(--tap);display:flex;align-items:center}
-.alm .nav{display:flex;flex:1}
-.alm .nav a{color:inherit;text-decoration:none;padding:.7rem 1rem;min-height:var(--tap)}
-.alm .nav a:hover{text-decoration:underline}
-.alm .nav a[aria-current]{background:var(--wall);color:var(--ink);font-weight:var(--bold)}
-.alm .top :focus-visible{outline-color:var(--on-bar);outline-offset:-5px}
-.alm .nav a[aria-current]:focus-visible{outline-color:var(--ink)}
-.alm .top .bring{background:var(--on-bar);border-color:var(--on-bar);color:var(--bar);margin-block:2px}
-.alm .top .bring:focus-visible{outline-color:var(--bar)}
-.alm .past{background:var(--ink);color:var(--wall);padding:var(--s2) max(var(--pad),calc((100% - var(--page))/2));display:flex;flex-wrap:wrap;gap:var(--s2) var(--s3);align-items:center}
-.alm .past :focus-visible{outline-color:var(--wall)}
-.alm main{flex:1;width:100%;padding:var(--s4) max(var(--pad),calc((100% - var(--page))/2)) var(--s5)}
-.alm .head>*+*{margin-top:var(--s1)}
-.alm .head>.alert,.alm .head>.trust{margin-top:var(--s3)}
-.alm .sheet{background:var(--sheet);border-top:var(--rule) solid var(--ink);padding:var(--s3) var(--s4) var(--s4);margin-top:var(--s4)}
-.alm .sheet section+section{margin-top:var(--s5)}
-.alm .two{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:var(--s4) var(--s5);align-items:start}
-.alm .two.one{grid-template-columns:minmax(0,1fr)}
-.alm .two>section{margin:0!important}
-.alm .foot{background:var(--sheet);border-top:var(--hair) solid var(--line);padding:var(--s3) max(var(--pad),calc((100% - var(--page))/2)) var(--s4);color:var(--soft);font-size:var(--t-small)}
-.alm .foot>*+*{margin-top:var(--s2)}
-.alm .mhead{display:grid;grid-template-columns:auto minmax(0,1.25fr) minmax(0,1fr);gap:0 var(--s4);align-items:start}
-.alm .mhead>div>*+*{margin-top:var(--s1)}
-.alm .big{font-size:var(--t-big);line-height:.78;font-weight:var(--bold);letter-spacing:-.02em}
-.alm .sum{font-size:var(--t-sum);line-height:var(--tight);max-width:none}
-.alm .sum>span{display:inline-block}
-.alm .sum b{font-weight:var(--bold)}
-.alm .alert{background:var(--sheet);color:var(--ink);padding:var(--s3);border-top:var(--rule) solid;border-image:var(--hatch) 12;max-width:none}
-.alm .sheet .alert{background:var(--ask);color:var(--ask-ink)}
-.alm .sheet .two>.alert,.alm .sheet>.alert{margin-bottom:var(--s3)}
-.alm .cal{width:100%;border-collapse:collapse;table-layout:fixed}
-.alm .cal caption{text-align:left;font-size:var(--t-h2);font-weight:var(--bold);padding-bottom:var(--s2)}
-.alm .cal th{font-weight:var(--normal);font-size:var(--t-small);color:var(--soft);text-align:left;padding:.15rem .3rem}
-.alm .cal .wk{width:2.2rem}
-.alm .cal th.red{color:var(--red)}
-.alm .cal td{border:var(--hair) solid var(--line);padding:0;vertical-align:top}
-.alm .day{display:block;container-type:inline-size;color:var(--ink);text-decoration:none;position:relative;padding-bottom:.2rem}
-.alm .day .n{display:block;font-size:var(--t-date);font-weight:var(--bold);line-height:1.25;padding-left:3cqi}
-.alm .red .n{color:var(--red)}
-.alm .marks{display:grid;grid-template-columns:var(--fill) var(--fill);gap:var(--gap);align-items:end;height:var(--fill);padding-inline:3cqi}
-.alm .date:empty{display:none}
-.alm h2+p{margin-top:var(--s1)}
-.alm .amts{display:flex;gap:var(--gap);padding-inline:3cqi;height:1.25em;font-size:var(--t-mark);line-height:1.25}
-.alm .amts b{font-weight:var(--semi);width:var(--fill);white-space:nowrap}
-.alm .cal .later{background:var(--later)}
-.alm .later .n{font-weight:var(--normal);color:var(--soft)}
-.alm .later.red .n{color:var(--red)}
-.alm .cal .none,.alm .chip.none,.alm .months .none{background:var(--speck) 0 0/var(--dots) var(--dots)}
-/* Some accounts missing: a small mark. Dots all over mean that no account is known. */
-.alm .cal td.some .day::after,.alm .chip.some::after{content:"";position:absolute;top:7px;right:3px;width:12px;height:12px;background:var(--part) 0 0/4px 4px;forced-color-adjust:none}
-.alm .chip.some{position:relative}.alm .chip.some::after{top:2px;right:2px}
-.alm .none .n{background:var(--sheet);width:fit-content;min-width:var(--fill)}
-.alm .none .n{min-width:0;padding-right:3cqi}
-.alm .today .day::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:var(--ink);z-index:1}
-.alm .day[aria-current]{box-shadow:inset 0 0 0 3px var(--ink)}
-.alm a.day:hover .n{text-decoration:underline}
-.alm .day:focus-visible{outline-offset:-6px}
-.alm .sq{--s:calc(var(--fill)*var(--k));--min:var(--min-out);display:block;flex:none;position:relative;overflow:hidden;width:max(var(--min),var(--s));aspect-ratio:1;border-radius:clamp(0px,calc((var(--min) - var(--s))*99),50%);background:var(--ink)}
-.alm .sq.in{--min:var(--min-in);background:var(--sheet);border:var(--stroke) solid var(--ink)}
-.alm .sq.over{clip-path:polygon(0 0,66% 0,100% 34%,100% 100%,0 100%)}
-.alm .sq.in.over{background:linear-gradient(225deg,var(--ink) 0 calc(17% + var(--stroke)),var(--sheet) 0)}
-.alm .doubt{position:absolute;inset:auto 0 0;background:var(--hatch)}
-.alm .fresh{--hatch:var(--hatch-new)}
-.alm .sq.out .doubt{border-top:var(--stroke) solid var(--sheet)}
-.alm .sq.out{grid-column:2}
-.alm .sq.use{grid-column:1}
-.alm .move{grid-column:1/-1;display:block;width:32cqi;height:7px;border:1.5px solid var(--ink);background:var(--sheet)}
-.alm .sq.gone{opacity:0}
-.alm .sq.k{width:1.1rem;border-radius:0}
-.alm .sq.small{width:var(--min);border-radius:50%}
-.alm .key .move{width:1.2rem}
-.alm .chip{display:block;width:1.3rem;height:1.3rem;border:var(--hair) solid var(--edge);flex:none}
-.alm .chip.later{background:var(--later)}
-.alm .key{font-weight:var(--normal);list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin-top:var(--s2);font-size:var(--t-small)}
-.alm .key li,.alm .key>span{display:flex;gap:.45rem;align-items:center}
-.alm .key+p{margin-top:var(--s1);font-size:var(--t-small)}
-.alm .mnav{display:flex;justify-content:space-between;max-width:none;margin-top:calc(var(--s2)*-1)}
-.alm .mnav a{padding:.6rem 0;min-height:var(--tap)}
-.alm .know{margin-top:var(--s2)}
-.alm .know p+p{margin-top:var(--s1)}
-.alm .dayh{font-size:var(--t-h2)}
-.alm .o4{margin-top:var(--s5)}
-.alm figcaption{margin-top:var(--s2)}
-.alm .months{width:100%;border-collapse:collapse;table-layout:fixed}
-.alm .months caption{text-align:left;font-size:var(--t-h2);font-weight:var(--bold);padding-bottom:var(--s2)}
-.alm .months caption .soft{font-size:var(--t-small);font-weight:var(--normal)}
-.alm .months tr>:first-child{width:5rem;text-align:left}
-.alm .months thead td{padding:0}
-.alm .months th{font-weight:var(--normal);padding:0;vertical-align:top}
-.alm .months thead a{display:block;color:inherit;text-decoration:none}
-.alm .months thead a:hover .l3{text-decoration:underline}
-.alm .months .pic{display:grid;grid-template-rows:var(--half) var(--half);background-origin:border-box}
-.alm .up,.alm .dn{display:flex;justify-content:center;position:relative}
-.alm .up{align-items:flex-end;border-bottom:var(--stroke) solid var(--ink)}
-.alm .mb{display:block;position:relative;width:62%;height:max(var(--stroke),calc(var(--half)*var(--h)));background:var(--ink)}
-.alm .mb.in{background:var(--sheet);border:var(--stroke) solid var(--ink);border-bottom:0}
-.alm .mb.cut::after{content:"";position:absolute;inset:24% -4px auto;height:9px;background:var(--sheet);border-block:var(--stroke) solid var(--ink);transform:skewY(-14deg)}
-.alm .mb.out.cut::after{inset:auto -4px 24%}
-.alm .mb .doubt{inset:0 0 auto}
-.alm .mb.out .doubt{inset:auto 0 0;border-top:var(--stroke) solid var(--sheet)}
-.alm .mn{display:block;text-align:center;padding-top:var(--s1);line-height:1.2}
-.alm .mn small{display:block;font-size:var(--t-mark)}
-.alm .cur .mn{font-weight:var(--bold)}
-.alm .months tbody td,.alm .months tbody th{border-top:var(--hair) solid var(--line);padding:.3rem 0;text-align:center}
-.alm .months tbody th{text-align:left}
-.alm .months .brief{display:none}
-.alm .months .less{font-weight:var(--bold)}
-.alm .months+p{margin-top:var(--s2);font-size:var(--t-small)}
-.alm .list{list-style:none;padding:0;margin-top:var(--s2);border-top:var(--hair) solid var(--line)}
-.alm .list>li{padding:var(--s2) 0;border-bottom:var(--hair) solid var(--line)}
-.alm .pay>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--s3);padding:.45rem 0}
-.alm .who{min-width:0}
-.alm .line{display:flex;justify-content:space-between;gap:.1rem var(--s3);flex-wrap:wrap}
-.alm .line>*{min-width:0}
-.alm .hist{margin-top:0;border-top:0}
-.alm .h{display:grid;grid-template-columns:5.2rem minmax(0,1fr);gap:0 var(--s3)}
-.alm .hist>li:last-child{border-bottom:0}
-.alm .dnum{font-size:var(--t-dnum);line-height:.95;font-weight:var(--bold)}
-.alm .dnum small{display:block;font-size:var(--t-small);font-weight:var(--normal);line-height:1.4}
-.alm .ht{font-size:var(--t-text)}
-.alm .gone .dnum,.alm .gone .ht{text-decoration:line-through;font-weight:var(--normal);color:var(--soft)}
-.alm .slip>*+*{margin-top:var(--s2)}
-.alm .slip .acts{margin-top:var(--s3)}
-.alm .chg{width:100%;border-collapse:collapse}
-.alm .chg td{text-align:left;padding:.45rem .5rem .45rem 0;border-top:var(--hair) solid var(--line);font-weight:var(--normal);vertical-align:top}
-.alm .chg .n{text-align:right;padding:.45rem 0 .45rem .5rem}
-.alm .dots{padding-left:1.2rem}
-.alm .err{color:var(--ask-ink);background:var(--ask);border-left:6px solid var(--red);padding:.5rem .7rem;margin-top:.4rem}
-.alm summary{cursor:pointer;min-height:var(--tap);padding:.6rem 0;color:var(--act);font-weight:var(--semi)}
-@media (prefers-reduced-motion:no-preference){
- @keyframes turn{from{width:calc(var(--fill)*var(--was));opacity:1}}
+/* The calendar, its key, the twelve months, and the lines of History. Panels, buttons,
+   headings and spacing come from globals.css. No colour or font is defined here: the
+   marks take the theme's tokens, and .retroRoot maps them to its own below. */
+.almanac {
+  --mark: var(--ink);
+  --mark-in: var(--accent);
+  --ground: var(--paper);
+  --quiet: var(--muted);
+  --rule: var(--line);
+  --holiday: color-mix(in srgb, var(--warn) 75%, var(--ink));
+  --leaving: var(--holiday);
+  --tint: color-mix(in srgb, var(--ink) 10%, transparent);
+  --stroke: 2px;
+  --fill: 43cqi;
+  --gap: 4cqi;
+  --half: clamp(4.5rem, 8vw, 6.5rem);
+  --unknown: radial-gradient(circle at 50% 50%, var(--quiet) 1.1px, transparent 1.6px) 0 0 / 7px 7px;
+  --partly: radial-gradient(circle at 50% 50%, var(--mark) 1.1px, transparent 1.5px) 0 0 / 4px 4px;
+  overflow-wrap: anywhere;
+  /* Printed without its dots, an unknown day would look known. */
+  print-color-adjust: exact;
 }
-@media (prefers-reduced-motion:reduce){
- .alm *,.alm *::before,.alm *::after{animation:none!important;transition:none!important}
+
+/* Bringing back is not a loss, so its hatch has another colour. */
+.almanac .fresh {
+  --leaving: var(--mark-in);
 }
-@media (max-width:1199px){
- .alm .amts b:not(.big){visibility:hidden}
- .alm .amts .big{font-size:inherit}
+
+/* Both, because a variable is worked out where it is declared. */
+.almanac,
+.almanac .fresh {
+  --hatch: repeating-linear-gradient(45deg, var(--leaving) 0 3px, var(--ground) 3px 5px);
 }
-.alm .amts .big{line-height:inherit;letter-spacing:0;font-size:inherit}
-@media (min-width:861px){
- .alm .mhead.past-m .big{letter-spacing:-.04em}
+
+.retroRoot .almanac {
+  --mark: var(--retro-warn);
+  --mark-in: var(--retro-ok);
+  --ground: var(--retro-panel-strong);
+  --quiet: var(--retro-muted);
+  --rule: var(--retro-line);
+  --holiday: var(--retro-accent);
+  --tint: color-mix(in srgb, var(--retro-ok) 9%, transparent);
 }
-@media (max-width:860px){
- .alm .top{flex-wrap:wrap;gap:0;padding:0}
- .alm .kname{padding-left:var(--pad)}
- .alm .top .bring{margin:4px var(--pad) 4px auto}
- .alm .nav{order:2;flex:1 0 100%}
- .alm .nav a{flex:1 1 auto;text-align:center;padding:.6rem .1rem}
- .alm main{padding-top:var(--s2);padding-bottom:0}
- .alm .mhead{grid-template-columns:minmax(0,1fr)}
- .alm .mhead .big{display:none}
- .alm .mhead>div:nth-child(2){display:grid}
- .alm .date,.alm .mhead h1{font-size:var(--t-text)}
- .alm .mhead>.alert{margin-top:var(--s2);padding:var(--s2) var(--s3)}
- .alm .sheet{margin:var(--s3) calc(var(--pad)*-1) 0;padding:var(--s2) var(--pad) var(--s4)}
- .alm .sheet+.sheet{margin-top:0}
- .alm .two{grid-template-columns:minmax(0,1fr)}
- .alm .calp,.alm .calp>div{display:flex;flex-direction:column;align-items:stretch}
- .alm .calp{gap:var(--s3)}
- .alm .calp>div{display:contents}
- .alm .o1{order:1}
- .alm .o2{order:2}
- .alm .o3{order:3}
- .alm .o4{order:4;margin-top:var(--s3)}
- .alm .cal .wk{display:none}
- .alm .day{padding-bottom:0}
- .alm .amts{font-size:var(--t-tiny)}
- .alm .cur .cur,.alm .amts .cur{display:none}
- .alm .mnav{margin-top:0}
- .alm .slip .acts>*{flex:1 1 auto;white-space:nowrap}
- .alm .h{grid-template-columns:3.4rem minmax(0,1fr);gap:0 var(--s2)}
- .alm .months{--t:var(--t-tiny)}
- .alm .months tr>:first-child{width:1.6rem;font-size:var(--t)}
- .alm .months .full{display:none}
- .alm .months .brief{display:inline}
- .alm .months tbody td{font-size:var(--t-mark);letter-spacing:-.02em}
- .alm .mn{font-size:var(--t-mark)}
- .alm .mn small{font-size:var(--t-tiny);line-height:1}
- .alm .months .kn th{font-size:0}
- .alm .mb{width:70%}
+
+.almanac p,
+.almanac figure,
+.almanac h2,
+.almanac h3 {
+  margin: 0;
 }
-@media (max-width:860px) and (min-height:521px){
- .alm .top{position:sticky;top:calc(-1*var(--tap) - 8px);z-index:5}
- html:has(.alm){scroll-padding-top:4rem}
+
+.almanac p {
+  max-width: 68ch;
+  line-height: 1.5;
 }
-@media (max-width:374px){
- .alm .months tbody td,.alm .mn{font-size:var(--t-tiny)}
- .alm .months tr>:first-child{width:0;font-size:0}
- .alm .amts{font-size:var(--t-least)}
- .alm .nav a{font-size:var(--t-small)}
+
+.almanac summary {
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding: 0.7rem 0;
+  font-weight: 700;
 }
-@media (forced-colors:active){
- .alm .sq.out,.alm .mb.out{background:CanvasText;forced-color-adjust:none}
- .alm .sq.in,.alm .mb.in{background:Canvas;border-color:CanvasText}
- .alm .cal .none,.alm .cal .some{forced-color-adjust:none}
+
+.almanac .buttonRow {
+  align-items: center;
 }
-@media print{
- .alm .top,.alm .foot,.alm .o4{display:none}
- .alm{background:none}
+
+.almanac .buttonRow .inlineLink {
+  padding: 0.72rem 0;
 }
-/* What the server-drawn pages need beyond the prototype. */
-.alm .narrow{display:none}
-.alm .trust{font-size:var(--t-small);margin-top:var(--s2)}
-.alm .key .marked{display:flex;gap:.2rem;align-items:center}
-.alm .chip.bar{height:5px;border:0;background:var(--ink)}
-.alm .key .red{color:var(--red)}
-.alm .everything{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:0 var(--s3)}
-.alm .everything a{display:inline-block;padding:.5rem 0;min-height:var(--tap)}
-.alm .foot p a{display:inline-block;padding:.5rem 0}
-.alm form{margin:0}
-@media (max-width:860px){.alm .wide{display:none}.alm .narrow{display:block}}
-/* "Tulot" and "Menot" are wider than "In" and "Out". */
-@media (min-width:375px) and (max-width:860px){.alm:lang(fi) .months tr>:first-child{width:2.4rem}}
-/* Two amounts beyond the scale on one day must not run together. */
-@media (max-width:860px){.alm .amts{font-size:var(--t-least);letter-spacing:-.02em}}
-@media (max-width:860px){.alm .months tbody td,.alm .mn{white-space:nowrap}}
-@media (max-width:374px){.alm .mn small{white-space:normal}}
-/* Take back and bring back: the older buttons, in this look. */
-.alm .primaryButton,.alm .ghostButton{border-radius:0;box-shadow:none;font-weight:var(--semi);min-height:var(--tap)}
-.alm .primaryButton{background:var(--act);border-color:var(--act);color:var(--on-act)}
-.alm .ghostButton{background:var(--sheet);border:1.5px solid var(--edge);color:var(--act)}
-.alm .acts{margin-top:var(--s3)}
-.alm .pale .sq:not(:has(.doubt)),.alm .pale .move{opacity:.35}.alm .pale .key .sq{opacity:1}
-.alm .chg{width:100%;border-collapse:collapse}
-.alm .chg th,.alm .chg td{padding:.45rem .5rem .45rem 0;border-top:var(--hair) solid var(--line)}
-.alm .chg thead th{border:0;color:var(--soft)}
-.alm .chg .n{text-align:right;padding:.45rem 0 .45rem .5rem}
-.alm .chg .n{white-space:nowrap}
-@media (max-width:400px){.alm .chg{font-size:var(--t-small)}}
-/* The chosen day in the key; the week numbers' heading. */
-.alm .chip.chosen{border:3px solid var(--ink)}
-.alm .cal th.wk .wkname{font-size:var(--t-tiny)}
-@media (max-width:860px){.alm .months .word{font-size:.66rem;letter-spacing:-.03em}}
-@media (max-width:374px){.alm .months .word{font-size:.56rem}}
-.alm .cal th.wk{width:3rem;padding-inline:0;white-space:nowrap}
+
+.almanac button {
+  font: inherit;
+  font-weight: 700;
+}
+
+.almanacColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.almanac .almanacHero {
+  margin-bottom: 0;
+}
+
+.almanacHero p + p,
+.almanacHero h2 + p {
+  margin-top: 8px;
+}
+
+.almanac .almanacSum {
+  font-family: var(--font-serif);
+  font-size: clamp(1.6rem, 2.6vw, 2.2rem);
+  line-height: 1.15;
+  max-width: none;
+}
+
+.almanacSum > span {
+  display: inline-block;
+}
+
+.almanacBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.almanac .narrow {
+  display: none;
+}
+
+/* The month */
+.almanac table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.almanac .cal,
+.almanac .months {
+  table-layout: fixed;
+}
+
+.almanac caption {
+  text-align: left;
+  font-family: var(--font-serif);
+  font-size: 1.7rem;
+  font-weight: 700;
+  padding-bottom: 12px;
+}
+
+.retroRoot .almanac caption {
+  font-family: inherit;
+  font-size: 1.25rem;
+}
+
+.almanac .cal th {
+  padding: 4px 5px;
+  border: 0;
+  color: var(--quiet);
+  overflow-wrap: normal;
+}
+
+.almanac .cal th.wk {
+  width: 3.4rem;
+  padding-inline: 0;
+  white-space: nowrap;
+}
+
+.almanac .cal th.red,
+.almanac .red .n,
+.almanac .key .red {
+  color: var(--holiday);
+}
+
+.almanac .cal td {
+  border: 1px solid var(--rule);
+  padding: 0;
+}
+
+.almanac .day {
+  display: block;
+  container-type: inline-size;
+  position: relative;
+  padding-bottom: 3px;
+  color: inherit;
+}
+
+.almanac .day .n {
+  display: block;
+  width: fit-content;
+  padding-inline: 4px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.almanac a.day:hover .n {
+  text-decoration: underline;
+}
+
+.almanac a.day:focus-visible {
+  outline-offset: -5px;
+}
+
+.almanac .marks {
+  display: grid;
+  grid-template-columns: var(--fill) var(--fill);
+  gap: var(--gap);
+  align-items: end;
+  height: var(--fill);
+  padding-inline: 5cqi;
+}
+
+.almanac .amts {
+  display: flex;
+  gap: var(--gap);
+  height: 1.3em;
+  padding-inline: 5cqi;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.almanac .amts b {
+  width: var(--fill);
+  white-space: nowrap;
+}
+
+/* Too narrow for amounts: only those beyond the scale stay. */
+@container (max-width: 76px) {
+  .almanac .amts b:not(.big) {
+    visibility: hidden;
+  }
+}
+
+.almanac .later {
+  background: var(--tint);
+}
+
+.almanac .later .n {
+  font-weight: 400;
+}
+
+.almanac .later:not(.red) .n {
+  color: var(--quiet);
+}
+
+/* Dots all over: no account is known. A dotted corner: an account is missing. */
+.almanac .cal .none,
+.almanac .chip.none,
+.almanac .months .none {
+  background: var(--unknown);
+}
+
+.almanac .none .n {
+  background: var(--ground);
+}
+
+.almanac .cal .some .day::after,
+.almanac .chip.some::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 3px;
+  width: 12px;
+  height: 12px;
+  background: var(--partly);
+}
+
+.almanac .chip.some::after {
+  top: 2px;
+  right: 2px;
+}
+
+.almanac .today .day::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: var(--mark);
+}
+
+.almanac .day[aria-current] {
+  box-shadow: inset 0 0 0 3px var(--mark);
+}
+
+/* Out is filled, in is an outline. The area is the amount. */
+.almanac .sq {
+  --s: calc(var(--fill) * var(--k));
+  --min: 5px;
+  display: block;
+  flex: none;
+  position: relative;
+  overflow: hidden;
+  width: max(var(--min), var(--s));
+  aspect-ratio: 1;
+  /* Below the smallest side a square becomes a dot. */
+  border-radius: clamp(3px, calc((var(--min) - var(--s)) * 99), 50%);
+  background: var(--mark);
+}
+
+.almanac .sq.in {
+  --min: 7px;
+  background: var(--ground);
+  border: var(--stroke) solid var(--mark-in);
+}
+
+.almanac .sq.out {
+  grid-column: 2;
+}
+
+.almanac .sq.over {
+  border-radius: 0;
+  clip-path: polygon(0 0, 66% 0, 100% 34%, 100% 100%, 0 100%);
+}
+
+.almanac .sq.in.over {
+  background: linear-gradient(225deg, var(--mark-in) 0 calc(17% + var(--stroke)), var(--ground) 0);
+}
+
+.almanac .sq.k {
+  width: 1.1rem;
+  border-radius: 3px;
+}
+
+.almanac .sq.over.k {
+  border-radius: 0;
+}
+
+.almanac .sq.small {
+  width: var(--min);
+  border-radius: 50%;
+}
+
+.almanac .move {
+  grid-column: 1 / -1;
+  display: block;
+  width: 32cqi;
+  height: 7px;
+  border: 1.5px solid var(--mark);
+  background: var(--ground);
+}
+
+.almanac .key .move {
+  width: 1.2rem;
+}
+
+/* Hatched: what one file holds. */
+.almanac .doubt {
+  position: absolute;
+  inset: auto 0 0;
+  background: var(--hatch);
+}
+
+/* Large enough that the hatch can be seen. */
+.almanac .sq:has(.doubt) {
+  --min: 10px;
+  border-radius: 2px;
+}
+
+.almanac .sq.out .doubt:not([style*="100"]) {
+  border-top: var(--stroke) solid var(--ground);
+}
+
+
+.almanac .pale .cal .sq:not(:has(.doubt)),
+.almanac .pale .cal .move {
+  opacity: 0.35;
+}
+
+.almanac .key {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 400;
+}
+
+.retroRoot .almanac .key {
+  font-family: inherit;
+}
+
+.almanac .key li,
+.almanac .key > span,
+.almanac .key .marked {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.almanac .chip {
+  display: block;
+  position: relative;
+  flex: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 1px solid var(--quiet);
+}
+
+.almanac .chip.later {
+  background: var(--tint);
+}
+
+.almanac .chip.chosen {
+  border: 3px solid var(--mark);
+}
+
+.almanac .chip.bar {
+  height: 4px;
+  border: 0;
+  background: var(--mark);
+}
+
+.almanac figcaption,
+.almanac .know {
+  margin-top: 12px;
+}
+
+.almanac .know p + p {
+  margin-top: 6px;
+}
+
+/* Twelve months: in above the line, out below it. */
+.almanac .months caption .muted {
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 400;
+}
+
+.almanac .months th,
+.almanac .months td {
+  padding: 6px 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.almanac .months thead th,
+.almanac .months thead td {
+  padding: 0;
+  border: 0;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.almanac .months tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.almanac .months tr > :first-child {
+  width: 6rem;
+  text-align: left;
+}
+
+.almanac .months thead a {
+  display: block;
+  color: var(--mark);
+}
+
+.almanac .months thead a:hover .l3 {
+  text-decoration: underline;
+}
+
+.almanac .pic {
+  display: grid;
+  grid-template-rows: var(--half) var(--half);
+}
+
+.almanac .up,
+.almanac .dn {
+  display: flex;
+  justify-content: center;
+}
+
+.almanac .up {
+  align-items: flex-end;
+  border-bottom: 1px solid var(--quiet);
+}
+
+.almanac .mb {
+  display: block;
+  position: relative;
+  width: 58%;
+  height: max(var(--stroke), calc(var(--half) * var(--h)));
+  background: var(--mark);
+  border-radius: 0 0 4px 4px;
+}
+
+.almanac .mb.in {
+  background: var(--ground);
+  border: var(--stroke) solid var(--mark-in);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+}
+
+.almanac .mb.cut::after {
+  content: "";
+  position: absolute;
+  inset: 24% -4px auto;
+  height: 9px;
+  background: var(--ground);
+  border-block: var(--stroke) solid var(--mark);
+  transform: skewY(-14deg);
+}
+
+.almanac .mb.out.cut::after {
+  inset: auto -4px 24%;
+}
+
+.almanac .mn {
+  display: block;
+  padding: 6px 0;
+  font-size: 0.86rem;
+  line-height: 1.2;
+}
+
+.almanac .mn small {
+  display: block;
+  font-weight: 400;
+}
+
+.almanac .months .less {
+  font-weight: 700;
+}
+
+.almanac .months .brief {
+  display: none;
+}
+
+.almanac .months + p {
+  margin-top: 12px;
+  font-size: 0.86rem;
+}
+
+/* A day's rows, the questions, and History */
+.almanac .list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.almanac .list > li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.almanac .list > li:last-child {
+  border-bottom: 0;
+}
+
+.almanac .pay > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 16px;
+}
+
+.almanac .pay .numMono {
+  white-space: nowrap;
+}
+
+.almanac .hist {
+  margin-top: 0;
+}
+
+.almanac .hist > li {
+  display: grid;
+  grid-template-columns: 3.6rem minmax(0, 1fr);
+  gap: 0 18px;
+  padding: 18px 0;
+}
+
+.almanac .hist > li:first-child {
+  padding-top: 0;
+}
+
+.almanac .dnum {
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.almanac .dnum small {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.86rem;
+  color: var(--quiet);
+}
+
+.almanac .line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 18px;
+}
+
+.almanac .hist .ht {
+  min-width: 0;
+  font-family: inherit;
+  font-size: 1.05rem;
+}
+
+.almanac .gone .dnum,
+.almanac .gone .ht {
+  color: var(--quiet);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+.almanac .chg .n {
+  padding-left: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.almanac .chg tbody th {
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+@media (max-width: 860px) {
+  .almanacColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .almanac .wide,
+  .almanac .cal .wk,
+  .almanac .months .full {
+    display: none;
+  }
+
+  .almanac .narrow {
+    display: block;
+  }
+
+  .almanac .months .brief {
+    display: inline;
+  }
+
+  .almanacHero .panel {
+    padding: 18px 20px;
+  }
+
+  .almanac .day[aria-current] {
+    box-shadow: inset 0 0 0 2px var(--mark);
+  }
+
+  .almanac .cal th {
+    letter-spacing: 0;
+    padding-inline: 2px;
+  }
+
+  .almanac .amts,
+  .almanac .months tbody td,
+  .almanac .months tbody th,
+  .almanac .mn {
+    font-size: 0.62rem;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+
+  .almanac .mn small {
+    font-size: 0.56rem;
+    white-space: normal;
+  }
+
+  .almanac .months tbody th {
+    text-transform: none;
+  }
+
+  /* Into the panel's padding, so that each month is wide enough to press. */
+  .almanac .months {
+    width: calc(100% + 16px);
+    margin-inline: -8px;
+  }
+
+  .almanac .months caption {
+    padding-inline: 8px;
+  }
+
+  .almanac .months tr > :first-child {
+    width: 1.7rem;
+  }
+
+  .almanac:lang(fi) .months tr > :first-child {
+    width: 2.1rem;
+  }
+
+  .almanac .months .word {
+    font-size: 0.54rem;
+  }
+
+  .almanac .mb {
+    width: 70%;
+  }
+
+  .almanac .hist > li {
+    grid-template-columns: 2.6rem minmax(0, 1fr);
+    gap: 0 12px;
+  }
+
+  .almanac .dnum {
+    font-size: 1.6rem;
+  }
+}
+
+/* The retro font is wider. */
+@media (max-width: 860px) {
+  .retroRoot .almanac .amts {
+    font-size: 0.54rem;
+    letter-spacing: -0.1em;
+  }
+}
+
+@media (max-width: 374px) {
+  .almanac .amts,
+  .almanac .months tbody td,
+  .almanac .mn {
+    font-size: 0.56rem;
+  }
+
+  .almanac .months tr > :first-child,
+  .almanac:lang(fi) .months tr > :first-child {
+    width: 0;
+    font-size: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .almanac,
+  .retroRoot .almanac {
+    --mark: CanvasText;
+    --mark-in: CanvasText;
+    --ground: Canvas;
+    --quiet: CanvasText;
+    --rule: CanvasText;
+    --holiday: CanvasText;
+    --tint: Canvas;
+  }
+
+  .almanac .sq,
+  .almanac .mb,
+  .almanac .cal td,
+  .almanac .chip,
+  .almanac .months .none {
+    forced-color-adjust: none;
+  }
+
+  .almanac .cal td,
+  .almanac .day {
+    color: CanvasText;
+  }
+
+  .almanac .day:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .almanac .chip.later,
+  .almanac .cal .later {
+    border-style: dashed;
+  }
+}

@@ -1308,7 +1308,7 @@ def test_default_shell_nav_registry_covers_every_top_level_route() -> None:
     assert "paletteEntriesForUser" in app_shell
     assert "function navItemsForUser" not in app_shell
     assert "filterPaletteEntries" in palette
-    assert 'aria-label="Primary"' in app_shell
+    assert 'aria-label={words?.primary || "Primary"}' in app_shell
     assert 'href="#main-content"' in app_shell
 
     hrefs = _nav_model_hrefs(nav_model)

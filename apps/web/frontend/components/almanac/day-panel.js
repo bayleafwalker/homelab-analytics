@@ -9,12 +9,12 @@ function Rows({ t, rows }) {
         <li key={index}>
           <span className="who">
             {row.payee}{" "}
-            <span className="soft">
+            <span className="muted">
               {row.account}
               {row.own_move ? `, ${t.ownMove}` : ""}
             </span>
           </span>
-          <span className="num">{t.money(row.amount, row.currency, { signed: true })}</span>
+          <span className="numMono">{t.money(row.amount, row.currency, { signed: true })}</span>
         </li>
       ))}
     </ul>

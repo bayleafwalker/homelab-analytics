@@ -14,7 +14,7 @@ function isTypingTarget(target) {
 // Jump-to palette over the canonical nav registry. Opens with Ctrl/Cmd+K or
 // "/" outside a text field. Options are real links, so Enter follows the
 // highlighted link and middle-click / open-in-new-tab keep working.
-export function CommandPalette({ entries, currentPath }) {
+export function CommandPalette({ entries, currentPath, words }) {
   const dialogRef = useRef(null);
   const inputRef = useRef(null);
   const listRef = useRef(null);
@@ -92,13 +92,13 @@ export function CommandPalette({ entries, currentPath }) {
   return (
     <>
       <button type="button" className="paletteTrigger" onClick={open} aria-haspopup="dialog">
-        <span>Jump to a page</span>
+        <span>{words?.jump || "Jump to a page"}</span>
         <kbd className="paletteKbd">{shortcutLabel}</kbd>
       </button>
       <dialog
         ref={dialogRef}
         className="palette"
-        aria-label="Jump to a page"
+        aria-label={words?.jump || "Jump to a page"}
         onClose={() => setIsOpen(false)}
         onClick={(event) => {
           if (event.target === dialogRef.current) close();
@@ -114,15 +114,15 @@ export function CommandPalette({ entries, currentPath }) {
             aria-controls={listId}
             aria-activedescendant={activeId}
             aria-autocomplete="list"
-            aria-label="Search pages"
-            placeholder="Search pages"
+            aria-label={words?.search || "Search pages"}
+            placeholder={words?.search || "Search pages"}
             autoComplete="off"
             spellCheck={false}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onInputKeyDown}
           />
-          <ul ref={listRef} id={listId} role="listbox" aria-label="Pages" className="paletteList">
+          <ul ref={listRef} id={listId} role="listbox" aria-label={words?.pages || "Pages"} className="paletteList">
             {(isOpen ? results : []).map((entry, index) => {
               const showSection = !query && entry.section !== lastSection;
               lastSection = entry.section;
@@ -144,17 +144,19 @@ export function CommandPalette({ entries, currentPath }) {
                     onClick={close}
                   >
                     <span>{entry.label}</span>
-                    {entry.href === currentPath ? <span className="paletteHere">You are here</span> : null}
+                    {entry.href === currentPath ? <span className="paletteHere">{words?.here || "You are here"}</span> : null}
                   </Link>
                 </li>
               );
             })}
           </ul>
           {isOpen && results.length === 0 ? (
-            <p className="paletteEmpty">No page matches “{query}”. Try a shorter word.</p>
+            <p className="paletteEmpty">
+              {words ? words.noMatch.replace("{query}", query) : `No page matches “${query}”. Try a shorter word.`}
+            </p>
           ) : null}
           <p className="paletteHint">
-            Arrow keys to move, Enter to open, Esc to close.
+            {words?.hint || "Arrow keys to move, Enter to open, Esc to close."}
           </p>
         </div>
       </dialog>

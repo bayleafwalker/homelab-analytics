@@ -19,10 +19,10 @@ function Line({ t, at, zone, struck, title, children }) {
         {day}
         <small>{month}</small>
       </div>
-      <div className="vst">
+      <div className="stack compactStack">
         <div className="line">
           <h2 className="ht">{title}</h2>
-          <span className="soft">{t.when(at, zone)}</span>
+          <span className="muted">{t.when(at, zone)}</span>
         </div>
         {children}
       </div>
@@ -43,11 +43,11 @@ function FileLine({ t, href, entry, zone, struck, canChange }) {
           <b>{t.isTakenBack}</b>
         </p>
       ) : null}
-      <p className="soft">{entry.actor ? t.by(entry.actor) : t.byUnknown}</p>
-      <div className="row">
+      <p className="muted">{entry.actor ? t.by(entry.actor) : t.byUnknown}</p>
+      <div className="buttonRow">
         {offer ? (
           <Link
-            className="button"
+            className="ghostButton"
             href={href(`${run}/change`)}
             prefetch={false}
             aria-label={`${entry.can_take_back ? t.takeBack : t.bringBack} ${entry.file_name}`}
@@ -55,9 +55,9 @@ function FileLine({ t, href, entry, zone, struck, canChange }) {
             {entry.can_take_back ? t.takeBackThe : t.bringBackThe}
           </Link>
         ) : null}
-        <Link className="tl" href={run} prefetch={false}>
+        <Link className="inlineLink" href={run} prefetch={false}>
           {t.details}
-          <span className="sr"> {entry.file_name}</span>
+          <span className="srOnly"> {entry.file_name}</span>
         </Link>
       </div>
     </Line>
@@ -82,13 +82,13 @@ function AnswerLine({ t, asked, answer, change, newest, zone, canChange }) {
           <b>{t.isTakenBack}</b>
         </p>
       ) : null}
-      <p className="soft">{t.by(change.actor)}</p>
+      <p className="muted">{t.by(change.actor)}</p>
       {canChange && newest ? (
         <form action={`/review/own-account/${answer.answer_id}/${action}`} method="post">
           <input type="hidden" name="back" value="/runs/changes" />
           {asked ? <input type="hidden" name="lang" value={asked} /> : null}
           <input type="hidden" name="request_id" value={crypto.randomUUID()} />
-          <button type="submit" aria-label={`${answer.taken_back ? t.bringBack : t.takeBack} ${t.aboutEnding(answer.ends, answer.payee)}`}>
+          <button className="ghostButton" type="submit" aria-label={`${answer.taken_back ? t.bringBack : t.takeBack} ${t.aboutEnding(answer.ends, answer.payee)}`}>
             {answer.taken_back ? t.bringBack : t.takeBack}
           </button>
         </form>
@@ -125,22 +125,20 @@ export default async function HistoryPage({ searchParams }) {
   const error = searchParams?.own_error;
 
   return (
-    <AlmanacShell user={user} t={t} href={href} current="history">
-      <div>
-        <h1>{t.historyTitle}</h1>
-        <p className="lead">{t.historyLead}</p>
+    <AlmanacShell user={user} t={t} href={href} currentPath="/runs/changes" title={t.historyTitle} eyebrow={t.shell?.sections.Data || "Data"} lede={t.historyLead}>
+      <>
         {own.failed ? (
-          <p className="alert" role="alert">
+          <p className="errorBanner" role="alert">
             {t.answersUnread}
           </p>
         ) : null}
         {error ? (
-          <p className="alert" role="alert">
+          <p className="errorBanner" role="alert">
             {t.ownError[error] || t.ownError.failed}
           </p>
         ) : null}
-      </div>
-      <div className="sheet">
+      </>
+      <article className="panel section">
         {lines.length ? (
           <ul className="list hist">
             {lines.map((line) =>
@@ -166,14 +164,14 @@ export default async function HistoryPage({ searchParams }) {
           </>
         )}
         {total > imports.length ? (
-          <p className="soft">{t.newestOf(imports.length, total)}</p>
+          <p className="muted">{t.newestOf(imports.length, total)}</p>
         ) : null}
-        <p className="mt">
-          <Link className="tl" href="/runs" prefetch={false}>
+        <p>
+          <Link className="inlineLink" href="/runs" prefetch={false}>
             {t.allRuns}
           </Link>
         </p>
-      </div>
+      </article>
     </AlmanacShell>
   );
 }

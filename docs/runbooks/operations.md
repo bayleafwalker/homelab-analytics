@@ -253,7 +253,7 @@ out by an answer counts twice again. A newer release corrects that when it start
 are kept. No restore is needed. v0.2.6 and v0.2.7 can take back and bring back account imports
 only. v0.2.5 and earlier know nothing of taken-back imports: they refuse a second upload of a
 taken-back file, and can't bring one back. `infra/smoke/take-back-releases.sh` checks in CI,
-with the published images, an upgrade from v0.2.3, v0.2.4 and v0.2.5 and going back to v0.2.9.
+with the published images, an upgrade from v0.2.3, v0.2.4 and v0.2.5 and going back to v0.3.0.
 
 **The calendar on the front page.** Its tables (`mart_account_coverage`, `mart_almanac_transaction`)
 are filled when the API starts, after an upgrade or after an earlier release has run. While they
