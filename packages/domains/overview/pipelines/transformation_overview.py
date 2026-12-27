@@ -473,7 +473,7 @@ def refresh_recent_significant_changes(store: DuckDBStore) -> int:
                             THEN (current_value - previous_value) / ABS(previous_value)
                             ELSE 0
                         END
-                    ) DESC
+                    ) DESC, period DESC, ABS(current_value - previous_value) DESC, description
                 ) AS rn
             FROM all_changes
         )
