@@ -45,20 +45,25 @@ test("each matrix holds one table, inside a focusable labelled scroll region", (
   }
 });
 
-function retroTable() {
-  const { code: js } = esbuild.transformSync(read("components/retro-table.js"), {
-    loader: "jsx",
+// Bundled, so that one component's import of the other resolves.
+function component(name) {
+  const [{ text }] = esbuild.buildSync({
+    entryPoints: [path.join(FRONTEND, "components", name)],
+    bundle: true,
+    write: false,
+    platform: "node",
     format: "cjs",
-    jsx: "automatic",
-  });
-  const mod = new Module("retro-table", module);
+    external: ["react"],
+    loader: { ".js": "jsx" },
+  }).outputFiles;
+  const mod = new Module(name, module);
   mod.paths = Module._nodeModulePaths(path.join(FRONTEND, "components"));
-  mod._compile(js, path.join(FRONTEND, "components/retro-table.js"));
-  return mod.exports.RetroTable;
+  mod._compile(text, path.join(FRONTEND, "components", name));
+  return mod.exports;
 }
 
 const h = React.createElement;
-const RetroTable = retroTable();
+const { RetroTable } = component("retro-table.js");
 
 function cell(value) {
   const html = renderToStaticMarkup(
@@ -89,50 +94,53 @@ test("a date, with or without a time, keeps each part in one piece", () => {
   }
 });
 
-test("text that only begins with a date is left whole", () => {
-  for (const value of [
-    "2026-12-01 statement from Example Bank",
-    "2026-12-01T10:00 and later",
-    "2026-12-01-export.csv",
-    "2026-12 to 2027-01",
-    "2026-1234",
-  ]) {
+test("text that only begins with a date is not split in two halves", () => {
+  assert.equal(
+    cell("2026-12-01 statement from Example Bank"),
+    '<span class="figure">2026-12-01</span> statement from Example Bank',
+  );
+  for (const value of ["2026-12 to 2027-01", "2026-1234"]) {
     assert.equal(cell(value), value);
   }
 });
 
-function responsiveTable() {
-  const { code: js } = esbuild.transformSync(read("components/responsive-table.js"), {
-    loader: "jsx",
-    format: "cjs",
-    jsx: "automatic",
-  });
-  const mod = new Module("responsive-table", module);
-  mod.paths = Module._nodeModulePaths(path.join(FRONTEND, "components"));
-  mod._compile(js, path.join(FRONTEND, "components/responsive-table.js"));
-  return mod.exports.ResponsiveTable;
-}
-
-const ResponsiveTable = responsiveTable();
-const table = (count, props) =>
+const { ResponsiveTable } = component("responsive-table.js");
+const table = (count, props, row = {}) =>
   renderToStaticMarkup(
     h(ResponsiveTable, {
       label: "Schedule",
-      rows: Array.from({ length: count }, (_, id) => ({ id, when: "2026-12-01", key: "a_long_identifier" })),
+      rows: Array.from({ length: count }, (_, id) => ({ id, ...row })),
       rowKey: "id",
-      columns: [{ key: "when", header: "When" }, { key: "key", header: "Key" }],
+      columns: [{ key: "id", header: "Id" }],
       ...props,
     }),
   );
 
-test("a long foldable schedule starts closed and states its row count", () => {
-  assert.match(table(25, { foldable: true }), /^<details><summary[^>]*>25 rows<\/summary>/);
+test("a long foldable schedule shows twelve rows and folds the rest without script", () => {
+  const html = table(25, { foldable: true });
+  assert.match(html, /^<div class="rtableFold">.*<details><summary[^>]*>Show all 25 rows<\/summary><\/details><\/div>$/);
+  assert.match(read("app/primitives.css"), /\.rtableFold:has\(> details:not\(\[open\]\)\) tbody tr:nth-child\(n \+ 13\)/);
   assert.doesNotMatch(table(24, { foldable: true }), /<details/);
   assert.doesNotMatch(table(25), /<details/);
 });
 
-test("a date cell is marked so it is not broken like a long identifier", () => {
-  const html = table(1);
-  assert.match(html, /<td data-label="When" data-align="start" data-date="true">/);
-  assert.match(html, /<td data-label="Key" data-align="start">/);
+const value = (cellValue) =>
+  table(1, { columns: [{ key: "v", header: "V" }] }, { v: cellValue }).match(/<span class="rtableValue">(.*)<\/span><\/td>/)[1];
+
+test("a date or time is never broken, also inside a link", () => {
+  const stamp = "2026-12-01T10:30:05.123456+02:00";
+  const whole = '<span class="figure">2026-12-01</span><wbr/><span class="figure">T10:30:05.123456+02:00</span>';
+  assert.equal(value(stamp), whole);
+  assert.equal(value(h("a", { href: "/x" }, stamp)), `<a href="/x">${whole}</a>`);
+});
+
+test("a long identifier gets places to break and keeps its text", () => {
+  assert.equal(value("mart_loan_schedule_projected"), "mart_<wbr/>loan_<wbr/>schedule_<wbr/>projected");
+  assert.equal(value("0123456789abcdef0123456789abcdef"), "01234567<wbr/>89abcdef<wbr/>01234567<wbr/>89abcdef");
+  assert.equal(value("transformation"), "transformation");
+});
+
+test("a row header column is a th with the row scope", () => {
+  const html = table(1, { columns: [{ key: "id", header: "Id", rowHeader: true }] });
+  assert.match(html, /<th scope="row"[^>]*><span class="rtableValue">0<\/span><\/th>/);
 });

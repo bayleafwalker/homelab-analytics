@@ -1405,10 +1405,6 @@ th {
   vertical-align: top;
 }
 
-.retroTable td {
-  overflow-wrap: anywhere;
-}
-
 .retroTable th + th,
 .retroTable td + td {
   padding-left: 16px;
@@ -1435,6 +1431,7 @@ th {
   .retroTable td + td {
     padding: 3px 0;
     border: 0;
+    overflow-wrap: anywhere;
   }
 
   /* Retro's letters are wide: leave a value more of the line. */
@@ -1737,4 +1734,8 @@ th {
 
 .sectionHeader {
   flex-wrap: wrap;
+}
+
+.kvGrid dd {
+  overflow-wrap: anywhere;
 }

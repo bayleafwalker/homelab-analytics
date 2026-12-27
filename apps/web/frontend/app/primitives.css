@@ -267,29 +267,33 @@
 }
 
 .rtable th[data-align="end"],
-.rtable td[data-align="end"] {
+.rtable :is(td, [scope="row"])[data-align="end"] {
   text-align: right;
 }
 
-.rtable td[data-align="end"] {
+.rtable :is(td, [scope="row"])[data-align="end"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* A long identifier wraps rather than widening its panel. Figures, dates,
-   pills and buttons stay whole. */
-.rtable td:not([data-align="end"]):not([data-date]) {
-  overflow-wrap: anywhere;
+/* A row header reads like the cells beside it. */
+.rtable tbody th {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
-.rtable td .statusPill,
-.rtable td .pill,
-.rtable td button,
-.rtable td .ghostButton {
-  overflow-wrap: normal;
+.rtable .figure {
+  white-space: nowrap;
+}
+
+.rtableFold:has(> details:not([open])) tbody tr:nth-child(n + 13) {
+  display: none;
 }
 
 .rtable th + th,
-.rtable td + td {
+.rtable :is(td, [scope="row"]) + td {
   padding-left: 16px;
 }
 
@@ -297,6 +301,18 @@
 .rtable[data-dense="true"] td {
   padding-top: 8px;
   padding-bottom: 8px;
+}
+
+/* Controls in a row are tighter than in a form, so a row stays a row. */
+.rtable :is(td, [scope="row"]) .field select,
+.rtable :is(td, [scope="row"]) form button {
+  padding-block: 5px;
+}
+
+@media (min-width: 601px) {
+  .rtable :is(td, [scope="row"]) form {
+    margin-block: -4px;
+  }
 }
 
 @media (max-width: 600px) {
@@ -312,7 +328,7 @@
   .rtable table,
   .rtable tbody,
   .rtable tr,
-  .rtable td {
+  .rtable :is(td, [scope="row"]) {
     display: block;
   }
 
@@ -323,9 +339,10 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .rtable td,
-  .rtable td + td {
+  .rtable :is(td, [scope="row"]),
+  .rtable :is(td, [scope="row"]) + :is(td, [scope="row"]) {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 8px;
     padding: 3px 0;
@@ -334,7 +351,7 @@
   }
 
   /* label ........ value */
-  .rtable td[data-label]::before {
+  .rtable :is(td, [scope="row"])[data-label]::before {
     content: attr(data-label);
     flex: 0 0 auto;
     max-width: 45%;
@@ -343,7 +360,7 @@
     text-align: left;
   }
 
-  .rtable td[data-label]::after {
+  .rtable :is(td, [scope="row"])[data-label]::after {
     content: "";
     order: 1;
     flex: 1 1 12px;
@@ -352,17 +369,25 @@
     transform: translateY(-4px);
   }
 
-  .rtable td[data-label] > .rtableValue {
+  .rtable :is(td, [scope="row"])[data-label] > .rtableValue {
     order: 2;
+    /* Never narrower than a date or time: it goes under the label instead. */
+    min-width: min-content;
+    margin-left: auto;
     max-width: 60%;
     overflow-wrap: anywhere;
   }
 
-  .rtable td:not([data-label]) {
+  /* A slip is one column: anything still too long wraps. */
+  .rtable :is(td, [scope="row"]) {
+    overflow-wrap: anywhere;
+  }
+
+  .rtable :is(td, [scope="row"]):not([data-label]) {
     text-align: left;
   }
 
-  .rtable td[data-primary="true"] {
+  .rtable :is(td, [scope="row"])[data-primary="true"] {
     order: -1;
     padding-bottom: 6px;
     font-family: var(--font-display);
@@ -371,7 +396,7 @@
     line-height: 1.25;
   }
 
-  .rtable td[data-primary="true"] > .rtableValue {
+  .rtable :is(td, [scope="row"])[data-primary="true"] > .rtableValue {
     display: block;
     width: 100%;
   }

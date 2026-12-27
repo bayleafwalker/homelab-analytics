@@ -110,7 +110,7 @@ function month(overrides = {}) {
 async function render(row, { values = [], sourceChecks = [], assessmentsStopped = null } = {}) {
   outcome = { rows: row ? [row] : [], values, sourceChecks, assessmentsStopped, decision: {}, publicationKeys: [] };
   const html = renderToStaticMarkup(await Page({ searchParams: {} }));
-  return html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return html.replace(/<!-- -->|<wbr\/>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
 test("a qualified month states its estimate and labels freshness as at assessment", async () => {

@@ -283,7 +283,7 @@ export default async function ScenarioDetailPage(props) {
               rows={assumptionSources}
               rowKey="source_asset_id"
               columns={[
-                { key: "source_asset_id", header: "Source", primary: true },
+                { key: "source_asset_id", header: "Source", primary: true, rowHeader: true },
                 { key: "freshness_state", header: "Freshness" },
                 {
                   key: "last_ingest_at",

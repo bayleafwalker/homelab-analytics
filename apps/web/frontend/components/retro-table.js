@@ -1,5 +1,7 @@
 import React, { Children, cloneElement, isValidElement } from "react";
 
+import { unbroken } from "./responsive-table";
+
 // <RetroTable> gives a retro page's plain <thead>/<tbody> what <ResponsiveTable>
 // gives the rest of the site: a scroll region the keyboard can reach, and at
 // phone width one slip per row, each value beside its column's name.
@@ -9,21 +11,6 @@ const elements = (node) =>
     !isValidElement(child) ? [] : child.type === React.Fragment ? elements(child.props.children) : [child]
   );
 
-const DATE_AND_TIME =
-  /^\d{4}-\d\d(-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?( ?(Z|UTC|[+-]\d\d(:?\d\d)?))?)?)?$/;
-
-// A date stays in one piece, and so does a time; a line may break between them.
-function dateInPieces(value) {
-  if (typeof value !== "string" || !DATE_AND_TIME.test(value)) return value;
-  const [date, ...time] = value.split(/(?=[T ])/);
-  return (
-    <>
-      <span className="figure">{date}</span>
-      {time.length ? <><wbr /><span className="figure">{time.join("")}</span></> : null}
-    </>
-  );
-}
-
 function rowWithLabels(row, headers) {
   let column = 0;
   return cloneElement(row, {}, elements(row.props.children).map((cell) => {
@@ -31,7 +18,7 @@ function rowWithLabels(row, headers) {
     const span = Number(cell.props.colSpan || 1);
     column += span;
     const mark = at === 0 ? { "data-primary": "true" } : { "data-label": span === 1 ? headers[at] : undefined };
-    return cloneElement(cell, mark, <span className="rtableValue">{dateInPieces(cell.props.children)}</span>);
+    return cloneElement(cell, mark, <span className="rtableValue">{unbroken(cell.props.children)}</span>);
   }));
 }
 

@@ -1,9 +1,51 @@
 import React from "react";
 
-// A value that is nothing but a date or a timestamp is never broken mid-way.
-const DATE_VALUE = /^\d{4}-\d\d(-\d\d)?([T ][\d:.+-]+(Z| ?UTC)?)?$/;
-// Above this many rows a foldable table starts closed.
+// A foldable table with more rows than this shows its first 12 (primitives.css).
 const FOLD_ABOVE = 24;
+
+const DATE_OR_TIME =
+  /(\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?: ?(?:Z|UTC|[+-]\d\d(?::?\d\d)?))?)?|^\d{4}-\d\d$)/;
+
+const joined = (parts) =>
+  parts.map((part, index) => (
+    <React.Fragment key={index}>
+      {index ? <wbr /> : null}
+      {part}
+    </React.Fragment>
+  ));
+
+// A long identifier may break after a separator, and a long run of letters
+// and digits every eight, so that no column has to be wider than that.
+function identifier(token) {
+  return joined(token.split(/(?<=[_./:])/).flatMap((part) => (part.length < 16 ? [part] : part.match(/.{1,8}/g))));
+}
+
+function dateOrTime(value) {
+  const [date, ...time] = value.split(/(?=[T ])/);
+  const figure = (part) => <span className="figure">{part}</span>;
+  return joined(time.length ? [figure(date), figure(time.join(""))] : [figure(date)]);
+}
+
+// A cell's content, with dates and times each in one piece (a line may break
+// between the two) and long identifiers given places to break.
+export function unbroken(node) {
+  if (Array.isArray(node)) return React.Children.map(node, unbroken);
+  if (React.isValidElement(node)) {
+    const { children } = node.props;
+    if (children === undefined || ["select", "option", "textarea"].includes(node.type)) return node;
+    return React.cloneElement(node, undefined, unbroken(children));
+  }
+  if (typeof node !== "string") return node;
+  const pieces = node.split(DATE_OR_TIME);
+  if (pieces.length === 1 && !/\S{16}/.test(node)) return node;
+  return pieces.map((piece, index) => (
+    <React.Fragment key={index}>
+      {index % 2
+        ? dateOrTime(piece)
+        : piece.split(/(\S{16,})/).map((token, at) => (at % 2 ? <React.Fragment key={at}>{identifier(token)}</React.Fragment> : token))}
+    </React.Fragment>
+  ));
+}
 
 // <ResponsiveTable> — one table that reads at phone width.
 //
@@ -20,11 +62,12 @@ const FOLD_ABOVE = 24;
 //   primary?: boolean           title of the phone-width slip (one column)
 //   align?: "start" | "end"     "end" for figures
 //   hideLabel?: boolean         no phone-width label (actions, status dots)
+//   rowHeader?: boolean         the cell is the row's <th scope="row">
 //   width?: string              optional CSS width hint for wide layout
 // }]
 // caption is for screen readers only unless showCaption; rowProps(row, index)
-// returns extra attributes for that row's <tr>. foldable puts a long schedule
-// behind a closed <details> that states the row count.
+// returns extra attributes for that row's <tr>. A long foldable schedule shows
+// its first rows and the rest behind a <details>, without script.
 export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty = null, dense = false, showCaption = false, rowProps, foldable = false }) {
   if (!rows || rows.length === 0) return empty;
   const keyOf = typeof rowKey === "function" ? rowKey : (row, index) => (rowKey ? row[rowKey] : index);
@@ -51,16 +94,17 @@ export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty =
             <tr key={keyOf(row, index)} {...rowProps?.(row, index)}>
               {columns.map((column) => {
                 const content = column.cell ? column.cell(row, index) : row[column.key];
+                const Cell = column.rowHeader ? "th" : "td";
                 return (
-                  <td
+                  <Cell
                     key={column.key}
+                    scope={column.rowHeader ? "row" : undefined}
                     data-label={column.hideLabel || column.primary ? undefined : column.header}
                     data-primary={column.primary ? "true" : undefined}
                     data-align={column.align || "start"}
-                    data-date={typeof content === "string" && DATE_VALUE.test(content) ? "true" : undefined}
                   >
-                    <span className="rtableValue">{content ?? <span className="muted">—</span>}</span>
-                  </td>
+                    <span className="rtableValue">{unbroken(content) ?? <span className="muted">—</span>}</span>
+                  </Cell>
                 );
               })}
             </tr>
@@ -71,9 +115,11 @@ export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty =
   );
   if (!foldable || rows.length <= FOLD_ABOVE) return table;
   return (
-    <details>
-      <summary style={{ cursor: "pointer", color: "var(--text-2)" }}>{rows.length} rows</summary>
+    <div className="rtableFold">
       {table}
-    </details>
+      <details>
+        <summary style={{ cursor: "pointer", color: "var(--text-2)" }}>Show all {rows.length} rows</summary>
+      </details>
+    </div>
   );
 }

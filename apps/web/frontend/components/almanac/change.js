@@ -52,7 +52,7 @@ export function ChangeTable({ t, preview }) {
       rows={rows}
       rowKey="key"
       columns={[
-        { key: "label", header: <span className="srOnly">{t.figure}</span>, primary: true },
+        { key: "label", header: <span className="srOnly">{t.figure}</span>, primary: true, rowHeader: true },
         { key: "before", header: t.now, align: "end", cell: (row) => row.before ?? t.notKnown },
         {
           key: "after",
