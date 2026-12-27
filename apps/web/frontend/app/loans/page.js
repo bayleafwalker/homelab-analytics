@@ -143,7 +143,7 @@ export default async function LoansPage(props) {
               </select>
             </div>
             <div className="field" style={{ alignSelf: "flex-end" }}>
-              <button type="submit" className="btn">Apply</button>
+              <button type="submit" className="primaryButton inlineButton">Apply</button>
             </div>
           </form>
         </article>
@@ -155,6 +155,7 @@ export default async function LoansPage(props) {
           ) : (
             <ResponsiveTable
               label="Repayment variance"
+              foldable
               rows={variance}
               rowKey={(row, i) => i}
               columns={[

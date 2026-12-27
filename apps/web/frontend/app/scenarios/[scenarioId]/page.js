@@ -86,6 +86,7 @@ export default async function ScenarioDetailPage(props) {
             <ResponsiveTable
               label="Baseline vs scenario"
               rows={comparison.variance_rows}
+              foldable
               rowKey="period"
               columns={[
                 { key: "period", header: "Period" },

@@ -275,6 +275,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A long identifier wraps rather than widening its panel. Figures, dates,
+   pills and buttons stay whole. */
+.rtable td:not([data-align="end"]):not([data-date]) {
+  overflow-wrap: anywhere;
+}
+
+.rtable td .statusPill,
+.rtable td .pill,
+.rtable td button,
+.rtable td .ghostButton {
+  overflow-wrap: normal;
+}
+
 .rtable th + th,
 .rtable td + td {
   padding-left: 16px;

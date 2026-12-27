@@ -451,7 +451,7 @@ function HistoryTable({ events }) {
               </>
             )
           },
-          { key: "reason", header: "Reason" },
+          { key: "reason", header: "Reason", cell: (event) => event.reason },
         ]}
       />
     </div>

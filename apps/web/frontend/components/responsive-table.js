@@ -1,5 +1,10 @@
 import React from "react";
 
+// A value that is nothing but a date or a timestamp is never broken mid-way.
+const DATE_VALUE = /^\d{4}-\d\d(-\d\d)?([T ][\d:.+-]+(Z| ?UTC)?)?$/;
+// Above this many rows a foldable table starts closed.
+const FOLD_ABOVE = 24;
+
 // <ResponsiveTable> — one table that reads at phone width.
 //
 // Wide screens get an ordinary <table> inside a focusable scroll region.
@@ -18,11 +23,12 @@ import React from "react";
 //   width?: string              optional CSS width hint for wide layout
 // }]
 // caption is for screen readers only unless showCaption; rowProps(row, index)
-// returns extra attributes for that row's <tr>.
-export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty = null, dense = false, showCaption = false, rowProps }) {
+// returns extra attributes for that row's <tr>. foldable puts a long schedule
+// behind a closed <details> that states the row count.
+export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty = null, dense = false, showCaption = false, rowProps, foldable = false }) {
   if (!rows || rows.length === 0) return empty;
   const keyOf = typeof rowKey === "function" ? rowKey : (row, index) => (rowKey ? row[rowKey] : index);
-  return (
+  const table = (
     <div className="rtable" role="region" aria-label={label} tabIndex={0} data-dense={dense ? "true" : "false"}>
       <table>
         {caption ? <caption className={showCaption ? undefined : "srOnly"}>{caption}</caption> : null}
@@ -51,6 +57,7 @@ export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty =
                     data-label={column.hideLabel || column.primary ? undefined : column.header}
                     data-primary={column.primary ? "true" : undefined}
                     data-align={column.align || "start"}
+                    data-date={typeof content === "string" && DATE_VALUE.test(content) ? "true" : undefined}
                   >
                     <span className="rtableValue">{content ?? <span className="muted">—</span>}</span>
                   </td>
@@ -61,5 +68,12 @@ export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty =
         </tbody>
       </table>
     </div>
+  );
+  if (!foldable || rows.length <= FOLD_ABOVE) return table;
+  return (
+    <details>
+      <summary style={{ cursor: "pointer", color: "var(--text-2)" }}>{rows.length} rows</summary>
+      {table}
+    </details>
   );
 }

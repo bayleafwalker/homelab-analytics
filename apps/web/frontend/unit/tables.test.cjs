@@ -100,3 +100,39 @@ test("text that only begins with a date is left whole", () => {
     assert.equal(cell(value), value);
   }
 });
+
+function responsiveTable() {
+  const { code: js } = esbuild.transformSync(read("components/responsive-table.js"), {
+    loader: "jsx",
+    format: "cjs",
+    jsx: "automatic",
+  });
+  const mod = new Module("responsive-table", module);
+  mod.paths = Module._nodeModulePaths(path.join(FRONTEND, "components"));
+  mod._compile(js, path.join(FRONTEND, "components/responsive-table.js"));
+  return mod.exports.ResponsiveTable;
+}
+
+const ResponsiveTable = responsiveTable();
+const table = (count, props) =>
+  renderToStaticMarkup(
+    h(ResponsiveTable, {
+      label: "Schedule",
+      rows: Array.from({ length: count }, (_, id) => ({ id, when: "2026-12-01", key: "a_long_identifier" })),
+      rowKey: "id",
+      columns: [{ key: "when", header: "When" }, { key: "key", header: "Key" }],
+      ...props,
+    }),
+  );
+
+test("a long foldable schedule starts closed and states its row count", () => {
+  assert.match(table(25, { foldable: true }), /^<details><summary[^>]*>25 rows<\/summary>/);
+  assert.doesNotMatch(table(24, { foldable: true }), /<details/);
+  assert.doesNotMatch(table(25), /<details/);
+});
+
+test("a date cell is marked so it is not broken like a long identifier", () => {
+  const html = table(1);
+  assert.match(html, /<td data-label="When" data-align="start" data-date="true">/);
+  assert.match(html, /<td data-label="Key" data-align="start">/);
+});

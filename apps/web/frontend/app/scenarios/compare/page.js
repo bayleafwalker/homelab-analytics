@@ -135,6 +135,7 @@ function ComparisonPanel({ snapshot, title }) {
             <ResponsiveTable
               label="Baseline vs scenario"
               rows={comparison.variance_rows}
+              foldable
               rowKey="period"
               columns={[
                 { key: "period", header: "Period" },
@@ -391,12 +392,11 @@ export default async function ScenariosComparePage(props) {
         <article className="panel section">
           <form method="get" className="stack" style={{ gap: "1rem" }}>
             <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-              <label className="stack" style={{ gap: "0.35rem" }}>
+              <label className="field">
                 <span className="eyebrow">Left scenario</span>
                 <select
                   name="left"
                   defaultValue={leftScenarioId}
-                  style={{ padding: "0.75rem", borderRadius: "8px" }}
                 >
                   {scenarios.map((row) => (
                     <option key={row.scenario_id} value={row.scenario_id}>
@@ -406,12 +406,11 @@ export default async function ScenariosComparePage(props) {
                 </select>
               </label>
 
-              <label className="stack" style={{ gap: "0.35rem" }}>
+              <label className="field">
                 <span className="eyebrow">Right scenario</span>
                 <select
                   name="right"
                   defaultValue={rightScenarioId}
-                  style={{ padding: "0.75rem", borderRadius: "8px" }}
                 >
                   {scenarios.map((row) => (
                     <option key={row.scenario_id} value={row.scenario_id}>
