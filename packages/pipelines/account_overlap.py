@@ -1,8 +1,9 @@
-"""An OP export and a plain CSV never both count one account on the same dates.
+"""What an account file has in common with the files that count.
 
-Nothing can tell whether their rows are the same bookings. The kind is that of
-the uploaded file, not of its columns: a plain CSV may carry references of its
-own. An OP export covers its first to its last booking date, per account.
+An OP export and a plain CSV can hold the same bookings. ``booking_pairs`` tells
+which ones are; a file with rows it can't tell about is held until a person has
+answered, and nothing of it counts before that. The kind is that of the uploaded
+file, not of its columns: a plain CSV may carry references of its own.
 
 A stored run whose files cannot be read stops the check, and with it every
 account import: leaving it out would let its bookings be counted twice.
@@ -12,7 +13,9 @@ from __future__ import annotations
 
 import json
 import logging
-import unicodedata
+from collections import defaultdict
+from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -22,7 +25,18 @@ from packages.domains.finance.pipelines.account_transactions import (
     CanonicalTransaction,
     load_canonical_transactions_bytes,
 )
+from packages.domains.finance.pipelines.booking_pairs import (
+    SAME_REFERENCE,
+    Booking,
+    Doubt,
+    Pairing,
+    pair_bookings,
+    plain_text,
+    repeated_key,
+    side_of,
+)
 from packages.domains.finance.pipelines.op_account_export import is_op_export
+from packages.pipelines.identity_strategy import resolve_entity_key
 from packages.pipelines.stored_files import OriginalUnreadable, read_whole_files
 
 if TYPE_CHECKING:  # The landing service imports this module.
@@ -43,6 +57,9 @@ _UNREADABLE = (ValueError, ArithmeticError, KeyError, TypeError, AttributeError)
 #: duplicate or an overlap. Nothing says that the other import is a mistake.
 UNREADABLE = "unreadable"
 UNREADABLE_ISSUE = "unreadable_import"
+#: Why a file is held: a person has to say which of its rows are here already,
+#: or asked to see that first. Not a fault of the file.
+NEEDS_ANSWERS = "needs_answers"
 PUT_FILES_BACK = (
     "Put the stored files back and try again: run copy-s3-files if they are still in "
     "the S3 or MinIO storage used before (\"Coming from the MinIO example\" in "
@@ -60,17 +77,23 @@ class BookedImport:
     is_export: bool
     rows: list[CanonicalTransaction]
 
+    @property
+    def file(self) -> AccountFile:
+        return AccountFile(self.run.file_name, self.is_export, self.rows)
+
 
 @dataclass(frozen=True)
 class Refusal:
     message: str
     #: The import in the way; taking it back is the next step, unless unreadable.
-    run_id: str
+    run_id: str | None
     reason: str | None = None
 
     @property
     def issue_code(self) -> str:
-        return UNREADABLE_ISSUE if self.reason == UNREADABLE else "overlapping_account_period"
+        if self.reason == UNREADABLE:
+            return UNREADABLE_ISSUE
+        return self.reason or "overlapping_account_period"
 
 
 class UnreadableImports(Exception):
@@ -96,8 +119,11 @@ class UnreadableImports(Exception):
 
 
 def blocked_reason(run: IngestionRunRecord) -> str | None:
-    """UNREADABLE if a landed run was refused for that, else None."""
-    return UNREADABLE if any(i.code == UNREADABLE_ISSUE for i in run.issues) else None
+    """Why a landed run was not imported, where the next step depends on it."""
+    codes = {issue.code for issue in run.issues}
+    if UNREADABLE_ISSUE in codes:
+        return UNREADABLE
+    return NEEDS_ANSWERS if NEEDS_ANSWERS in codes else None
 
 
 def _which_file(cause: Exception | None) -> str:
@@ -202,12 +228,212 @@ def booked_rows(
                 continue
             index[run.run_id] = {"op": entry[0], "rows": [_serialize(r) for r in entry[1]]}
             changed = True
-        result.append(BookedImport(run, *entry))
+        result.append(BookedImport(run, _is_export(entry[0], entry[1]), entry[1]))
     if changed:
         blob_store.write_bytes(INDEX_PATH, json.dumps(index).encode("utf-8"))
     if unreadable:
         raise UnreadableImports(unreadable, causes[0])
     return result
+
+
+@dataclass(frozen=True)
+class AccountFile:
+    """What is compared of a file, whether or not it was imported."""
+
+    file_name: str
+    is_export: bool
+    rows: list[CanonicalTransaction]
+
+
+def account_file(file_name: str, source: bytes, canonical: bytes) -> AccountFile:
+    rows = load_canonical_transactions_bytes(canonical)
+    return AccountFile(file_name, _is_export(is_op_export(source), rows), rows)
+
+
+def _is_export(from_bank: bool, rows: list[CanonicalTransaction]) -> bool:
+    """A bank export whose references a column mapping dropped is a plain file."""
+    return from_bank and all(row.provider_transaction_ref for row in rows)
+
+
+def _bookings_of(file: AccountFile) -> list[tuple[Booking, CanonicalTransaction]]:
+    """The file's rows with the keys that the warehouse gives them, in file order."""
+    # Here, because the models load the warehouse store.
+    from packages.domains.finance.pipelines.transaction_models import (
+        BANK_TRANSACTION_IDENTITY_STRATEGY,
+    )
+
+    seen: dict[str, int] = defaultdict(int)
+    found = []
+    for row in file.rows:
+        fields = {
+            "booked_at": row.booked_at.isoformat(),
+            "account_id": row.account_id,
+            "counterparty_name": row.counterparty_name,
+            "amount": str(row.amount),
+            "currency": row.currency,
+            "provider_transaction_ref": row.provider_transaction_ref,
+        }
+        with suppress(ValueError):  # A row without a payee has no identity.
+            result = resolve_entity_key(fields, BANK_TRANSACTION_IDENTITY_STRATEGY)
+            key, own_reference = result.entity_key, result.match_tier == 1
+            if not own_reference:
+                seen[key] += 1
+                key = repeated_key(key, seen[key])
+            booking = Booking(
+                booked_at=row.booked_at,
+                key=key,
+                account=plain_text(row.account_id),
+                currency=row.currency.strip().upper(),
+                amount=row.amount,
+                payee=plain_text(row.counterparty_name),
+                own_reference=own_reference and not file.is_export,
+            )
+            found.append((booking, row))
+    return found
+
+
+@dataclass(frozen=True)
+class SeenIn:
+    """One booking as one file has it."""
+
+    key: str
+    booked_at: date
+    payee: str
+    amount: Decimal
+    currency: str
+    file_name: str
+
+
+@dataclass(frozen=True)
+class Question:
+    row: SeenIn
+    #: What it may be the same as, nearest day first.
+    candidates: tuple[SeenIn, ...]
+    suggested: str | None
+
+
+@dataclass(frozen=True)
+class Overlap:
+    """One file beside the others that count."""
+
+    #: Its bookings that are in another file too, and those that are in none.
+    already: int
+    new: int
+    questions: tuple[Question, ...]
+    #: Pairs of bookings with something to look at: (row, partner, why).
+    pairs: tuple[tuple[SeenIn, SeenIn, str], ...]
+    #: What a person said is not the same as others that count.
+    apart: tuple[tuple[SeenIn, tuple[SeenIn, ...]], ...]
+    is_export: bool
+
+    def pair_of(self, row_key: str, other_key: str) -> tuple[str, str]:
+        """In the order in which an answer is stored."""
+        return (other_key, row_key) if self.is_export else (row_key, other_key)
+
+
+def overlap_of(
+    file: AccountFile,
+    others: list[AccountFile],
+    answers: Mapping[tuple[str, str], bool],
+    *,
+    only_new: bool = False,
+) -> Overlap:
+    """What ``file`` shares with ``others``.
+
+    ``only_new``: leave out what was open without it. Its own rows and those of
+    other files of its kind are asked about; the candidates are of the other kind.
+    """
+    shown: dict[str, SeenIn] = {}
+    keyed: list[tuple[bool, list[Booking]]] = []
+    for each in (file, *others):
+        found = _bookings_of(each)
+        keyed.append((each.is_export, [booking for booking, _ in found]))
+        for booking, row in found:
+            shown.setdefault(
+                booking.key,
+                SeenIn(
+                    booking.key,
+                    row.booked_at,
+                    row.counterparty_name,
+                    row.amount,
+                    row.currency,
+                    each.file_name,
+                ),
+            )
+    (_, own), *rest = keyed
+    mine = {booking.key for booking in own}
+    before, after = _pairing(rest, answers), _pairing(keyed, answers)
+    side = 1 if file.is_export else 0
+    doubts = [
+        doubt
+        for doubt in after.doubts
+        if (doubt not in before.doubts if only_new else any(o[side] in mine for o in doubt.options))
+    ]
+    known = mine & {
+        booking.key for kind, found in rest if kind == file.is_export for booking in found
+    }
+    pairs = []
+    for pair in after.pairs:
+        ours, theirs = (pair.export, pair.plain) if file.is_export else (pair.plain, pair.export)
+        if ours in mine:
+            known.add(ours)
+            if pair.why != SAME_REFERENCE:
+                pairs.append((shown[ours], shown[theirs], pair.why))
+    asked = {option[side] for doubt in doubts for option in doubt.options}
+    apart: dict[str, list[SeenIn]] = defaultdict(list)
+    for answered, same in sorted(answers.items()):
+        if not same and answered[side] in mine and answered[1 - side] in shown:
+            apart[answered[side]].append(shown[answered[1 - side]])
+    return Overlap(
+        already=len(known),
+        new=len(mine - known - asked),
+        questions=tuple(_questions(doubts, side, shown)),
+        pairs=tuple(sorted(pairs, key=lambda p: (p[0].booked_at, p[0].payee, p[0].key))),
+        apart=tuple(
+            (shown[key], tuple(others))
+            for key, others in sorted(
+                apart.items(), key=lambda item: (shown[item[0]].booked_at, item[0])
+            )
+        ),
+        is_export=file.is_export,
+    )
+
+
+def open_overlaps(
+    stored: list[BookedImport], answers: Mapping[tuple[str, str], bool]
+) -> list[tuple[BookedImport, int]]:
+    """The plain files with bookings that nobody has decided, and how many."""
+    keyed = [(entry, [b for b, _ in _bookings_of(entry.file)]) for entry in stored]
+    doubts = _pairing([(entry.is_export, found) for entry, found in keyed], answers).doubts
+    asked = {plain for doubt in doubts for plain, _ in doubt.options}
+    counts = [
+        (entry, len(asked & {booking.key for booking in found}))
+        for entry, found in keyed
+        if not entry.is_export
+    ]
+    return [(entry, count) for entry, count in counts if count]
+
+
+def _pairing(
+    files: list[tuple[bool, list[Booking]]], answers: Mapping[tuple[str, str], bool]
+) -> Pairing:
+    plain, export = (
+        side_of(bookings for kind, bookings in files if kind == wanted)
+        for wanted in (False, True)
+    )
+    return pair_bookings(plain, export, answers)
+
+
+def _questions(doubts: list[Doubt], side: int, shown: dict[str, SeenIn]) -> list[Question]:
+    questions = []
+    for doubt in doubts:
+        suggested = {pair[side]: pair[1 - side] for pair in doubt.suggested}
+        for key in {option[side] for option in doubt.options}:
+            row = shown[key]
+            candidates = [shown[o[1 - side]] for o in doubt.options if o[side] == key]
+            candidates.sort(key=lambda c: (abs(c.booked_at - row.booked_at), c.booked_at, c.key))  # noqa: B023
+            questions.append(Question(row, tuple(candidates), suggested.get(key)))
+    return sorted(questions, key=lambda q: (q.row.booked_at, q.row.payee, q.row.key))
 
 
 def overlap_refusal(
@@ -216,95 +442,89 @@ def overlap_refusal(
     header: list[str],
     metadata_repository: RunMetadataStore,
     blob_store: BlobStore,
+    *,
+    show_first: bool = False,
 ) -> Refusal | None:
-    """Why these bookings would be counted twice, or None if they would not.
+    """Why these bookings can't be imported now, or None if they can.
 
     ``source`` is the uploaded file, which says whether it is an OP export.
+    ``show_first``: also stop when there is nothing to ask but rows are here
+    already, so that a person sees it before anything is imported.
     """
+    from packages.domains.finance.pipelines.same_bookings import read_pair_answers
+
     if not books_accounts(header):
         return None
     try:
-        incoming = load_canonical_transactions_bytes(canonical)
+        incoming = account_file("this file", source, canonical)
     except _UNREADABLE:
         return None  # It cannot be booked either.
-    export = is_op_export(source)
     try:
         stored = booked_rows(metadata_repository, blob_store)
     except UnreadableImports as exc:
         return exc.refusal()
-    if any(entry.is_export == export and entry.rows == incoming for entry in stored):
-        return None  # A repeat books nothing new; duplicate handling takes it.
-    other = [entry for entry in stored if entry.is_export != export]
-    if export:
-        return _export_over_plain(incoming, other)
-    return _plain_over_export(incoming, other)
-
-
-def _account_key(account_id: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", account_id).split()).casefold()
-
-
-def _plain_over_export(
-    incoming: list[CanonicalTransaction], stored: list[BookedImport]
-) -> Refusal | None:
-    covered: dict[str, list[tuple]] = {}
-    for entry in stored:
-        dates: dict[str, list] = {}
-        for row in entry.rows:
-            dates.setdefault(_account_key(row.account_id), []).append(row.booked_at)
-        for key, days in dates.items():
-            covered.setdefault(key, []).append((min(days), max(days), entry))
-    hits = [
-        (row.account_id, period[:2], period[2])
-        for row in incoming
-        for period in covered.get(_account_key(row.account_id), ())
-        if period[0] <= row.booked_at <= period[1]
-    ]
-    if not hits:
+    conflict = reference_conflict(incoming, stored)
+    if conflict is not None:
+        return conflict
+    if not show_first and all(e.is_export == incoming.is_export for e in stored):
         return None
-    account, _, booked = hits[0]
-    periods = sorted(
-        {period for name, period, _ in hits if _account_key(name) == _account_key(account)}
+    found = overlap_of(
+        incoming,
+        [entry.file for entry in stored],
+        read_pair_answers(metadata_repository)[0],
+        only_new=True,
     )
-    listed = ", ".join(f"{first} to {last}" for first, last in periods)
-    return Refusal(
-        f"Nothing was imported: account '{account}' already has an OP export covering "
-        f"{listed}, and this file has bookings in that period which could be counted "
-        "twice. Remove the rows from that period and upload again. "
-        f"{next_step(booked)}",
-        booked.run.run_id,
-    )
+    if found.questions:
+        count = len(found.questions)
+        rows = "1 booking" if count == 1 else f"{count} bookings"
+        return Refusal(
+            f"Nothing was imported yet: {rows} may already be here from another file "
+            f"({found.questions[0].candidates[0].file_name}). Open this import and say "
+            "which ones are the same.",
+            None,
+            NEEDS_ANSWERS,
+        )
+    if show_first and found.already:
+        return Refusal(
+            f"Nothing was imported yet: {found.already} of its bookings are already here. "
+            "Look at the summary and import the rest.",
+            None,
+            NEEDS_ANSWERS,
+        )
+    return None
 
 
-def _export_over_plain(
-    incoming: list[CanonicalTransaction], stored: list[BookedImport]
+def reference_conflict(
+    incoming: AccountFile, stored: list[BookedImport]
 ) -> Refusal | None:
-    dates: dict[str, list] = {}
-    names: dict[str, str] = {}
-    for row in incoming:
-        key = _account_key(row.account_id)
-        dates.setdefault(key, []).append(row.booked_at)
-        names[key] = row.account_id
-    for key, days in dates.items():
-        first, last = min(days), max(days)
-        hits = [
-            (entry, (row.booked_at, row.counterparty_name, row.amount))
-            for entry in stored
-            for row in entry.rows
-            if _account_key(row.account_id) == key
-            and first <= row.booked_at <= last
-        ]
-        unreferenced = {row for _, row in hits}
-        if unreferenced:
-            return Refusal(
-                f"Nothing was imported: account '{names[key]}' already has "
-                f"{len(unreferenced)} bookings without a bank reference between "
-                f"{first} and {last}, and importing this file could count them twice. "
-                f"Export a period that starts after "
-                f"{max(row[0] for row in unreferenced)} and upload that. "
-                f"{next_step(hits[0][0])}",
-                hits[0][0].run.run_id,
-            )
+    """A reference that is here with another amount, or under another spelling.
+
+    Loading such a row would skip it or count it twice, without a word.
+    """
+    booked: dict[tuple[str, str], list[CanonicalTransaction]] = defaultdict(list)
+    for row in incoming.rows:
+        if row.provider_transaction_ref:
+            booked[plain_text(row.account_id), row.provider_transaction_ref].append(row)
+    for entry in stored:
+        # Two files of one kind are never compared: their keys say what is the same.
+        if entry.is_export == incoming.is_export:
+            continue
+        for row in entry.rows:
+            key = (plain_text(row.account_id), row.provider_transaction_ref)
+            for other in booked.get(key, ()) if row.provider_transaction_ref else ():
+                if other.amount != row.amount:
+                    return Refusal(
+                        "Nothing was imported: a booking reference in this file is "
+                        f"already imported with a different amount. {next_step(entry)}",
+                        entry.run.run_id,
+                    )
+                if other.account_id != row.account_id:
+                    return Refusal(
+                        "These bookings are already imported under the account "
+                        f"'{row.account_id}' (one on {row.booked_at}). Use that name. "
+                        f"{next_step(entry)}",
+                        entry.run.run_id,
+                    )
     return None
 
 

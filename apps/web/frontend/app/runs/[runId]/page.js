@@ -85,14 +85,16 @@ export default async function RunDetailPage(props) {
   const timeZone = run.timezone;
   const retrySupported = Boolean(run.recovery?.retry_supported);
   const canChange = user.role !== "reader";
-  const canRetry = retrySupported && canChange && !run.taken_back && !run.file_unreadable;
+  // Held for a person to look at; not a fault of the file.
+  const held = !run.passed && run.blocked_reason === "needs_answers";
+  const canRetry = retrySupported && canChange && !held && !run.taken_back && !run.file_unreadable;
   const blockedBy = await getBlockingRun(run.blocked_by_run_id || searchParams?.blocked_by);
   const blockedReason = run.blocked_by_run_id
     ? run.blocked_reason
     : searchParams?.error === "bring-back-unreadable"
       ? "unreadable"
       : null;
-  const runFailed = run.status === "rejected" || run.status === "failed";
+  const runFailed = !held && (run.status === "rejected" || run.status === "failed");
   const uploadPath = runFailed && run.dataset_name ? DATASET_UPLOAD_PATH[run.dataset_name] : null;
 
   return (
@@ -109,6 +111,21 @@ export default async function RunDetailPage(props) {
         <AwaitingReportsNotice run={run} canRetry={canRetry} />
         <TakenBackNotice run={run} canChange={canChange} />
         <UnreadableFileNotice run={run} />
+        {held ? (
+          <div className="panel section" data-testid="needs-answers">
+            <p>
+              Nothing of this file is imported yet. It shares bookings with other files, and somebody
+              has to look at them first.
+            </p>
+            {canChange ? (
+              <div className="buttonRow">
+                <Link className="primaryButton inlineButton" href={`/runs/${run.run_id}/overlap`}>
+                  Look at the shared bookings
+                </Link>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <BlockedByNotice
           blockedBy={blockedBy}
           reason={blockedReason}
@@ -130,6 +147,11 @@ export default async function RunDetailPage(props) {
           {canChange && run.can_take_back ? (
             <TakeBackButton run={run} label="Take back" />
           ) : null}
+          {canChange && run.passed && run.dataset_name === "account_transactions" ? (
+            <Link className="ghostButton" href={`/runs/${run.run_id}/overlap`}>
+              Shared bookings
+            </Link>
+          ) : null}
           {uploadPath ? (
             <Link className={canRetry ? "ghostButton" : "primaryButton"} href={uploadPath}>
               {blockedReason === "unreadable" ? "Upload this file again" : "Upload corrected file"}
@@ -148,7 +170,9 @@ export default async function RunDetailPage(props) {
               <div className="eyebrow">Run</div>
               <h2>{run.run_id}</h2>
             </div>
-            <span className={`statusPill status-${run.status}`}>{run.status}</span>
+            <span className={`statusPill status-${held ? "landed" : run.status}`}>
+              {held ? "waiting for you" : run.status}
+            </span>
           </div>
           <div className="metaGrid">
             <div className="metaItem">

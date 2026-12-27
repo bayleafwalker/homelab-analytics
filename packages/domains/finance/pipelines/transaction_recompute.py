@@ -1,7 +1,8 @@
 """Current transactions, computed from the observations of the imports that count.
 
-Observations are the evidence and never change. Per transaction, in the order in
-which the files were loaded:
+Observations are the evidence; only which transaction one belongs to can change
+(``same_bookings``). Per transaction, a bank export's row before the plain rows
+that are the same booking, then in the order in which the files were loaded:
 
 - the first observation decides the booking; the first one with a description
   supplies it, together with the run the row is credited to;
@@ -19,6 +20,10 @@ from collections.abc import Collection
 from datetime import date
 
 from packages.domains.finance.pipelines.category_rules import resolve_categories_bulk
+from packages.domains.finance.pipelines.same_bookings import (
+    REKEYED_TABLE,
+    rekey_observations,
+)
 from packages.domains.finance.pipelines.transaction_models import (
     DIM_ACCOUNT,
     DIM_COUNTERPARTY,
@@ -84,14 +89,19 @@ def recompute_transactions(
     taken_back: Collection[str],
     *,
     batch_id: str | None = None,
-) -> None:
-    """Recompute what ``changed_runs`` (and ``batch_id``) contain, in one transaction."""
+) -> bool:
+    """Recompute what ``changed_runs`` (and ``batch_id``) contain, in one transaction.
+
+    Also what other rows have become or ceased to be the same booking by that;
+    returns whether there were any.
+    """
     with store.atomic():
         store.execute(f"DELETE FROM {IMPORT_TAKEN_BACK_TABLE}")
         store.execute(
             f"INSERT INTO {IMPORT_TAKEN_BACK_TABLE} SELECT unnest(?::VARCHAR[])",
             [sorted(taken_back)],
         )
+        rekeyed = sorted(rekey_observations(store))
         store.execute(
             f"""
             CREATE OR REPLACE TEMP TABLE {_CHANGED} AS
@@ -99,13 +109,18 @@ def recompute_transactions(
             FROM {TRANSACTION_OBSERVATION_TABLE} ob
             JOIN {INGEST_BATCH_TABLE} b USING (batch_id)
             WHERE list_contains(?::VARCHAR[], b.run_id) OR ob.batch_id = ?
+               OR ob.entity_key IN (SELECT unnest(?::VARCHAR[]))
+            UNION ALL
+            -- Also those that no row has any more.
+            SELECT unnest(?::VARCHAR[]), NULL, NULL
             """,
-            [sorted(changed_runs), batch_id],
+            [sorted(changed_runs), batch_id, rekeyed, rekeyed],
         )
         _recompute_current(store)
         _recompute_payees_and_accounts(store)
         for table in (_BEST, _COUNTED, _CHANGED):
             store.execute(f"DROP TABLE {table}")
+    return bool(rekeyed)
 
 
 def _recompute_current(store: DuckDBStore) -> None:
@@ -119,7 +134,9 @@ def _recompute_current(store: DuckDBStore) -> None:
         {_IN_FORCE}
           AND ob.entity_key IN (SELECT entity_key FROM {_CHANGED})
         WINDOW loaded AS (
-            PARTITION BY ob.entity_key ORDER BY b.landed_at, ob.batch_id, ob.row_ordinal
+            PARTITION BY ob.entity_key
+            ORDER BY ob.observation_id IN (SELECT observation_id FROM {REKEYED_TABLE} WHERE paired),
+                     b.landed_at, ob.batch_id, ob.row_ordinal
         )
         """
     )

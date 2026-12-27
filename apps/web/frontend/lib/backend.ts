@@ -653,6 +653,30 @@ export async function getImportChangePreview(runId: string, action: "take-back" 
   };
 }
 
+// What a file shares with the others that count, or why that can't be told.
+export async function getOverlap(runId: string) {
+  const { response, data, error } = await backendJsonRequest("get", "/runs/{run_id}/overlap", {
+    cookieHeader: (await cookies()).toString(),
+    params: { path: { run_id: runId } }
+  });
+  const refused = (error || {}) as Record<string, unknown>;
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  return {
+    overlap: response.ok && data ? data : null,
+    refusal: response.ok ? null : text(refused.detail) || "It could not be compared now. Try again.",
+    blockedByRunId: text(refused.blocked_by_run_id),
+    blockedReason: text(refused.blocked_reason)
+  };
+}
+
+// The files that count and still have a question about a shared booking.
+export async function getOpenOverlaps() {
+  const read = await backendJsonRequest("get", "/runs/overlaps", {
+    cookieHeader: (await cookies()).toString()
+  }).catch(() => null);
+  return read?.response.ok && read.data ? read.data.files : [];
+}
+
 // The import in the way of a refused one, if it can still be read.
 export async function getBlockingRun(runId: string | null | undefined) {
   if (!runId) {

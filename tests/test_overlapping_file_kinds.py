@@ -1,15 +1,13 @@
-"""An OP export and a plain CSV never both cover one account on the same dates.
+"""An OP export and a plain CSV of one account and the same dates, by every route.
 
-Either upload order, every route that lands account transactions: the second
-file is refused, because otherwise its bookings count twice. The covered period
-of an OP export runs from its first to its last booking date, inclusive.
-All data here is synthetic.
+Either order: a booking in both counts once, one that is only in the second file
+is added, and a file with a doubtful booking waits for a person, with nothing of
+it counted. All data here is synthetic.
 """
 
 from __future__ import annotations
 
 import io
-import re
 from datetime import date
 from pathlib import Path
 
@@ -18,7 +16,6 @@ import pytest
 from apps.worker.main import build_service, main
 from packages.domains.finance.pipelines.account_transaction_service import (
     AccountTransactionService,
-    UploadRefused,
 )
 from packages.domains.finance.pipelines.bootstrap_account_transaction_watch import (
     LEGACY_ACCOUNT_TRANSACTION_WATCH_SOURCE_ASSET_ID as ASSET_ID,
@@ -29,15 +26,22 @@ from packages.domains.finance.pipelines.bootstrap_account_transaction_watch impo
 from packages.shared.settings import AppSettings
 from packages.storage.ingestion_config import IngestionConfigRepository
 from packages.storage.run_metadata import RunMetadataRepository
-from tests.test_saved_uploads import Install, _facts
+from tests.test_saved_uploads import Install
 
 SOURCE = (Path(__file__).parent / "fixtures" / "op_account_export_synthetic.csv").read_bytes()
 ACCOUNT = "Household account"
 FIRST, LAST = "2026-01-02", "2026-01-15"  # booking dates covered by SOURCE
 
 
-def plain(*days: str, account: str = ACCOUNT) -> bytes:
+#: A booking of SOURCE, as a plain file has it.
+SAME = ("2026-01-05", "Example Cafe", "-12.50")
+
+
+def plain(*days: str, account: str = ACCOUNT, same: str | None = None) -> bytes:
+    """A booking of its own on each day; ``same`` adds SAME under that payee."""
     rows = "".join(f'{day},"{account}",Plain Shop,-7.00,EUR,plain row\n' for day in days)
+    if same:
+        rows += f'{SAME[0]},"{account}",{same},{SAME[2]},EUR,plain row\n'
     return ("booked_at,account_id,counterparty_name,amount,currency,description\n" + rows).encode()
 
 
@@ -50,13 +54,9 @@ def op_export(*days: str) -> bytes:
     )
 
 
-def assert_names_account_and_period(message: str, *, both_bounds: bool = False) -> None:
-    assert ACCOUNT.casefold() in message.casefold(), message
-    if both_bounds:
-        assert FIRST in message and LAST in message, message
-        return
-    found = re.findall(r"\d{4}-\d{2}-\d{2}", message)
-    assert any(FIRST <= day <= LAST for day in found), message
+def counted(install: Install) -> int:
+    """The bookings that count; the raw rows of every file stay stored."""
+    return install.warehouse.fetchall("SELECT COUNT(*) FROM fact_transaction_current")[0][0]
 
 
 # -- API ----------------------------------------------------------------------
@@ -103,7 +103,7 @@ class Api:
         """Booked facts, monthly figures and the runs that hold bookings."""
         runs = self.client.get("/runs").json()["runs"]
         return (
-            _facts(self.install),
+            counted(self.install),
             self.client.get("/reports/monthly-cashflow").json()["rows"],
             sorted(run["run_id"] for run in runs if run["passed"]),
         )
@@ -117,88 +117,60 @@ def assert_accepted(response) -> None:
     assert response.json()["run"]["passed"], response.text
 
 
-def assert_refused(api: Api, send, *, both_bounds: bool = False) -> None:
+def assert_held(api: Api, send) -> str:
     before = api.state()
     response = send()
-    accepted = response.status_code < 300 and response.json()["run"]["passed"]
-    assert not accepted, f"accepted: {response.text}"
-    assert response.status_code < 500, response.text
+    assert response.status_code == 409, response.text
+    run = response.json()["run"]
+    assert (run["passed"], run["blocked_reason"]) == (False, "needs_answers")
     assert api.state() == before
-    assert_names_account_and_period(response.text, both_bounds=both_bounds)
+    return run["run_id"]
 
 
 @pytest.mark.parametrize("route", PLAIN_ROUTES)
-def test_plain_after_op_is_refused(tmp_path: Path, route: str) -> None:
+@pytest.mark.parametrize("name", [ACCOUNT, "household account", "  HOUSEHOLD account  "])
+@pytest.mark.parametrize("first", ["op", "plain"])
+def test_each_booking_counts_once_in_either_order(
+    tmp_path: Path, route: str, name: str, first: str
+) -> None:
+    api = Api(tmp_path)
+    source = plain("2026-01-10", account=name, same=SAME[1])
+    sends = [api.op, lambda: api.plain(route, source)]
+    for send in sends if first == "op" else reversed(sends):
+        assert_accepted(send())
+    assert counted(api.install) == 6
+
+
+@pytest.mark.parametrize("route", PLAIN_ROUTES)
+def test_a_doubtful_plain_file_waits_for_a_person(tmp_path: Path, route: str) -> None:
     api = Api(tmp_path)
     assert_accepted(api.op())
-    source = plain(FIRST, "2026-01-05", LAST)
-    assert_refused(api, lambda: api.plain(route, source), both_bounds=True)
-    # Trying again, or retrying whatever was recorded, books nothing either.
+    source = plain(same="Cafe Example Oy")
+    run_id = assert_held(api, lambda: api.plain(route, source))
+    # Trying again, or retrying what was recorded, books nothing either.
+    assert_held(api, lambda: api.plain(route, source))
     before = api.state()
-    assert_refused(api, lambda: api.plain(route, source), both_bounds=True)
-    for run in api.client.get("/runs").json()["runs"]:
-        if not run["passed"]:
-            api.client.post(f"/runs/{run['run_id']}/retry")
+    api.client.post(f"/runs/{run_id}/retry")
     assert api.state() == before
+    [question] = api.client.get(f"/runs/{run_id}/overlap").json()["questions"]
+    answer = {"row": question["row"]["key"], "same_as": question["suggested"]}
+    done = api.client.post(f"/runs/{run_id}/overlap", json={"answers": [answer]})
+    assert done.status_code == 200, done.text
+    assert counted(api.install) == 5
 
 
 @pytest.mark.parametrize("route", PLAIN_ROUTES)
-def test_op_after_plain_is_refused(tmp_path: Path, route: str) -> None:
+def test_a_doubtful_op_export_waits_for_a_person(tmp_path: Path, route: str) -> None:
     api = Api(tmp_path)
-    assert_accepted(api.plain(route, plain(FIRST, LAST)))
-    assert_refused(api, api.op)
-
-
-@pytest.mark.parametrize("route", PLAIN_ROUTES)
-@pytest.mark.parametrize(
-    "days",
-    [
-        (FIRST,),
-        (LAST,),
-        ("2026-01-10",),  # no OP booking that day, still inside the period
-        ("2025-12-30", FIRST),
-        (LAST, "2026-01-20"),
-    ],
-    ids=["first-day", "last-day", "quiet-day", "straddles-start", "straddles-end"],
-)
-def test_any_day_of_the_covered_period_is_refused_after_op(
-    tmp_path: Path, route: str, days: tuple[str, ...]
-) -> None:
-    api = Api(tmp_path)
-    assert_accepted(api.op())
-    assert_refused(api, lambda: api.plain(route, plain(*days)))
-
-
-@pytest.mark.parametrize("day", [FIRST, LAST, "2026-01-10"])
-def test_any_day_of_the_covered_period_is_refused_before_op(tmp_path: Path, day: str) -> None:
-    api = Api(tmp_path)
-    assert_accepted(api.plain("upload", plain(day)))
-    assert_refused(api, api.op)
-
-
-OTHER_NAMES = ["household account", "HOUSEHOLD ACCOUNT", "  Household account  "]
-
-
-@pytest.mark.parametrize("route", PLAIN_ROUTES)
-@pytest.mark.parametrize("name", OTHER_NAMES, ids=["lower", "upper", "spaces"])
-def test_plain_after_op_under_the_same_name_written_differently(
-    tmp_path: Path, route: str, name: str
-) -> None:
-    api = Api(tmp_path)
-    assert_accepted(api.op())
-    assert_refused(api, lambda: api.plain(route, plain("2026-01-05", account=name)))
-
-
-@pytest.mark.parametrize("name", OTHER_NAMES, ids=["lower", "upper", "spaces"])
-@pytest.mark.parametrize("first", ["plain", "op"])
-def test_op_after_plain_under_the_same_name_written_differently(
-    tmp_path: Path, name: str, first: str
-) -> None:
-    """``first`` says which file carries the unusual spelling."""
-    api = Api(tmp_path)
-    plain_name, op_name = (name, ACCOUNT) if first == "plain" else (ACCOUNT, name)
-    assert_accepted(api.plain("upload", plain("2026-01-05", account=plain_name)))
-    assert_refused(api, lambda: api.op(account=op_name))
+    assert_accepted(api.plain(route, plain(same="Cafe Example Oy")))
+    run_id = assert_held(api, api.op)
+    # Either of the export's two equal purchases may be the plain file's one.
+    questions = api.client.get(f"/runs/{run_id}/overlap").json()["questions"]
+    assert len(questions) == 2
+    answers = [{"row": question["row"]["key"], "same_as": None} for question in questions]
+    done = api.client.post(f"/runs/{run_id}/overlap", json={"answers": answers})
+    assert done.status_code == 200, done.text
+    assert counted(api.install) == 6
 
 
 @pytest.mark.parametrize("route", PLAIN_ROUTES)
@@ -217,7 +189,7 @@ def test_plain_outside_what_the_op_export_covers_is_accepted(
     api = Api(tmp_path)
     assert_accepted(api.op())
     assert_accepted(api.plain(route, plain(*days, account=account)))
-    assert _facts(api.install) == 5 + len(days)
+    assert counted(api.install) == 5 + len(days)
 
 
 @pytest.mark.parametrize(
@@ -231,7 +203,7 @@ def test_op_is_accepted_beside_plain_rows_it_does_not_cover(
     api = Api(tmp_path)
     assert_accepted(api.plain("upload", plain(*days, account=account)))
     assert_accepted(api.op())
-    assert _facts(api.install) == 5 + len(days)
+    assert counted(api.install) == 5 + len(days)
 
 
 def test_an_overlapping_op_export_adds_only_new_rows(tmp_path: Path) -> None:
@@ -239,12 +211,7 @@ def test_an_overlapping_op_export_adds_only_new_rows(tmp_path: Path) -> None:
     assert_accepted(api.op())
     later = SOURCE + op_export("2026-01-20").split(b"\n", 1)[1]
     assert_accepted(api.op(later))
-    assert _facts(api.install) == 6
-    # The later export extends the covered period for plain files.
-    before = api.state()
-    response = api.plain("upload", plain("2026-01-20"))
-    assert response.status_code == 400, response.text
-    assert api.state() == before
+    assert counted(api.install) == 6
 
 
 def test_the_gap_between_two_op_exports_is_not_covered(tmp_path: Path) -> None:
@@ -329,30 +296,23 @@ CLI_ROUTES = ["ingest-account-transactions", "ingest-configured-csv", "inbox"]
 
 
 @pytest.mark.parametrize("route", CLI_ROUTES)
-@pytest.mark.parametrize(
-    "account", [ACCOUNT, "  HOUSEHOLD account "], ids=["same-name", "written-differently"]
-)
-def test_cli_and_inbox_refuse_plain_after_op(tmp_path: Path, route: str, account: str) -> None:
+def test_cli_and_inbox_hold_a_doubtful_file(tmp_path: Path, route: str) -> None:
     cli = Cli(tmp_path)
     cli.op()
     before = cli.booked()
-    _, output = cli.send(route, plain(FIRST, "2026-01-05", LAST, account=account))
+    _, output = cli.send(route, plain(same="Cafe Example Oy"))
     assert cli.booked() == before
     assert list((tmp_path / "processed").glob("*")) == []
-    assert_names_account_and_period(cli.told(output), both_bounds=True)
+    assert "Nothing was imported yet" in cli.told(output)
 
 
 @pytest.mark.parametrize("route", CLI_ROUTES)
-def test_cli_and_inbox_plain_first_then_op_is_refused(tmp_path: Path, route: str) -> None:
+def test_cli_and_inbox_take_what_is_clear(tmp_path: Path, route: str) -> None:
     cli = Cli(tmp_path)
-    code, output = cli.send(route, plain("2026-01-05"))
+    code, output = cli.send(route, plain("2026-01-10", same=SAME[1]))
     assert code == 0, output
-    before = cli.booked()
-    assert len(before) == 1
-    with pytest.raises(UploadRefused) as refused:
-        cli.op()
-    assert cli.booked() == before
-    assert_names_account_and_period(str(refused.value))
+    cli.op()
+    assert len(cli.booked()) == 7  # Both files are kept as they are.
 
 
 @pytest.mark.parametrize("route", CLI_ROUTES)
@@ -371,13 +331,13 @@ def test_cli_and_inbox_accept_what_op_does_not_cover(
     assert len(cli.booked()) == 6
 
 
-def test_a_refused_inbox_file_does_not_block_the_next(tmp_path: Path) -> None:
+def test_a_held_inbox_file_does_not_block_the_next(tmp_path: Path) -> None:
     cli = Cli(tmp_path)
     cli.op()
     inbox = cli.settings.account_transactions_inbox_dir
     inbox.mkdir(parents=True, exist_ok=True)
     (inbox / "b-savings.csv").write_bytes(plain("2026-01-05", account="Savings"))
-    code, output = cli.send("inbox", plain("2026-01-05"))
+    code, output = cli.send("inbox", plain(same="Cafe Example Oy"))
     assert code == 0, output
     assert len(cli.booked()) == 6
     assert list(inbox.glob("*.csv")) == []
@@ -385,7 +345,7 @@ def test_a_refused_inbox_file_does_not_block_the_next(tmp_path: Path) -> None:
     assert processed.name.endswith("b-savings.csv")
 
 
-def test_folder_processing_by_the_service_refuses_op_after_plain(tmp_path: Path) -> None:
+def test_folder_processing_by_the_service_refuses_op_without_an_account(tmp_path: Path) -> None:
     service = AccountTransactionService(
         tmp_path / "landing", RunMetadataRepository(tmp_path / "runs.db")
     )
@@ -398,14 +358,14 @@ def test_folder_processing_by_the_service_refuses_op_after_plain(tmp_path: Path)
     assert (result.processed_files, result.rejected_files) == (0, 1)
 
 
-def test_folder_processing_by_the_service_refuses_plain_after_op(tmp_path: Path) -> None:
+def test_folder_processing_by_the_service_holds_a_doubtful_plain_file(tmp_path: Path) -> None:
     service = AccountTransactionService(
         tmp_path / "landing", RunMetadataRepository(tmp_path / "runs.db")
     )
     service.ingest_bytes(source_bytes=SOURCE, file_name="export.csv", account_id=ACCOUNT)
     inbox = tmp_path / "inbox"
     inbox.mkdir()
-    (inbox / "a-plain.csv").write_bytes(plain("2026-01-05"))
+    (inbox / "a-plain.csv").write_bytes(plain(same="Cafe Example Oy"))
     result = service.process_inbox(inbox, tmp_path / "done", tmp_path / "failed")
     assert (result.processed_files, result.rejected_files) == (0, 1)
 
@@ -413,21 +373,17 @@ def test_folder_processing_by_the_service_refuses_plain_after_op(tmp_path: Path)
 CARD = (Path(__file__).parent / "fixtures" / "op_card_export_synthetic.csv").read_bytes()
 
 
-def test_a_card_export_and_a_plain_file_never_both_count(tmp_path: Path) -> None:
-    def send(client, source: bytes):
-        return client.post(
+@pytest.mark.parametrize("first", ["card", "plain"])
+def test_a_card_export_and_a_plain_file_count_a_purchase_once(tmp_path: Path, first: str) -> None:
+    install = Install(tmp_path)
+    client = install.client()
+    book = "2026-01-03,Card,Example Cafe,-9.00,EUR,\n"
+    text = b"booked_at,account_id,counterparty_name,amount,currency,description\n" + book.encode()
+    for source in (CARD, text) if first == "card" else (text, CARD):
+        response = client.post(
             "/ingest/account-transactions",
             data={"account_id": "Card"},
-            files={"file": ("export.csv", source, "text/csv")},
+            files={"file": ("file.csv", source, "text/csv")},
         )
-
-    for name, first, second in (
-        ("card-first", CARD, plain("2026-01-09", account="Card")),
-        ("plain-first", plain("2026-01-09", account="Card"), CARD),
-    ):
-        install = Install(tmp_path / name)
-        client = install.client()
-        assert send(client, first).status_code == 201
-        booked = _facts(install)
-        assert send(client, second).status_code >= 400, name
-        assert _facts(install) == booked
+        assert response.status_code == 201, response.text
+    assert counted(install) == CARD.count(b"\n") - 1

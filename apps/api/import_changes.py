@@ -20,7 +20,10 @@ from packages.domains.finance.pipelines.account_transaction_service import (
 )
 from packages.domains.finance.pipelines.almanac_live import accounts_of_runs
 from packages.domains.finance.pipelines.bank_references import read_bank_references
-from packages.domains.finance.pipelines.own_numbers import read_own_number_payments
+from packages.domains.finance.pipelines.own_numbers import (
+    read_own_number_payments,
+    read_same_booking_answers,
+)
 from packages.pipelines.account_overlap import (
     UNREADABLE,
     books_accounts,
@@ -36,6 +39,7 @@ from packages.pipelines.import_changes import (
     can_be_taken_back,
     preview_import_change,
     settle_import_changes,
+    settle_same_bookings,
 )
 from packages.pipelines.imported_files import (
     file_kind,
@@ -198,7 +202,7 @@ class ImportChanges:
         try:
             self._refuse_overlap(run)
         except UploadRefused as exc:
-            if exc.blocked_by_run_id is None or exc.reason == UNREADABLE:
+            if exc.blocked_by_run_id is None or exc.reason is not None:
                 raise
             other = self._runs.get_run(exc.blocked_by_run_id)
             raise UploadRefused(
@@ -224,8 +228,7 @@ class ImportChanges:
             raise self._unreadable(run, exc) from exc
         source, canonical = stored.source, stored.canonical
         if stored.converted and run.dataset_name == ACCOUNT_TRANSACTION_CONTRACT.dataset_name:
-            self._service.refuse_conflicting_bookings(source, canonical)
-            return
+            self._service.refuse_conflicting_bookings(canonical)
         refusal = overlap_refusal(
             source, canonical, list(run.header), self._runs, self._service.blob_store
         )
@@ -244,10 +247,12 @@ class ImportChanges:
             # An import taken back before its references were read needs them now.
             read_bank_references(self._service, self._transformation)
             read_own_number_payments(self._service, self._transformation)
+            read_same_booking_answers(self._runs, self._transformation)
             # Likewise the rows of files that an earlier release loaded.
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
             reopen_stale_figures(self._transformation, self._runs)
             updated = settle_import_changes(self._transformation, self._reporting, self._runs)
+            settle_same_bookings(self._transformation, self._reporting, self._runs)
             self._catch_up_calendar()
             return updated
         finally:
@@ -336,6 +341,7 @@ class ImportChanges:
             return
         try:
             with self._lock:
+                settle_same_bookings(self._transformation, self._reporting, self._runs)
                 self._catch_up_calendar()
         except Exception:
             logger.warning("calendar not current yet; trying again", exc_info=True)

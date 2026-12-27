@@ -337,8 +337,11 @@ def _transformation_audit_permission(context: RouteContext) -> str | None:
     )(context)
 
 
-#: What an operator may do to an import. Each GET of the last two is a preview.
-_RUN_ACTIONS = ("/retry", "/take-back", "/bring-back")
+#: What an operator may do to an import. Each GET of these only shows what it does.
+_RUN_ACTIONS = ("/retry", "/take-back", "/bring-back", "/overlap")
+
+
+_RUN_LISTS = {"/runs", "/runs/changes", "/runs/overlaps"}
 
 
 def _runs_retry_role(context: RouteContext) -> UserRole | None:
@@ -357,7 +360,7 @@ def _runs_retry_permission(context: RouteContext) -> str | None:
 
 
 def _runs_read_role(context: RouteContext) -> UserRole | None:
-    if context.path in {"/runs", "/runs/changes"}:
+    if context.path in _RUN_LISTS:
         return UserRole.READER
     suffix = context.path.removeprefix("/runs/").strip("/")
     if suffix.endswith(_RUN_ACTIONS):
@@ -366,7 +369,7 @@ def _runs_read_role(context: RouteContext) -> UserRole | None:
 
 
 def _runs_read_permission(context: RouteContext) -> str | None:
-    if context.path in {"/runs", "/runs/changes"}:
+    if context.path in _RUN_LISTS:
         return PERMISSION_RUNS_READ
     suffix = context.path.removeprefix("/runs/").strip("/")
     if suffix.endswith(_RUN_ACTIONS):
@@ -380,7 +383,7 @@ def _runs_read_permission(context: RouteContext) -> str | None:
 
 
 def _runs_read_scope(context: RouteContext) -> str | None:
-    if context.path in {"/runs", "/runs/changes"}:
+    if context.path in _RUN_LISTS:
         return SERVICE_TOKEN_SCOPE_RUNS_READ
     suffix = context.path.removeprefix("/runs/").strip("/")
     if suffix.endswith(_RUN_ACTIONS):

@@ -3927,6 +3927,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/overlaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Open Overlaps */
+        get: operations["list_open_overlaps_runs_overlaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -3956,6 +3973,24 @@ export interface paths {
         put?: never;
         /** Bring Back Import */
         post: operations["bring_back_import_runs__run_id__bring_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/overlap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show Overlap */
+        get: operations["show_overlap_runs__run_id__overlap_get"];
+        put?: never;
+        /** Answer Overlap */
+        post: operations["answer_overlap_runs__run_id__overlap_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7079,10 +7114,114 @@ export interface components {
              */
             timezone: string;
         };
+        /** OpenOverlapModel */
+        OpenOverlapModel: {
+            /** File Name */
+            file_name: string;
+            /** Questions */
+            questions: number;
+            /** Run Id */
+            run_id: string;
+        };
+        /** OpenOverlapsModel */
+        OpenOverlapsModel: {
+            /** Files */
+            files: components["schemas"]["OpenOverlapModel"][];
+        };
         /** OperatingBaselineResponse */
         OperatingBaselineResponse: {
             /** Rows */
             rows: components["schemas"]["CurrentOperatingBaselineRow"][];
+        };
+        /** OverlapAnswerRequest */
+        OverlapAnswerRequest: {
+            /** Answers */
+            answers?: components["schemas"]["SameBookingAnswer"][];
+            /** Request Id */
+            request_id?: string | null;
+            /** Take Back */
+            take_back?: string[];
+        };
+        /** OverlapApartModel */
+        OverlapApartModel: {
+            /** Others */
+            others: components["schemas"]["OverlapRowModel"][];
+            row: components["schemas"]["OverlapRowModel"];
+        };
+        /** OverlapModel */
+        OverlapModel: {
+            /**
+             * Already
+             * @default 0
+             */
+            already: number;
+            /** Apart */
+            apart?: components["schemas"]["OverlapApartModel"][];
+            /** File Name */
+            file_name: string;
+            /** Imported As */
+            imported_as?: string | null;
+            /**
+             * New
+             * @default 0
+             */
+            new: number;
+            /** Pairs */
+            pairs?: components["schemas"]["OverlapPairModel"][];
+            /** Questions */
+            questions?: components["schemas"]["OverlapQuestionModel"][];
+            /** Run Id */
+            run_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "imported" | "taken_back" | "counts";
+        };
+        /** OverlapPairModel */
+        OverlapPairModel: {
+            partner: components["schemas"]["OverlapRowModel"];
+            row: components["schemas"]["OverlapRowModel"];
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "same_day" | "near_day" | "answered";
+        };
+        /** OverlapQuestionModel */
+        OverlapQuestionModel: {
+            /** Candidates */
+            candidates: components["schemas"]["OverlapRowModel"][];
+            row: components["schemas"]["OverlapRowModel"];
+            /** Suggested */
+            suggested?: string | null;
+        };
+        /** OverlapResultModel */
+        OverlapResultModel: {
+            /** Figures Updated */
+            figures_updated: boolean;
+            /** Run Id */
+            run_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "counts";
+        };
+        /** OverlapRowModel */
+        OverlapRowModel: {
+            /** Amount */
+            amount: string;
+            /** Booked At */
+            booked_at: string;
+            /** Currency */
+            currency: string;
+            /** File Name */
+            file_name: string;
+            /** Key */
+            key: string;
+            /** Payee */
+            payee: string;
         };
         /** OwnAccountAnswerModel */
         OwnAccountAnswerModel: {
@@ -8183,6 +8322,13 @@ export interface components {
         RunMutationResponseModel: {
             promotion?: components["schemas"]["PromotionResultModel"] | null;
             run: components["schemas"]["RunModel"];
+        };
+        /** SameBookingAnswer */
+        SameBookingAnswer: {
+            /** Row */
+            row: string;
+            /** Same As */
+            same_as?: string | null;
         };
         /** Scales */
         Scales: {
@@ -16517,6 +16663,26 @@ export interface operations {
             };
         };
     };
+    list_open_overlaps_runs_overlaps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenOverlapsModel"];
+                };
+            };
+        };
+    };
     get_run_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -16603,6 +16769,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportChangeResultModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    show_overlap_runs__run_id__overlap_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverlapModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_overlap_runs__run_id__overlap_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverlapAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverlapResultModel"];
                 };
             };
             /** @description Validation Error */

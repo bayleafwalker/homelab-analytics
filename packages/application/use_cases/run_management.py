@@ -114,6 +114,7 @@ def retry_ingest_run(
     registry: "ExtensionRegistry | None" = None,
     promotion_handler_registry: "PromotionHandlerRegistry | None" = None,
     publish_reporting: "Callable[[PromotionResult | None], None]",
+    account_id: "str | None" = None,
 ) -> "tuple[IngestionRunRecord, PromotionResult | None]":
     """Orchestrate a retry ingest+promote for the given retry_kind.
 
@@ -150,6 +151,7 @@ def retry_ingest_run(
             transformation_service=transformation_service,
             publish_reporting=publish_reporting,
             run_context=retry_context,
+            account_id=account_id,
         )
 
     if retry_kind == "subscriptions":

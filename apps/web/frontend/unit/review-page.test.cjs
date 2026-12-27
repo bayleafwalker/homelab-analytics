@@ -51,8 +51,10 @@ const { default: ReviewPage } = compile("app/review/page.js", {
     OwnAccountSection: () => null,
     ownAccountError: () => "",
   },
+  "@/components/open-overlaps": { OpenOverlaps: () => null },
   "@/components/responsive-table": compile("components/responsive-table.js", {}),
   "@/lib/backend": {
+    getOpenOverlaps: rows([]),
     getOwnAccounts: rows({ questions: [], answers: [] }),
     getCurrentUser: rows({}),
     getAttentionItems: rows([]),

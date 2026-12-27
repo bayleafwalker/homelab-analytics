@@ -12,6 +12,7 @@ function UploadOutcome({ outcome, rowUpdate, onRefresh }) {
   const bannerClass = {
     landed: "successBanner",
     empty: "warnText",
+    held: "warnText",
   }[outcome.outcome] || "errorBanner sourceUploadBanner";
   return (
     <div className="stack compactStack">
@@ -20,7 +21,7 @@ function UploadOutcome({ outcome, rowUpdate, onRefresh }) {
       {outcome.detail && !outcome.message.includes(outcome.detail) ? (
         <div className="muted">{outcome.detail}</div>
       ) : null}
-      {outcome.issues.length > 0 ? (
+      {outcome.issues.length > 0 && outcome.outcome !== "held" ? (
         <ul className="sourceUploadIssues">
           {outcome.issues.map((issue, index) => (
             <li key={`${issue.code}-${index}`}>
@@ -32,8 +33,11 @@ function UploadOutcome({ outcome, rowUpdate, onRefresh }) {
         </ul>
       ) : null}
       {outcome.run ? (
-        <Link className="inlineLink" href={`/runs/${outcome.run.run_id}`}>
-          Open this upload&apos;s run
+        <Link
+          className="inlineLink"
+          href={`/runs/${outcome.run.run_id}${outcome.outcome === "held" ? "/overlap" : ""}`}
+        >
+          {outcome.outcome === "held" ? "Look at the shared bookings" : "Open this upload's run"}
         </Link>
       ) : null}
       {outcome.blocked_by_run_id ? (

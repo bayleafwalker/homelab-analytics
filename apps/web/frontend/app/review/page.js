@@ -6,11 +6,13 @@ import {
   OwnAccountSection,
   ownAccountError,
 } from "@/components/own-accounts";
+import { OpenOverlaps } from "@/components/open-overlaps";
 import { ResponsiveTable } from "@/components/responsive-table";
 import {
   getAttentionItems,
   getCategoryDimension,
   getCurrentUser,
+  getOpenOverlaps,
   getOwnAccounts,
   getRecentLargeTransactions,
   getTransactionAnomalies,
@@ -35,7 +37,7 @@ function CategoryForm({ row, categories }) {
 export default async function ReviewPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  const [attentionItems, anomalies, largeTxs, upcomingCosts, categories, own] =
+  const [attentionItems, anomalies, largeTxs, upcomingCosts, categories, own, overlaps] =
     await Promise.all([
       getAttentionItems(),
       getTransactionAnomalies(),
@@ -43,6 +45,7 @@ export default async function ReviewPage(props) {
       getUpcomingFixedCosts(),
       getCategoryDimension(),
       getOwnAccounts(),
+      getOpenOverlaps(),
     ]);
   const canAnswer = user.role !== "reader";
   const ownError = ownAccountError(searchParams?.own_error);
@@ -89,6 +92,7 @@ export default async function ReviewPage(props) {
           canAnswer={canAnswer}
           later={Boolean(searchParams?.later)}
         />
+        <OpenOverlaps files={overlaps} canAnswer={canAnswer} />
         <OwnAccountSection questions={own.questions} answers={own.answers} canAnswer={canAnswer} />
         <article className="panel section">
           <div className="sectionHeader">

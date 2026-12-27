@@ -254,6 +254,7 @@ const en = {
   hatched: (n, leave) => `Hatched: what would ${leave ? "leave" : "return"} on ${n} ${n === 1 ? "day" : "days"}.`,
   hatchedKey: "From this file",
   leaveIt: "Leave as it is",
+  decideShared: "Look at the shared bookings",
   takenBackTitle: "Taken back",
   broughtBackTitle: "Brought back",
   noLonger: (file) => `${file} no longer counts anywhere.`,
@@ -447,7 +448,9 @@ const fi = {
   changedLine: (label, now, before) => `${label}: nyt ${now}, aiemmin ${before}.`,
   price: (value) => priceList("fi-FI", value),
   refusal: (reason, blockedByRunId) =>
-    reason === "unreadable"
+    reason === "needs_answers"
+      ? "Mitään ei muutettu: osa tapahtumista voi olla jo toisessa tiedostossa. Kerro ensin, mitkä ovat samoja."
+      : reason === "unreadable"
       ? blockedByRunId
         ? "Mitään ei muutettu: aiemman tuonnin tallennettua tiedostoa ei voi lukea, joten ei voida tietää, laskettaisiinko tapahtumia kahdesti."
         : "Mitään ei muutettu: tämän tuonnin tallennettua tiedostoa ei voi lukea."
@@ -535,6 +538,7 @@ const fi = {
   hatched: (n, leave) => `Viivoitettu: mitä ${leave ? "poistuisi" : "palaisi"} ${n} päivältä.`,
   hatchedKey: "Tästä tiedostosta",
   leaveIt: "Jätä ennalleen",
+  decideShared: "Katso yhteiset tapahtumat",
   takenBackTitle: "Tuonti peruttu",
   broughtBackTitle: "Palautettu",
   noLonger: (file) => `${file} ei ole enää mukana missään.`,

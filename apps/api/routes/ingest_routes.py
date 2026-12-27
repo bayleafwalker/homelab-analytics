@@ -44,6 +44,7 @@ from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionSe
 from packages.pipelines.configured_ingestion_definition import (
     ConfiguredIngestionDefinitionService,
 )
+from packages.pipelines.import_origin import showing_overlap_first
 from packages.pipelines.promotion import (
     PromotionResult,
 )
@@ -358,22 +359,23 @@ def register_ingest_routes(
             )
             source_bytes = await read_upload_limited(upload)
             await upload.close()
-            run, promotion = ingest_configured_csv_bytes(
-                source_bytes,
-                getattr(upload, "filename", None) or "configured-upload.csv",
-                service=configured_ingestion_service,
-                source_system_id=source_system_id,
-                dataset_contract_id=dataset_contract_id,
-                column_mapping_id=column_mapping_id,
-                source_asset_id=source_asset.source_asset_id if source_asset else None,
-                source_name=payload.source_name,
-                source_asset=source_asset,
-                config_repository=resolved_config_repository,
-                transformation_service=transformation_service,
-                registry=registry,
-                promotion_handler_registry=promotion_handler_registry,
-                publish_reporting=publish_reporting,
-            )
+            with showing_overlap_first(bool(form.get("show_overlap_first"))):
+                run, promotion = ingest_configured_csv_bytes(
+                    source_bytes,
+                    getattr(upload, "filename", None) or "configured-upload.csv",
+                    service=configured_ingestion_service,
+                    source_system_id=source_system_id,
+                    dataset_contract_id=dataset_contract_id,
+                    column_mapping_id=column_mapping_id,
+                    source_asset_id=source_asset.source_asset_id if source_asset else None,
+                    source_name=payload.source_name,
+                    source_asset=source_asset,
+                    config_repository=resolved_config_repository,
+                    transformation_service=transformation_service,
+                    registry=registry,
+                    promotion_handler_registry=promotion_handler_registry,
+                    publish_reporting=publish_reporting,
+                )
         else:
             try:
                 payload = ConfiguredCsvIngestRequest(**(await request.json()))
@@ -526,15 +528,16 @@ async def _handle_account_transaction_ingest(
         source_name = str(form.get("source_name") or "manual-upload")
         source_bytes = await read_upload_limited(upload)
         await upload.close()
-        run, promotion = ingest_account_transaction_bytes(
-            source_bytes,
-            upload.filename or "upload.csv",
-            source_name,
-            service=service,
-            transformation_service=transformation_service,
-            publish_reporting=publish_reporting,
-            account_id=str(form.get("account_id") or "").strip() or None,
-        )
+        with showing_overlap_first(bool(form.get("show_overlap_first"))):
+            run, promotion = ingest_account_transaction_bytes(
+                source_bytes,
+                upload.filename or "upload.csv",
+                source_name,
+                service=service,
+                transformation_service=transformation_service,
+                publish_reporting=publish_reporting,
+                account_id=str(form.get("account_id") or "").strip() or None,
+            )
         return build_run_response(run, promotion=promotion)
 
     payload = await request.json()

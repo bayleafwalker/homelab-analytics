@@ -147,6 +147,11 @@ export default async function ImportChangePage(props) {
               </>
             ) : null}
             <div className="buttonRow">
+              {blockedReason === "needs_answers" ? (
+                <Link className="primaryButton inlineButton" href={`/runs/${run.run_id}/overlap`}>
+                  {t.decideShared}
+                </Link>
+              ) : null}
               {preview ? (
                 <ImportChangeButton runId={run.run_id} action={action} label={verb} lang={asked} primary />
               ) : null}

@@ -36,7 +36,7 @@ def test_duplicate_file(tmp_path: Path) -> None:
 def test_overlapping_period_and_other_account(tmp_path: Path) -> None:
     api = Api(tmp_path)
     first = api.op().json()["run"]["run_id"]
-    assert api.plain("upload", plain("2026-01-05")).status_code == 400
+    assert api.plain("upload", plain(same="Cafe Example Oy")).status_code == 409
     assert api.op(SOURCE, account="Other").status_code == 400
     take_out(api, first)
     assert api.plain("upload", plain("2026-01-05", account="Third")).status_code == 201

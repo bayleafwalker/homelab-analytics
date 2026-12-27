@@ -43,14 +43,12 @@ def test_an_upload_beside_an_unreadable_import_is_marked(tmp_path: Path, route: 
     assert _run(api, lost["run_id"])["file_unreadable"] is True
 
 
-def test_duplicates_and_overlaps_are_not_marked_unreadable(tmp_path: Path) -> None:
+def test_duplicates_are_not_marked_unreadable(tmp_path: Path) -> None:
     api = Api(tmp_path)
     _send(api, "direct", "m05.csv", plain("2026-02-01"))
     duplicate = _send(api, "direct", "again.csv", plain("2026-02-01")).json()["run"]
-    overlap = api.op(op_export("2026-02-01")).json()
-    for refused in (duplicate, overlap):
-        assert refused["blocked_by_run_id"]
-        assert refused.get("blocked_reason") is None
+    assert duplicate["blocked_by_run_id"]
+    assert duplicate.get("blocked_reason") is None
     assert _run(api, duplicate["run_id"])["blocked_reason"] is None
 
 
@@ -115,16 +113,14 @@ def test_an_old_import_with_nan_is_named_and_can_be_taken_back(
         _others_still_work(api)
 
 
-def test_an_old_import_with_an_infinite_amount_still_counts_for_overlaps(
+def test_an_old_import_with_an_infinite_amount_does_not_stop_the_comparison(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     api = Api(tmp_path)
-    old = _stored_by_an_old_release(api, monkeypatch, "Infinity")
+    _stored_by_an_old_release(api, monkeypatch, "Infinity")
     with api.install.client() as api.client:
         overlap = api.op(op_export("2026-02-01"))
-        assert overlap.status_code == 400, overlap.text
-        assert overlap.json()["blocked_by_run_id"] == old["run_id"]
-        assert "blocked_reason" not in overlap.json()
+        assert overlap.status_code == 201, overlap.text
         _others_still_work(api)
 
 
@@ -185,9 +181,7 @@ def test_a_cut_off_stored_file_is_unreadable_for_an_upload(
     assert _run(api, run["run_id"])["file_unreadable"] is True
 
     file.write_bytes(whole)
-    response = overlapping()
-    refused = response.json().get("run", response.json())
-    assert response.status_code == 400 and refused.get("blocked_reason") is None
+    assert overlapping().status_code == 201
     _others_still_work(api)
 
 
@@ -235,9 +229,9 @@ def test_an_export_whose_original_is_gone_still_counts_by_its_whole_copy(tmp_pat
     run = _import(api, "op")
     Path(run["raw_path"]).unlink()
     _lose_the_index(api)
-    overlap = _send(api, "direct", "plain.csv", plain(DAYS[1])).json()["run"]
-    assert overlap["blocked_by_run_id"] == run["run_id"]
-    assert overlap["blocked_reason"] is None
+    same_amount = plain(DAYS[1]).replace(b"-7.00", b"-1.00")
+    overlap = _send(api, "direct", "plain.csv", same_amount).json()["run"]
+    assert overlap["blocked_reason"] == "needs_answers"
     _others_still_work(api)
     # The copy is all there is, so it must be whole.
     copy = _booked_file(run)

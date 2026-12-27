@@ -338,6 +338,82 @@ class ImportChangePreviewModel(BaseModel):
     accounts_added: list[str] = Field(default_factory=list)
 
 
+class OverlapRowModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    booked_at: str
+    payee: str
+    amount: str
+    currency: str
+    file_name: str
+
+
+class OverlapQuestionModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row: OverlapRowModel
+    # What it may be the same as, nearest day first.
+    candidates: list[OverlapRowModel]
+    # The key of the likeliest one; only a proposal.
+    suggested: str | None = None
+
+
+class OverlapPairModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row: OverlapRowModel
+    partner: OverlapRowModel
+    why: Literal["same_day", "near_day", "answered"]
+
+
+class OverlapApartModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row: OverlapRowModel
+    others: list[OverlapRowModel]
+
+
+class OverlapModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file_name: str
+    # waiting: nothing of it counts yet. imported: it was, and counts now as another run.
+    state: Literal["waiting", "imported", "taken_back", "counts"]
+    imported_as: str | None = None
+    # Its bookings that are here already, and those that are in no other file.
+    already: int = 0
+    new: int = 0
+    questions: list[OverlapQuestionModel] = Field(default_factory=list)
+    pairs: list[OverlapPairModel] = Field(default_factory=list)
+    # Rows that somebody said are not the same as these others.
+    apart: list[OverlapApartModel] = Field(default_factory=list)
+
+
+class OverlapResultModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The import that counts now, or that still waits.
+    run_id: str
+    state: Literal["waiting", "counts"]
+    figures_updated: bool
+
+
+class OpenOverlapModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file_name: str
+    questions: int
+
+
+class OpenOverlapsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    files: list[OpenOverlapModel]
+
+
 class OwnAccountTotalModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -227,6 +227,7 @@ class LandingService:
                 validation.header,
                 self.metadata_repository,
                 self.blob_store,
+                show_first=origin.show_overlap_first,
             )
             if refusal is not None:
                 validation = _with_issue(validation, refusal.issue_code, refusal.message)
@@ -278,7 +279,7 @@ class LandingService:
             )
             # Who imported it. Without this record it counts all the same.
             if validation.passed and (
-                origin != ImportOrigin()
+                (origin.actor, origin.automatic) != (ImportOrigin().actor, False)
                 or books_accounts(validation.header)
                 or file_kind(validation.header) is not None
             ):

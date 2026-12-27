@@ -13,6 +13,8 @@ class ImportOrigin:
     actor: str = "system"
     #: No person chose this file: a schedule, a watched folder, a machine login.
     automatic: bool = False
+    #: Show a file that overlaps with others before importing it.
+    show_overlap_first: bool = False
 
 
 _ORIGIN: ContextVar[ImportOrigin] = ContextVar("import_origin", default=ImportOrigin())
@@ -37,5 +39,11 @@ def importing_automatically(actor: str) -> Iterator[None]:
     origin = current_origin()
     if origin == ImportOrigin():
         origin = ImportOrigin(actor=actor)
-    with importing_as(replace(origin, automatic=True)):
+    with importing_as(replace(origin, automatic=True, show_overlap_first=False)):
+        yield
+
+
+@contextmanager
+def showing_overlap_first(show: bool) -> Iterator[None]:
+    with importing_as(replace(current_origin(), show_overlap_first=show)):
         yield
