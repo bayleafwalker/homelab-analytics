@@ -83,63 +83,65 @@ function Inside({ t, day, currency, scale, parts }) {
 export function Calendar({ t, view, currency, chosen, hrefFor, parts, caption }) {
   const scale = view.scales.day[currency];
   return (
-    <table className="cal">
-      <caption>{caption || t.calendar(view.month)}</caption>
-      <thead>
-        <tr>
-          <th scope="col" className="wk">
-            <span className="wkname">{t.week}</span>
-          </th>
-          {t.weekdaysShort.map((short, index) => (
-            <th key={short} scope="col" className={index === 6 ? "red" : undefined} abbr={t.weekdays[index]}>
-              <span aria-hidden="true">{short}</span>
-              <span className="srOnly">{t.weekdays[index]}</span>
+    <div className="tableRegion" role="region" aria-label={caption || t.calendar(view.month)} tabIndex={0}>
+      <table className="cal">
+        <caption>{caption || t.calendar(view.month)}</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="wk">
+              <span className="wkname">{t.week}</span>
             </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {weeksOf(view.days).map((week) => (
-          <tr key={week.find(Boolean).date}>
-            <th scope="row" className="wk">
-              <span className="srOnly">{t.week} </span>
-              {weekOf(week.find(Boolean).date)}
-            </th>
-            {week.map((day, index) => {
-              if (!day) return <td key={index} />;
-              const red = day.holiday || weekdayOf(day.date) === 6;
-              const state = day.state === "known" ? "all" : day.state;
-              const className = `${state}${red ? " red" : ""}${day.date === view.today ? " today" : ""}`;
-              const inside = <Inside t={t} day={day} currency={currency} scale={scale} parts={parts} />;
-              const label = dayLabel(t, day, currency, view.today);
-              return (
-                <td key={day.date} className={className}>
-                  {hrefFor ? (
-                    <Link
-                      className="day"
-                      href={hrefFor(day.date)}
-                      scroll={false}
-                      replace
-                      prefetch={false}
-                      data-day={day.date}
-                      aria-current={day.date === chosen ? "date" : undefined}
-                      aria-label={label}
-                    >
-                      {inside}
-                    </Link>
-                  ) : (
-                    <>
-                      <span className="day">{inside}</span>
-                      <span className="srOnly">{label}</span>
-                    </>
-                  )}
-                </td>
-              );
-            })}
+            {t.weekdaysShort.map((short, index) => (
+              <th key={short} scope="col" className={index === 6 ? "red" : undefined} abbr={t.weekdays[index]}>
+                <span aria-hidden="true">{short}</span>
+                <span className="srOnly">{t.weekdays[index]}</span>
+              </th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {weeksOf(view.days).map((week) => (
+            <tr key={week.find(Boolean).date}>
+              <th scope="row" className="wk">
+                <span className="srOnly">{t.week} </span>
+                {weekOf(week.find(Boolean).date)}
+              </th>
+              {week.map((day, index) => {
+                if (!day) return <td key={index} />;
+                const red = day.holiday || weekdayOf(day.date) === 6;
+                const state = day.state === "known" ? "all" : day.state;
+                const className = `${state}${red ? " red" : ""}${day.date === view.today ? " today" : ""}`;
+                const inside = <Inside t={t} day={day} currency={currency} scale={scale} parts={parts} />;
+                const label = dayLabel(t, day, currency, view.today);
+                return (
+                  <td key={day.date} className={className}>
+                    {hrefFor ? (
+                      <Link
+                        className="day"
+                        href={hrefFor(day.date)}
+                        scroll={false}
+                        replace
+                        prefetch={false}
+                        data-day={day.date}
+                        aria-current={day.date === chosen ? "date" : undefined}
+                        aria-label={label}
+                      >
+                        {inside}
+                      </Link>
+                    ) : (
+                      <>
+                        <span className="day">{inside}</span>
+                        <span className="srOnly">{label}</span>
+                      </>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

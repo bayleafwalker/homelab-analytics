@@ -17,13 +17,15 @@ import React from "react";
 //   hideLabel?: boolean         no phone-width label (actions, status dots)
 //   width?: string              optional CSS width hint for wide layout
 // }]
-export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty = null, dense = false }) {
+// caption is for screen readers only unless showCaption; rowProps(row, index)
+// returns extra attributes for that row's <tr>.
+export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty = null, dense = false, showCaption = false, rowProps }) {
   if (!rows || rows.length === 0) return empty;
   const keyOf = typeof rowKey === "function" ? rowKey : (row, index) => (rowKey ? row[rowKey] : index);
   return (
     <div className="rtable" role="region" aria-label={label} tabIndex={0} data-dense={dense ? "true" : "false"}>
       <table>
-        {caption ? <caption className="srOnly">{caption}</caption> : null}
+        {caption ? <caption className={showCaption ? undefined : "srOnly"}>{caption}</caption> : null}
         <thead>
           <tr>
             {columns.map((column) => (
@@ -40,7 +42,7 @@ export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty =
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={keyOf(row, index)}>
+            <tr key={keyOf(row, index)} {...rowProps?.(row, index)}>
               {columns.map((column) => {
                 const content = column.cell ? column.cell(row, index) : row[column.key];
                 return (

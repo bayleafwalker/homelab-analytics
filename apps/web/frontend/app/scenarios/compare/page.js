@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { SavedScenarioCompareSets } from "@/components/saved-scenario-compare-sets";
 import { scenarioCurrency } from "@/lib/currency-groups";
 import {
@@ -131,44 +132,53 @@ function ComparisonPanel({ snapshot, title }) {
                 <h3>Baseline vs scenario</h3>
               </div>
             </div>
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Period</th>
-                    <th>Date</th>
-                    <th>Baseline payment</th>
-                    <th>Scenario payment</th>
-                    <th>Payment delta</th>
-                    <th>Scenario balance</th>
-                    <th>Balance delta</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {comparison.variance_rows.map((row) => (
-                    <tr key={row.period}>
-                      <td>{row.period}</td>
-                      <td>{row.payment_date}</td>
-                      <td>
-                        {fmt(row.baseline_payment)} {row.currency}
-                      </td>
-                      <td>
-                        {fmt(row.scenario_payment)} {row.currency}
-                      </td>
-                      <td style={deltaStyle(row.payment_delta)}>
-                        {row.payment_delta != null ? `${sign(row.payment_delta)} ${row.currency}` : "—"}
-                      </td>
-                      <td>
-                        {fmt(row.scenario_balance)} {row.currency}
-                      </td>
-                      <td style={deltaStyle(row.balance_delta)}>
-                        {row.balance_delta != null ? `${sign(row.balance_delta)} ${row.currency}` : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Baseline vs scenario"
+              rows={comparison.variance_rows}
+              rowKey="period"
+              columns={[
+                { key: "period", header: "Period" },
+                { key: "payment_date", header: "Date", primary: true },
+                {
+                  key: "baseline_payment",
+                  header: "Baseline payment",
+                  align: "end",
+                  cell: (row) => `${fmt(row.baseline_payment)} ${row.currency}`
+                },
+                {
+                  key: "scenario_payment",
+                  header: "Scenario payment",
+                  align: "end",
+                  cell: (row) => `${fmt(row.scenario_payment)} ${row.currency}`
+                },
+                {
+                  key: "payment_delta",
+                  header: "Payment delta",
+                  align: "end",
+                  cell: (row) => (
+                    <span style={deltaStyle(row.payment_delta)}>
+                      {row.payment_delta != null ? `${sign(row.payment_delta)} ${row.currency}` : "—"}
+                    </span>
+                  )
+                },
+                {
+                  key: "scenario_balance",
+                  header: "Scenario balance",
+                  align: "end",
+                  cell: (row) => `${fmt(row.scenario_balance)} ${row.currency}`
+                },
+                {
+                  key: "balance_delta",
+                  header: "Balance delta",
+                  align: "end",
+                  cell: (row) => (
+                    <span style={deltaStyle(row.balance_delta)}>
+                      {row.balance_delta != null ? `${sign(row.balance_delta)} ${row.currency}` : "—"}
+                    </span>
+                  )
+                },
+              ]}
+            />
           </article>
         )}
 
@@ -181,55 +191,71 @@ function ComparisonPanel({ snapshot, title }) {
                 <h3>12-month outlook</h3>
               </div>
             </div>
-            <div className="tableWrap">
-              <table>
-                <caption>
-                  {currency ? `All amounts in ${currency}` : "Currency unknown"}
-                </caption>
-                <thead>
-                  <tr>
-                    <th>Period</th>
-                    <th>Month</th>
-                    <th>Baseline income</th>
-                    <th>Scenario income</th>
-                    <th>Expenses</th>
-                    <th>Baseline net</th>
-                    <th>Scenario net</th>
-                    <th>Net delta</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cashflow.cashflow_rows.map((row) => {
+            <ResponsiveTable
+              label="12-month outlook"
+              rows={cashflow.cashflow_rows}
+              rowKey="period"
+              showCaption
+              caption={currency ? `All amounts in ${currency}` : "Currency unknown"}
+              columns={[
+                { key: "period", header: "Period" },
+                { key: "projected_month", header: "Month", primary: true },
+                {
+                  key: "baseline_income",
+                  header: "Baseline income",
+                  align: "end",
+                  cell: (row) => fmt(row.baseline_income)
+                },
+                {
+                  key: "scenario_income",
+                  header: "Scenario income",
+                  align: "end",
+                  cell: (row) => fmt(row.scenario_income)
+                },
+                {
+                  key: "baseline_expense",
+                  header: "Baseline expense",
+                  align: "end",
+                  cell: (row) => fmt(row.baseline_expense)
+                },
+                {
+                  key: "scenario_expense",
+                  header: "Scenario expense",
+                  align: "end",
+                  cell: (row) => (
+                    <span className={Number(row.scenario_expense) > Number(row.baseline_expense) ? "status-failed" : ""}>{fmt(row.scenario_expense)}</span>
+                  )
+                },
+                {
+                  key: "baseline_net",
+                  header: "Baseline net",
+                  align: "end",
+                  cell: (row) => fmt(row.baseline_net)
+                },
+                {
+                  key: "scenario_net",
+                  header: "Scenario net",
+                  align: "end",
+                  cell: (row) => (
+                    <span className={Number(row.scenario_net) < 0 ? "status-failed" : ""}>{fmt(row.scenario_net)}</span>
+                  )
+                },
+                {
+                  key: "net_delta",
+                  header: "Net delta",
+                  align: "end",
+                  cell: (row) => {
                     const netDelta = Number(row.net_delta);
                     return (
-                      <tr key={row.period}>
-                        <td>{row.period}</td>
-                        <td>{row.projected_month}</td>
-                        <td>{fmt(row.baseline_income)}</td>
-                        <td>{fmt(row.scenario_income)}</td>
-                        <td>{fmt(row.baseline_expense)}</td>
-                        <td>{fmt(row.baseline_net)}</td>
-                        <td className={Number(row.scenario_net) < 0 ? "status-failed" : ""}>
-                          {fmt(row.scenario_net)}
-                        </td>
-                        <td
-                          className={
-                            netDelta < 0
-                              ? "status-failed"
-                              : netDelta > 0
-                              ? "status-completed"
-                              : ""
-                          }
-                        >
-                          {netDelta >= 0 ? "+" : ""}
-                          {fmt(row.net_delta)}
-                        </td>
-                      </tr>
+                      <span className={netDelta < 0 ? "status-failed" : netDelta > 0 ? "status-completed" : ""}>
+                        {netDelta >= 0 ? "+" : ""}
+                        {fmt(row.net_delta)}
+                      </span>
                     );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                  }
+                },
+              ]}
+            />
           </article>
         )}
 
@@ -242,39 +268,51 @@ function ComparisonPanel({ snapshot, title }) {
                 <h3>Baseline vs scenario</h3>
               </div>
             </div>
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Metric</th>
-                    <th>Baseline</th>
-                    <th>Scenario</th>
-                    <th>Delta</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summaryRows.map((row, i) => {
-                    const metric =
-                      row.metric || row.metric_name || row.summary_key || row.label || `metric_${i + 1}`;
-                    const baselineValue = row.baseline_value ?? row.baseline ?? row.baseline_metric;
-                    const scenarioValue =
-                      row.scenario_value ?? row.projected_value ?? row.scenario ?? row.projected_metric;
-                    const deltaValue = row.delta_value ?? row.delta ?? row.metric_delta;
-                    const unit = row.unit || row.currency || "";
+            <ResponsiveTable
+              label="Baseline vs scenario"
+              rows={summaryRows}
+              rowKey={(row, i) => i}
+              columns={[
+                {
+                  key: "metric",
+                  header: "Metric",
+                  primary: true,
+                  cell: (row, i) =>
+                    row.metric || row.metric_name || row.summary_key || row.label || `metric_${i + 1}`
+                },
+                {
+                  key: "baseline",
+                  header: "Baseline",
+                  align: "end",
+                  cell: (row) => {
+                    const value = row.baseline_value ?? row.baseline ?? row.baseline_metric;
+                    return value == null ? "—" : `${fmt(value)} ${row.unit || row.currency || ""}`.trim();
+                  }
+                },
+                {
+                  key: "scenario",
+                  header: "Scenario",
+                  align: "end",
+                  cell: (row) => {
+                    const value = row.scenario_value ?? row.projected_value ?? row.scenario ?? row.projected_metric;
+                    return value == null ? "—" : `${fmt(value)} ${row.unit || row.currency || ""}`.trim();
+                  }
+                },
+                {
+                  key: "delta",
+                  header: "Delta",
+                  align: "end",
+                  cell: (row) => {
+                    const value = row.delta_value ?? row.delta ?? row.metric_delta;
                     return (
-                      <tr key={`${metric}-${i}`}>
-                        <td>{metric}</td>
-                        <td>{baselineValue == null ? "—" : `${fmt(baselineValue)} ${unit}`.trim()}</td>
-                        <td>{scenarioValue == null ? "—" : `${fmt(scenarioValue)} ${unit}`.trim()}</td>
-                        <td style={deltaStyle(deltaValue)}>
-                          {deltaValue == null ? "—" : `${sign(deltaValue)} ${unit}`.trim()}
-                        </td>
-                      </tr>
+                      <span style={deltaStyle(value)}>
+                        {value == null ? "—" : `${sign(value)} ${row.unit || row.currency || ""}`.trim()}
+                      </span>
                     );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                  }
+                },
+              ]}
+            />
           </article>
         )}
 
@@ -286,28 +324,17 @@ function ComparisonPanel({ snapshot, title }) {
                 <h3>Assumptions</h3>
               </div>
             </div>
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Parameter</th>
-                    <th>Baseline</th>
-                    <th>Override</th>
-                    <th>Unit</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assumptions.map((a, i) => (
-                    <tr key={i}>
-                      <td>{a.assumption_key}</td>
-                      <td>{a.baseline_value}</td>
-                      <td>{a.override_value}</td>
-                      <td>{a.unit || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Assumptions"
+              rows={assumptions}
+              rowKey={(a, i) => i}
+              columns={[
+                { key: "assumption_key", header: "Parameter", primary: true },
+                { key: "baseline", header: "Baseline", align: "end", cell: (a) => a.baseline_value },
+                { key: "override", header: "Override", align: "end", cell: (a) => a.override_value },
+                { key: "unit", header: "Unit", cell: (a) => a.unit || "—" },
+              ]}
+            />
           </article>
         )}
       </div>

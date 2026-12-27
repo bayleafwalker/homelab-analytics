@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ResponsiveTable } from "@/components/responsive-table";
 
 function fmt(val, currency) {
   if (val == null) return "—";
@@ -191,28 +192,27 @@ export function LoanWhatIfPanel({ loanId, loanName, currency }) {
           {comparison?.assumptions?.length > 0 && (
             <div style={{ marginBottom: "1rem" }}>
               <div className="eyebrow" style={{ marginBottom: "0.25rem" }}>Assumptions</div>
-              <div className="tableWrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Parameter</th>
-                      <th>Baseline</th>
-                      <th>Override</th>
-                      <th>Unit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {comparison.assumptions.map((a, i) => (
-                      <tr key={i}>
-                        <td>{a.assumption_key}</td>
-                        <td className="muted">{a.baseline_value ?? "—"}</td>
-                        <td><strong>{a.override_value}</strong></td>
-                        <td className="muted">{a.unit ?? "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable
+                label="Assumptions"
+                rows={comparison.assumptions}
+                rowKey={(a, i) => i}
+                columns={[
+                  { key: "assumption_key", header: "Parameter", primary: true },
+                  {
+                    key: "baseline",
+                    header: "Baseline",
+                    align: "end",
+                    cell: (a) => <span className="muted">{a.baseline_value ?? "—"}</span>
+                  },
+                  {
+                    key: "override",
+                    header: "Override",
+                    align: "end",
+                    cell: (a) => <strong>{a.override_value}</strong>
+                  },
+                  { key: "unit", header: "Unit", cell: (a) => <span className="muted">{a.unit ?? "—"}</span> },
+                ]}
+              />
             </div>
           )}
 
@@ -222,48 +222,45 @@ export function LoanWhatIfPanel({ loanId, loanName, currency }) {
               <div className="eyebrow" style={{ marginBottom: "0.25rem" }}>
                 Period comparison (first 12 periods)
               </div>
-              <div className="tableWrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Period</th>
-                      <th>Date</th>
-                      <th>Baseline payment</th>
-                      <th>Scenario payment</th>
-                      <th>Balance delta</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {comparison.variance_rows.slice(0, 12).map((row, i) => {
+              <ResponsiveTable
+                label="Period comparison (first 12 periods)"
+                rows={comparison.variance_rows.slice(0, 12)}
+                rowKey={(row, i) => i}
+                columns={[
+                  { key: "period", header: "Period" },
+                  { key: "payment_date", header: "Date", primary: true },
+                  {
+                    key: "baseline_payment",
+                    header: "Baseline payment",
+                    align: "end",
+                    cell: (row) => <span className="muted">{fmt(row.baseline_payment, row.currency)}</span>
+                  },
+                  {
+                    key: "scenario_payment",
+                    header: "Scenario payment",
+                    align: "end",
+                    cell: (row) => fmt(row.scenario_payment, row.currency)
+                  },
+                  {
+                    key: "balance_delta",
+                    header: "Balance delta",
+                    align: "end",
+                    cell: (row) => {
                       const delta = row.balance_delta != null ? Number(row.balance_delta) : null;
                       return (
-                        <tr key={i}>
-                          <td>{row.period}</td>
-                          <td>{row.payment_date}</td>
-                          <td className="muted">{fmt(row.baseline_payment, row.currency)}</td>
-                          <td>{fmt(row.scenario_payment, row.currency)}</td>
-                          <td
-                            style={{
-                              color:
-                                delta == null
-                                  ? "inherit"
-                                  : delta < 0
-                                  ? "var(--ok)"
-                                  : delta > 0
-                                  ? "var(--warning)"
-                                  : "inherit",
-                            }}
-                          >
-                            {delta != null
-                              ? `${delta >= 0 ? "+" : ""}${delta.toFixed(2)} ${row.currency}`
-                              : "—"}
-                          </td>
-                        </tr>
+                        <span
+                          style={{
+                            color:
+                              delta == null ? "inherit" : delta < 0 ? "var(--ok)" : delta > 0 ? "var(--warning)" : "inherit",
+                          }}
+                        >
+                          {delta != null ? `${delta >= 0 ? "+" : ""}${delta.toFixed(2)} ${row.currency}` : "—"}
+                        </span>
                       );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                    }
+                  },
+                ]}
+              />
             </div>
           )}
 

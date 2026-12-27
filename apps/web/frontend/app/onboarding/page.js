@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { UploadDetectionWizard } from "@/components/upload-detection-wizard";
 import { getCurrentUser, getSourceAssets, getSourceFreshness } from "@/lib/backend";
 import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
@@ -169,17 +170,17 @@ export default async function OnboardingPage() {
               <h2>Progressive disclosure</h2>
             </div>
           </div>
-          <div className="tableWrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Source</th>
-                  <th>Unlocks</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {onboardingRows.map((src) => {
+          <ResponsiveTable
+            label="Progressive disclosure"
+            rows={onboardingRows}
+            rowKey="dataset"
+            columns={[
+              { key: "label", header: "Source", primary: true },
+              { key: "unlocks", header: "Unlocks" },
+              {
+                key: "status",
+                header: "Status",
+                cell: (src) => {
                   const state = src.freshnessState;
                   let pillClass = "status-pending";
                   let pillLabel = src.required ? "needed" : "optional";
@@ -196,19 +197,11 @@ export default async function OnboardingPage() {
                     pillClass = "status-warning";
                     pillLabel = "due soon";
                   }
-                  return (
-                    <tr key={src.dataset}>
-                      <td>{src.label}</td>
-                      <td>{src.unlocks}</td>
-                      <td>
-                        <span className={`statusPill ${pillClass}`}>{pillLabel}</span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  return <span className={`statusPill ${pillClass}`}>{pillLabel}</span>;
+                },
+              },
+            ]}
+          />
         </article>
       </section>
     </AppShell>

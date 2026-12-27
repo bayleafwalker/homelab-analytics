@@ -19,11 +19,6 @@
   margin: 0;
 }
 
-.versionTable td,
-.versionTable th {
-  padding-right: 12px;
-}
-
 .versionTable tr[data-relation="installed"] td {
   font-weight: 600;
 }

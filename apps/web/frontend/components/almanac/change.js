@@ -1,6 +1,7 @@
 import React from "react";
 
 import { Calendar, CalendarKey } from "@/components/almanac/calendar";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { headlineFigure, monthSide } from "@/lib/almanac/change";
 
 /** A still month with the file's rows hatched. */
@@ -46,29 +47,20 @@ export function ChangeTable({ t, preview }) {
   ];
   if (!rows.length) return <p>{preview.days?.length ? t.daysChange : t.nothingChanges}</p>;
   return (
-    <table className="chg">
-      <thead>
-        <tr>
-          <th scope="col">
-            <span className="srOnly">{t.figure}</span>
-          </th>
-          <th scope="col" className="n">
-            {t.now}
-          </th>
-          <th scope="col" className="n">
-            {t.after}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.key}>
-            <th scope="row">{row.label}</th>
-            <td className="n">{row.before ?? t.notKnown}</td>
-            <td className="n">{row.before === row.after ? t.noChange : <b>{row.after ?? t.notKnown}</b>}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <ResponsiveTable
+      label={t.will}
+      rows={rows}
+      rowKey="key"
+      columns={[
+        { key: "label", header: <span className="srOnly">{t.figure}</span>, primary: true },
+        { key: "before", header: t.now, align: "end", cell: (row) => row.before ?? t.notKnown },
+        {
+          key: "after",
+          header: t.after,
+          align: "end",
+          cell: (row) => (row.before === row.after ? t.noChange : <b>{row.after ?? t.notKnown}</b>),
+        },
+      ]}
+    />
   );
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { AttentionItems } from "@/components/attention-items";
 import { NoLoansCard, missingDebtRatio } from "@/components/no-loans";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { SparklineChart } from "@/components/sparkline-chart";
 import { latestMonthRows, splitByCurrency, sumField } from "@/lib/currency-groups";
 import { formatMoney } from "@/lib/format";
@@ -167,32 +168,26 @@ export default async function FirstAnswerPage() {
                 Cost model
               </Link>
             </div>
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Source</th>
-                    <th>Description</th>
-                    <th>Monthly</th>
-                    <th>Confidence</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recurringBaseline.slice(0, 6).map((row, i) => (
-                    <tr key={i}>
-                      <td>{row.cost_source}</td>
-                      <td>{row.counterparty_or_contract}</td>
-                      <td>
-                        {Number(row.monthly_amount).toFixed(2)} {row.currency}
-                      </td>
-                      <td>
-                        <span className="muted">{row.confidence}</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Recurring Baseline"
+              rows={recurringBaseline.slice(0, 6)}
+              rowKey={(row, i) => i}
+              columns={[
+                { key: "cost_source", header: "Source" },
+                { key: "counterparty_or_contract", header: "Description", primary: true },
+                {
+                  key: "monthly",
+                  header: "Monthly",
+                  align: "end",
+                  cell: (row) => `${Number(row.monthly_amount).toFixed(2)} ${row.currency}`
+                },
+                {
+                  key: "confidence",
+                  header: "Confidence",
+                  cell: (row) => <span className="muted">{row.confidence}</span>
+                },
+              ]}
+            />
           </article>
         ) : (
           <article className="panel section">

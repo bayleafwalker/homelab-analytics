@@ -134,24 +134,6 @@
   font-size: var(--type-scale-2);
 }
 
-.catalogTable {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--type-scale-2);
-}
-
-.catalogTable th,
-.catalogTable td {
-  text-align: left;
-  vertical-align: top;
-  padding: 8px 10px;
-  border-top: 1px solid var(--line);
-}
-
-.catalogTable code {
-  font-size: var(--type-scale-1);
-}
-
 @media (max-width: 760px) {
   .diff {
     grid-template-columns: 1fr;

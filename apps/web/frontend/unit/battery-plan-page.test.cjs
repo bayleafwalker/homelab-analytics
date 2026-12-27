@@ -38,8 +38,8 @@ const STUBS = {
   },
 };
 
-function loadPage() {
-  const filename = path.join(FRONTEND, "app/utilities/battery-plan/page.js");
+function compile(rel) {
+  const filename = path.join(FRONTEND, rel);
   const { code } = esbuild.transformSync(fs.readFileSync(filename, "utf8"), {
     loader: "jsx",
     format: "cjs",
@@ -58,10 +58,11 @@ function loadPage() {
   } finally {
     Module._load = load;
   }
-  return mod.exports.default;
+  return mod.exports;
 }
 
-const Page = loadPage();
+STUBS["@/components/responsive-table"] = compile("components/responsive-table.js");
+const Page = compile("app/utilities/battery-plan/page.js").default;
 
 function value(key, role, numeric, extra = {}) {
   return {

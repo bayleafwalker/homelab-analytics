@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
 import { ControlNav } from "@/components/control-nav";
+import { ResponsiveTable } from "@/components/responsive-table";
 import {
   getActionProposalReview,
   getActionProposals,
@@ -313,44 +314,42 @@ function AgentsView({ principals }) {
       {principals.length === 0 ? (
         <div className="empty">No agent or assistant has drafted a proposal yet.</div>
       ) : (
-        <div className="tableWrap">
-          <table className={styles.catalogTable}>
-            <thead>
-              <tr>
-                <th>Identity</th>
-                <th>Origin</th>
-                <th>Proposals</th>
-                <th>Outcomes</th>
-                <th>Cited publications</th>
-                <th>Last seen</th>
-              </tr>
-            </thead>
-            <tbody>
-              {principals.map((principal) => (
-                <tr key={`${principal.created_by}-${principal.origin}`}>
-                  <td>
-                    <strong>{principal.created_by}</strong>
-                    <div className="muted">{principal.source_kind}</div>
-                  </td>
-                  <td>
-                    <code>{principal.origin}</code>
-                  </td>
-                  <td>{principal.proposal_count}</td>
-                  <td>
-                    {principal.pending} pending · {principal.approved} approved ·{" "}
-                    {principal.dismissed} rejected
-                  </td>
-                  <td>
-                    {principal.cited_publications.length
-                      ? principal.cited_publications.join(", ")
-                      : "none"}
-                  </td>
-                  <td>{principal.last_seen_at}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable
+          label="Identities"
+          rows={principals}
+          rowKey={(principal) => `${principal.created_by}-${principal.origin}`}
+          columns={[
+            {
+              key: "identity",
+              header: "Identity",
+              primary: true,
+              cell: (principal) => (
+                <>
+                  <strong>{principal.created_by}</strong>
+                  <div className="muted">{principal.source_kind}</div>
+                </>
+              )
+            },
+            { key: "origin", header: "Origin", cell: (principal) => <code>{principal.origin}</code> },
+            { key: "proposal_count", header: "Proposals", align: "end" },
+            {
+              key: "outcomes",
+              header: "Outcomes",
+              cell: (principal) => (
+                <>
+                  {principal.pending} pending · {principal.approved} approved · {principal.dismissed} rejected
+                </>
+              )
+            },
+            {
+              key: "cited",
+              header: "Cited publications",
+              cell: (principal) =>
+                principal.cited_publications.length ? principal.cited_publications.join(", ") : "none"
+            },
+            { key: "last_seen_at", header: "Last seen" },
+          ]}
+        />
       )}
     </div>
   );
@@ -372,67 +371,85 @@ function ToolsView({ tools }) {
         uses. Read tools never change state; draft tools only enter the approval
         queue or create disabled policy drafts.
       </div>
-      <div className="tableWrap">
-        <table className={styles.catalogTable}>
-          <thead>
-            <tr>
-              <th>Tool</th>
-              <th>Effect</th>
-              <th>Reads</th>
-              <th>Endpoints</th>
-              <th>Token scope</th>
-              <th>Vuoro operation</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tools.map((tool) => (
-              <tr key={tool.name}>
-                <td>
-                  <strong>{tool.title}</strong>
-                  <div>
-                    <code>{tool.name}</code>
-                  </div>
-                </td>
-                <td>
-                  <span className="pill" data-tone={tool.effect === "read" ? "cool" : "warm"}>
-                    {tool.effect}
-                  </span>
-                </td>
-                <td>
-                  {SCOPE_COPY[tool.publication_scope] || tool.publication_scope}
-                  {tool.publication_note ? (
-                    <div className="muted">{tool.publication_note}</div>
-                  ) : null}
-                </td>
-                <td>
-                  {tool.endpoints.slice(0, 2).map((endpoint) => (
-                    <div key={`${endpoint.method}-${endpoint.path}`}>
-                      <code>
-                        {endpoint.method} {endpoint.path}
-                      </code>
-                    </div>
-                  ))}
-                  {tool.endpoints.length > 2 ? (
-                    <div className="muted">+{tool.endpoints.length - 2} more</div>
-                  ) : null}
-                </td>
-                <td>
-                  <code>{tool.required_scope}</code>
-                  {!tool.token_reachable ? (
-                    <div className="warnText">{tool.access_note}</div>
-                  ) : null}
-                </td>
-                <td>
-                  <code>{tool.vuoro_operation}</code>
-                  <div className="muted">
-                    {tool.execution_semantics} · idempotency {tool.idempotency}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable
+  label="Tools"
+  rows={tools}
+  rowKey="name"
+  columns={[
+    {
+      key: "tool",
+      header: "Tool",
+      primary: true,
+      cell: (tool) => (
+        <>
+          <strong>{tool.title}</strong>
+          <div>
+            <code>{tool.name}</code>
+          </div>
+        </>
+      )
+    },
+    {
+      key: "effect",
+      header: "Effect",
+      cell: (tool) => (
+        <span className="pill" data-tone={tool.effect === "read" ? "cool" : "warm"}>
+          {tool.effect}
+        </span>
+      )
+    },
+    {
+      key: "reads",
+      header: "Reads",
+      cell: (tool) => (
+        <>
+          {SCOPE_COPY[tool.publication_scope] || tool.publication_scope}
+          {tool.publication_note ? <div className="muted">{tool.publication_note}</div> : null}
+        </>
+      )
+    },
+    {
+      key: "endpoints",
+      header: "Endpoints",
+      cell: (tool) => (
+        <>
+          {tool.endpoints.slice(0, 2).map((endpoint) => (
+            <div key={`${endpoint.method}-${endpoint.path}`}>
+              <code>
+                {endpoint.method} {endpoint.path}
+              </code>
+            </div>
+          ))}
+          {tool.endpoints.length > 2 ? (
+            <div className="muted">+{tool.endpoints.length - 2} more</div>
+          ) : null}
+        </>
+      )
+    },
+    {
+      key: "required_scope",
+      header: "Token scope",
+      cell: (tool) => (
+        <>
+          <code>{tool.required_scope}</code>
+          {!tool.token_reachable ? <div className="warnText">{tool.access_note}</div> : null}
+        </>
+      )
+    },
+    {
+      key: "vuoro_operation",
+      header: "Vuoro operation",
+      cell: (tool) => (
+        <>
+          <code>{tool.vuoro_operation}</code>
+          <div className="muted">
+            {tool.execution_semantics} · idempotency {tool.idempotency}
+          </div>
+        </>
+      )
+    },
+  ]}
+/>
     </div>
   );
 }
