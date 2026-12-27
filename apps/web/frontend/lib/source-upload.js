@@ -43,8 +43,9 @@ export async function requestDryRun({ file, uploadPath, sourceAssetId = "", fetc
 // Whatever comes back, the caller gets a known outcome and a message to show.
 // Only a response that names its run counts as landed.
 export function normalizeUploadOutcome(payload) {
-  const known = payload && Object.hasOwn(DEFAULT_MESSAGES, String(payload.outcome));
-  const run = payload?.run?.run_id ? payload.run : null;
+  const known = typeof payload?.outcome === "string" && Object.hasOwn(DEFAULT_MESSAGES, payload.outcome);
+  const runId = payload?.run?.run_id;
+  const run = typeof runId === "string" && runId.trim() ? payload.run : null;
   const outcome = known && ((payload.outcome !== "landed" && payload.outcome !== "empty") || run) ? payload.outcome : "unconfirmed";
   const message =
     outcome === payload?.outcome && typeof payload.message === "string" ? payload.message.trim() : "";

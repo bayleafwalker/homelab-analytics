@@ -339,6 +339,21 @@ function markup(SourceRowUpload, props) {
 
 const LANDED = { outcome: "landed", message: "Landed 2 rows from bank.csv.", qualification: "Reporting was not updated: x.", detail: null, run: RUN, issues: [] };
 
+test("malformed success responses keep the history warning and never render a success banner", () => {
+  for (const payload of [
+    { outcome: ["landed"], message: "Landed." },
+    { outcome: "landed", run: { run_id: [] } },
+    { outcome: "empty", run: { run_id: "   " } },
+  ]) {
+    const outcome = upload.normalizeUploadOutcome(payload);
+    const html = renderRow({ outcome });
+    assert.doesNotMatch(html, /successBanner/);
+    assert.match(html, /check run history/);
+    assert.doesNotMatch(html, /href="\/runs\//);
+    assert.equal(outcome.outcome, "unconfirmed");
+  }
+});
+
 test("a passed upload with no rows shows a warning and links to the recorded run", async () => {
   const response = await post(async () => json({
     run: { ...EMPTY_RUN, file_name: null },
