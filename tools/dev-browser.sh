@@ -48,7 +48,7 @@ dev_materialize_browser_assets() {
 
 dev_browser_executable() {
   local root="$1" frontend="$1/apps/web/frontend"
-  "$root/.tooling/node-v20.20.1-linux-x64/bin/node" \
+  "$root/.tooling/node-v24.24.0-linux-x64/bin/node" \
     "$root/tools/dev-playwright-executable.cjs" \
     "$frontend/node_modules/playwright-core/lib/server/registry/index.js"
 }

@@ -38,8 +38,8 @@ node_bin() {
     command -v node
     return
   fi
-  if [[ -x "$ROOT/.tooling/node-v20.20.1-linux-x64/bin/node" ]]; then
-    echo "$ROOT/.tooling/node-v20.20.1-linux-x64/bin/node"
+  if [[ -x "$ROOT/.tooling/node-v24.24.0-linux-x64/bin/node" ]]; then
+    echo "$ROOT/.tooling/node-v24.24.0-linux-x64/bin/node"
     return
   fi
   return 1

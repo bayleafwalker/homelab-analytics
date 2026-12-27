@@ -24,37 +24,37 @@ for npm_target_setting in npm_config_prefix NPM_CONFIG_PREFIX npm_config_global 
     || fail "$npm_target_setting redirects npm installation; unset it to keep dependencies inside this checkout"
 done
 
-NODE_DIR="$ROOT/.tooling/node-v20.20.1-linux-x64/bin"
+NODE_DIR="$ROOT/.tooling/node-v24.24.0-linux-x64/bin"
 if [[ ! -x "$NODE_DIR/node" || ! -f "$NODE_DIR/npm" ]]; then
-  [[ ! -e "$ROOT/.tooling/node-v20.20.1-linux-x64" ]] \
-    || fail "incomplete pinned Node runtime at $ROOT/.tooling/node-v20.20.1-linux-x64; remove that owned runtime directory and retry"
+  [[ ! -e "$ROOT/.tooling/node-v24.24.0-linux-x64" ]] \
+    || fail "incomplete pinned Node runtime at $ROOT/.tooling/node-v24.24.0-linux-x64; remove that owned runtime directory and retry"
   [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] \
-    || fail "automatic Node bootstrap supports Linux x86_64; install the repository-pinned Node.js 20.20.1 runtime for this platform"
+    || fail "automatic Node bootstrap supports Linux x86_64; install the repository-pinned Node.js 24.24.0 runtime for this platform"
   command -v curl >/dev/null 2>&1 || fail "curl is required to bootstrap the pinned Node.js runtime"
   command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required to verify the pinned Node.js runtime"
   command -v tar >/dev/null 2>&1 || fail "tar is required to unpack the pinned Node.js runtime"
 
   archive_name="$HLA_NODE_ARCHIVE"
   archive_sha256="$HLA_NODE_ARCHIVE_SHA256"
-  archive_url="https://nodejs.org/dist/v20.20.1/$archive_name"
+  archive_url="https://nodejs.org/dist/v24.24.0/$archive_name"
   mkdir -p "$ROOT/.tooling"
   install_tmp="$(mktemp -d "$ROOT/.tooling/.node-install.XXXXXX")"
   trap 'rm -rf "$install_tmp"' EXIT
-  printf 'Downloading pinned Node.js 20.20.1 from nodejs.org...\n'
+  printf 'Downloading pinned Node.js 24.24.0 from nodejs.org...\n'
   if ! curl --fail --location --retry 2 --output "$install_tmp/$archive_name" "$archive_url"; then
     fail "could not download $archive_url; check network access and retry make dev-setup"
   fi
   printf '%s  %s\n' "$archive_sha256" "$install_tmp/$archive_name" | sha256sum --check --status \
-    || fail "Node.js archive SHA-256 did not match the published Node.js 20.20.1 checksum"
+    || fail "Node.js archive SHA-256 did not match the published Node.js 24.24.0 checksum"
   mkdir "$install_tmp/runtime"
   tar -xzf "$install_tmp/$archive_name" -C "$install_tmp/runtime" --strip-components=1 \
     || fail "could not unpack the verified Node.js archive"
-  [[ "$($install_tmp/runtime/bin/node --version)" == v20.20.1 ]] \
-    || fail "verified Node.js archive did not contain runtime v20.20.1"
+  [[ "$($install_tmp/runtime/bin/node --version)" == v24.24.0 ]] \
+    || fail "verified Node.js archive did not contain runtime v24.24.0"
   "$install_tmp/runtime/bin/node" "$install_tmp/runtime/bin/npm" --version >/dev/null \
     || fail "verified Node.js archive contains an unusable npm runtime"
   printf '%s\n' "$HLA_NODE_PROVENANCE" > "$install_tmp/runtime/.hla-node-provenance"
-  mv "$install_tmp/runtime" "$ROOT/.tooling/node-v20.20.1-linux-x64"
+  mv "$install_tmp/runtime" "$ROOT/.tooling/node-v24.24.0-linux-x64"
   rm -f "$install_tmp/$archive_name"
   rmdir "$install_tmp"
   trap - EXIT
