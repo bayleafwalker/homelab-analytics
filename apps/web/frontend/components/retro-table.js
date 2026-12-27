@@ -9,9 +9,12 @@ const elements = (node) =>
     !isValidElement(child) ? [] : child.type === React.Fragment ? elements(child.props.children) : [child]
   );
 
+const DATE_AND_TIME =
+  /^\d{4}-\d\d(-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?( ?(Z|UTC|[+-]\d\d(:?\d\d)?))?)?)?$/;
+
 // A date stays in one piece, and so does a time; a line may break between them.
 function dateInPieces(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d\d/.test(value)) return value;
+  if (typeof value !== "string" || !DATE_AND_TIME.test(value)) return value;
   const [date, ...time] = value.split(/(?=[T ])/);
   return (
     <>
