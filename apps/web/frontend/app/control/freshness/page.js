@@ -22,7 +22,7 @@ function stalenessLabel(lastRunAt) {
   const then = new Date(lastRunAt);
   const diffDays = (now - then) / (1000 * 60 * 60 * 24);
   if (diffDays < 2)  return { label: "Fresh", color: "var(--ok)", indicator: "green" };
-  if (diffDays < 7)  return { label: `${Math.floor(diffDays)}d ago`, color: "var(--warning)", indicator: "yellow" };
+  if (diffDays < 7)  return { label: `${Math.floor(diffDays)}d ago`, color: "var(--warn)", indicator: "yellow" };
   return { label: `${Math.floor(diffDays)}d ago — stale`, color: "var(--error)", indicator: "red" };
 }
 

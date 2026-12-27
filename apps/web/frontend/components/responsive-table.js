@@ -17,7 +17,7 @@ const joined = (parts) =>
 // A long identifier may break after a separator, and a long run of letters
 // and digits every eight, so that no column has to be wider than that.
 function identifier(token) {
-  return joined(token.split(/(?<=[_./:])/).flatMap((part) => (part.length < 16 ? [part] : part.match(/.{1,8}/g))));
+  return joined(token.split(/(?<=[-_./:])/).flatMap((part) => (part.length < 16 ? [part] : part.match(/.{1,8}/g))));
 }
 
 function dateOrTime(value) {

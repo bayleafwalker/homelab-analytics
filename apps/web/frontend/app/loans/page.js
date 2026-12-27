@@ -183,7 +183,7 @@ export default async function LoansPage(props) {
                       <span
                         style={{
                           color:
-                            Math.abs(varianceAmt) < 1 ? "inherit" : varianceAmt > 0 ? "var(--warning)" : "var(--ok)",
+                            Math.abs(varianceAmt) < 1 ? "inherit" : varianceAmt > 0 ? "var(--warn)" : "var(--ok)",
                         }}
                       >
                         {varianceAmt >= 0 ? "+" : ""}

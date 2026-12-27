@@ -88,7 +88,7 @@ export function OnboardingChecklist({ freshDatasets, nextSuggestion }) {
               width: "10px",
               height: "10px",
               borderRadius: "50%",
-              background: allActive ? "var(--ok)" : "var(--warning)",
+              background: allActive ? "var(--ok)" : "var(--warn)",
               flexShrink: 0,
             }}
           />

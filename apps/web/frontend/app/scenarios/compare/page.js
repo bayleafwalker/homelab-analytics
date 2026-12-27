@@ -27,7 +27,7 @@ function deltaStyle(val) {
   if (val == null) return {};
   const n = Number(val);
   if (n < 0) return { color: "var(--ok)" };
-  if (n > 0) return { color: "var(--warning)" };
+  if (n > 0) return { color: "var(--warn)" };
   return {};
 }
 
@@ -47,8 +47,8 @@ const TYPE_LABELS = {
 const TYPE_COLORS = {
   loan_what_if: "var(--accent)",
   income_change: "var(--ok)",
-  expense_shock: "var(--warning)",
-  tariff_shock: "var(--warning)",
+  expense_shock: "var(--warn)",
+  tariff_shock: "var(--warn)",
   homelab_cost_benefit: "var(--accent-2)",
 };
 

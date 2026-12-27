@@ -71,7 +71,7 @@ export default async function OnboardingPage() {
             <div className="metricLabel">Core sources ready</div>
             <div
               className="metricValue"
-              style={{ color: allCoreActive ? "var(--ok)" : "var(--warning)" }}
+              style={{ color: allCoreActive ? "var(--ok)" : "var(--warn)" }}
             >
               {activeRequiredCount} / {requiredCount}
             </div>
@@ -80,7 +80,7 @@ export default async function OnboardingPage() {
             <div className="metricLabel">Operating picture</div>
             <div
               className="metricValue"
-              style={{ color: allCoreActive ? "var(--ok)" : "var(--warning)" }}
+              style={{ color: allCoreActive ? "var(--ok)" : "var(--warn)" }}
             >
               {allCoreActive ? "Ready" : "Needs data"}
             </div>

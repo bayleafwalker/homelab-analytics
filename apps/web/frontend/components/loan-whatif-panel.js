@@ -168,13 +168,13 @@ export function LoanWhatIfPanel({ loanId, loanName, currency }) {
           <div className="metaGrid" style={{ marginBottom: "1rem" }}>
             <div className="metaItem">
               <div className="metricLabel">Months saved</div>
-              <div className="metricValue" style={{ color: result.months_saved > 0 ? "var(--ok)" : "var(--warning)" }}>
+              <div className="metricValue" style={{ color: result.months_saved > 0 ? "var(--ok)" : "var(--warn)" }}>
                 {result.months_saved > 0 ? `−${result.months_saved}` : result.months_saved}
               </div>
             </div>
             <div className="metaItem">
               <div className="metricLabel">Interest saved</div>
-              <div className="metricValue" style={{ color: Number(result.interest_saved) > 0 ? "var(--ok)" : "var(--warning)" }}>
+              <div className="metricValue" style={{ color: Number(result.interest_saved) > 0 ? "var(--ok)" : "var(--warn)" }}>
                 {fmt(result.interest_saved, currency)}
               </div>
             </div>
@@ -251,7 +251,7 @@ export function LoanWhatIfPanel({ loanId, loanName, currency }) {
                         <span
                           style={{
                             color:
-                              delta == null ? "inherit" : delta < 0 ? "var(--ok)" : delta > 0 ? "var(--warning)" : "inherit",
+                              delta == null ? "inherit" : delta < 0 ? "var(--ok)" : delta > 0 ? "var(--warn)" : "inherit",
                           }}
                         >
                           {delta != null ? `${delta >= 0 ? "+" : ""}${delta.toFixed(2)} ${row.currency}` : "—"}

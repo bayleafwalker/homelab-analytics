@@ -24,7 +24,7 @@ function deltaStyle(val) {
   if (val == null) return {};
   const n = Number(val);
   if (n < 0) return { color: "var(--ok)" };
-  if (n > 0) return { color: "var(--warning)" };
+  if (n > 0) return { color: "var(--warn)" };
   return {};
 }
 
