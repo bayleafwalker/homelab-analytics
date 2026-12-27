@@ -86,9 +86,13 @@ const rejected = (code) => ({
   run: { ...RUN, status: "rejected", passed: false, issues: [{ code, message: `issue ${code}` }] },
 });
 
+const EMPTY_RUN = { ...RUN, row_count: 0 };
+
 const BFF_CASES = [
   ["landed", 201, "landed", 201, () => json({ run: RUN, promotion: PROMOTED }, 201)],
-  ["validation rejection", 400, "rejected", 400, () => json(rejected("type_mismatch"), 400)],
+  ["unknown row count", 201, "landed", 201, () => json({ run: { ...RUN, row_count: null } }, 201)],
+  ["empty file", 201, "empty", 201, () => json({ run: EMPTY_RUN, promotion: PROMOTED }, 201)],
+  ["validation rejection", 400, "rejected", 400, () => json({ run: { ...rejected("type_mismatch").run, row_count: 0 } }, 400)],
   ["duplicate", 409, "duplicate", 409, () => json(rejected("duplicate_file"), 409)],
   ["signed out", 401, "refused", 401, () => json({ detail: "Authentication required." }, 401)],
   ["CSRF/role", 403, "refused", 403, () => json({}, 403)],
@@ -128,6 +132,19 @@ test("BFF forwards the source asset, source name, file and session unchanged", a
   assert.equal(seen.options.body.get("source_asset_id"), "bank_a");
   assert.equal(seen.options.body.get("source_name"), "october-export");
   assert.equal(seen.options.body.get("file").name, "bank.csv");
+});
+
+test("BFF empty outcome keeps the run and qualification", async () => {
+  const result = await (await post(async () => json({ run: EMPTY_RUN, promotion: PROMOTED }, 201))).json();
+  assert.equal(result.outcome, "empty");
+  assert.equal(result.message, "bank.csv has no data rows.");
+  assert.equal(result.run.run_id, "run-new");
+  assert.equal(result.run.row_count, 0);
+  assert.equal(result.qualification, null);
+  const skipped = { ...PROMOTED, skipped: true, skip_reason: "no package" };
+  const qualified = await (await post(async () => json({ run: EMPTY_RUN, promotion: skipped }, 201))).json();
+  assert.equal(qualified.outcome, "empty");
+  assert.match(qualified.qualification, /Reporting was not updated/);
 });
 
 test("BFF keeps the qualification when a landed file did not reach reporting", async () => {
@@ -307,22 +324,32 @@ function renderRow(state, props) {
 }
 
 function markup(SourceRowUpload, props) {
-  return text(
-    renderToStaticMarkup(
-      React.createElement(SourceRowUpload, {
-        sourceAssetId: "bank_a",
-        sourceLabel: "Bank A",
-        renderId: "render-2",
-        latestRunId: "run-old",
-        freshnessState: "overdue",
-        coveredThrough: "2026-09-30",
-        ...props,
-      }),
-    ),
+  return renderToStaticMarkup(
+    React.createElement(SourceRowUpload, {
+      sourceAssetId: "bank_a",
+      sourceLabel: "Bank A",
+      renderId: "render-2",
+      latestRunId: "run-old",
+      freshnessState: "overdue",
+      coveredThrough: "2026-09-30",
+      ...props,
+    }),
   );
 }
 
 const LANDED = { outcome: "landed", message: "Landed 2 rows from bank.csv.", qualification: "Reporting was not updated: x.", detail: null, run: RUN, issues: [] };
+
+test("a passed upload with no rows shows a warning and links to the recorded run", async () => {
+  const response = await post(async () => json({
+    run: { ...EMPTY_RUN, file_name: null },
+    promotion: PROMOTED,
+  }, 201));
+  const outcome = upload.normalizeUploadOutcome(await response.json());
+  const html = renderRow({ outcome });
+  assert.match(html, /class="warnText">The file has no data rows\.<\/div>/);
+  assert.match(html, /href="\/runs\/run-new"/);
+  assert.doesNotMatch(html, /successBanner/);
+});
 
 test("the row claims an update only once the server's row shows this run", () => {
   assert.match(renderRow({ outcome: LANDED, awaitedRender: "render-2" }), /Refreshing this row/);

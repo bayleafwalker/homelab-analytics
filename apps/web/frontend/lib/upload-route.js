@@ -88,6 +88,14 @@ export function buildUploadOutcome(response, payload, failureCode) {
     blocked_reason: feedback.blockedReason
   };
   if (run && response.ok && payload.run.passed !== false) {
+    if (run.row_count === 0) {
+      return {
+        ...result,
+        outcome: "empty",
+        message: `${run.file_name || "The file"} has no data rows.`,
+        qualification: promotionQualification(payload.promotion)
+      };
+    }
     const rows = typeof run.row_count === "number" ? ` ${run.row_count} rows` : "";
     return {
       ...result,
