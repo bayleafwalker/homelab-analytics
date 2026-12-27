@@ -310,55 +310,53 @@ export default async function RunDetailPage(props) {
           </article>
         </section>
 
-        <section className="layout">
-          <article className="panel section">
-            <div className="sectionHeader">
-              <div>
-                <div className="eyebrow">Transformation</div>
-                <h2>Audit</h2>
-              </div>
+        <article className="panel section">
+          <div className="sectionHeader">
+            <div>
+              <div className="eyebrow">Transformation</div>
+              <h2>Audit</h2>
             </div>
-            {transformationAudit.length === 0 ? (
-              <div className="empty">No transformation audit rows recorded for this run.</div>
-            ) : (
-              <ResponsiveTable
-                label="Audit"
-                rows={transformationAudit}
-                rowKey={(record, index) => `${record.input_run_id || run.run_id}-${index}`}
-                columns={transformationAuditColumns.map((column, position) => ({
-                  key: column,
-                  header: column.replaceAll("_", " "),
-                  primary: position === 0,
-                  cell: (record) => record[column] ?? "n/a",
-                }))}
-              />
-            )}
-          </article>
+          </div>
+          {transformationAudit.length === 0 ? (
+            <div className="empty">No transformation audit rows recorded for this run.</div>
+          ) : (
+            <ResponsiveTable
+              label="Audit"
+              rows={transformationAudit}
+              rowKey={(record, index) => `${record.input_run_id || run.run_id}-${index}`}
+              columns={transformationAuditColumns.map((column, position) => ({
+                key: column,
+                header: column.replaceAll("_", " "),
+                primary: position === 0,
+                cell: (record) => record[column] ?? "n/a",
+              }))}
+            />
+          )}
+        </article>
 
-          <article className="panel section">
-            <div className="sectionHeader">
-              <div>
-                <div className="eyebrow">Publication</div>
-                <h2>Published relations</h2>
-              </div>
+        <article className="panel section">
+          <div className="sectionHeader">
+            <div>
+              <div className="eyebrow">Publication</div>
+              <h2>Published relations</h2>
             </div>
-            {publicationAudit.length === 0 ? (
-              <div className="empty">No publication audit rows recorded for this run.</div>
-            ) : (
-              <ResponsiveTable
-                label="Published relations"
-                rows={publicationAudit}
-                rowKey="publication_audit_id"
-                columns={[
-                  { key: "publication_key", header: "Publication", primary: true },
-                  { key: "relation_name", header: "Relation" },
-                  { key: "status", header: "Status" },
-                  { key: "published_at", header: "Published at" },
-                ]}
-              />
-            )}
-          </article>
-        </section>
+          </div>
+          {publicationAudit.length === 0 ? (
+            <div className="empty">No publication audit rows recorded for this run.</div>
+          ) : (
+            <ResponsiveTable
+              label="Published relations"
+              rows={publicationAudit}
+              rowKey="publication_audit_id"
+              columns={[
+                { key: "publication_key", header: "Publication", primary: true },
+                { key: "relation_name", header: "Relation" },
+                { key: "status", header: "Status" },
+                { key: "published_at", header: "Published at" },
+              ]}
+            />
+          )}
+        </article>
       </section>
     </AppShell>
   );

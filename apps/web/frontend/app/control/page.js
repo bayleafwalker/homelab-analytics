@@ -320,6 +320,7 @@ export default async function ControlPage(props) {
           ) : (
             <ResponsiveTable
               label="Publication audit"
+              foldable
               rows={publicationAuditSummary}
               rowKey="publication_key"
               columns={[
