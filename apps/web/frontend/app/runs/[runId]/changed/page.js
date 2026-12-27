@@ -4,6 +4,7 @@ import React from "react";
 
 import { ChangePicture } from "@/components/almanac/change";
 import { Calendar, CalendarKey } from "@/components/almanac/calendar";
+import { ToLookAt } from "@/components/almanac/to-look-at";
 import { AlmanacShell } from "@/components/almanac/shell";
 import { ImportChangeButton, isAccountFile } from "@/components/take-back";
 import { headlineFigure, monthSide, pictureMonth, withFileRows } from "@/lib/almanac/change";
@@ -13,6 +14,7 @@ import {
   getCurrentUser,
   getImportChangePreview,
   getImportHistory,
+  getOpenOverlaps,
   getRun
 } from "@/lib/backend";
 
@@ -106,7 +108,11 @@ function KeptFileResult({ reverse, later, ...shared }) {
 async function accountFileResult({ reverse, later, ...shared }) {
   const { t, href, run } = shared;
   const takenBack = run.taken_back;
-  const [history, today] = await Promise.all([getImportHistory(), getAlmanacMonth()]);
+  const [history, today, overlaps] = await Promise.all([
+    getImportHistory(),
+    getAlmanacMonth(),
+    getOpenOverlaps()
+  ]);
   const thisMonth = today.view?.today.slice(0, 7);
   const month = pictureMonth(reverse?.days || [], thisMonth || reverse?.months?.at(-1)?.month);
   const read = !today.view || month === today.view.month ? today : await getAlmanacMonth(month);
@@ -166,6 +172,7 @@ async function accountFileResult({ reverse, later, ...shared }) {
           ) : null}
         </>
       )}
+      <ToLookAt t={t} recounts={[]} overlaps={overlaps} />
       {gone.length ? <p>{t.left(gone)}</p> : null}
       {joined.length ? <p>{t.joins(joined)}</p> : null}
       {takenBack && !run.file_unreadable ? <p>{t.keptInHistory}</p> : null}

@@ -16,12 +16,13 @@ import hashlib
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 #: Covers a purchase on a Thursday that is posted after a long weekend.
 WINDOW_DAYS = 5
+_WINDOW = timedelta(days=WINDOW_DAYS)
 _WINDOW_DAYS = [timedelta(days=n) for n in range(-WINDOW_DAYS, WINDOW_DAYS + 1)]
 
 SAME_REFERENCE = "same_reference"
@@ -33,6 +34,19 @@ ANSWERED = "answered"
 def plain_text(value: str) -> str:
     """Case and spacing say nothing about who or what is meant."""
     return " ".join(unicodedata.normalize("NFKC", value).split()).casefold()
+
+
+def stored_amount(amount: Decimal) -> Decimal:
+    """As the warehouse stores it, so that a file's row and its stored row are equal."""
+    if not amount.is_finite():
+        return amount  # An earlier release let one in; it is equal to nothing here.
+    return amount.quantize(Decimal("0.0001"), ROUND_HALF_UP) + 0  # Never minus zero.
+
+
+def amount_text(amount: Decimal) -> str:
+    """-10, -10.0 and -10.00 are one amount: at least two decimals, no more zeros."""
+    whole, _, decimals = f"{stored_amount(amount):f}".partition(".")
+    return f"{whole}.{decimals.rstrip('0').ljust(2, '0')}"
 
 
 def repeated_key(key: str, occurrence: int) -> str:
@@ -52,6 +66,18 @@ class Booking:
     payee: str
     #: A plain file's row with a reference of the file's own.
     own_reference: bool = False
+    #: The other days and payees that files of its kind give for the same key: a
+    #: bank can write a booking differently in a later export.
+    more_days: frozenset[date] = field(default=frozenset(), compare=False)
+    more_payees: frozenset[str] = field(default=frozenset(), compare=False)
+
+    @property
+    def days(self) -> frozenset[date]:
+        return self.more_days | {self.booked_at}
+
+    @property
+    def payees(self) -> frozenset[str]:
+        return self.more_payees | {self.payee}
 
 
 @dataclass(frozen=True)
@@ -70,8 +96,9 @@ class Side:
     bookings: dict[str, Booking]
     periods: frozenset[Period]
 
-    def covers(self, account: str, day: date) -> bool:
-        return any(p.account == account and p.first <= day <= p.last for p in self.periods)
+    def covers(self, account: str, first: date, last: date) -> bool:
+        """Whether one file shows all of these days."""
+        return any(p.account == account and p.first <= first and last <= p.last for p in self.periods)
 
 
 @dataclass(frozen=True)
@@ -98,15 +125,30 @@ class Pairing:
 
 
 def side_of(files: Iterable[Iterable[Booking]]) -> Side:
-    bookings: dict[str, Booking] = {}
+    """What the files show together, whatever order they come in."""
+    found: dict[str, list[Booking]] = defaultdict(list)
     periods = set()
     for rows in files:
         days: dict[str, list[date]] = defaultdict(list)
         for row in rows:
-            bookings.setdefault(row.key, row)
+            found[row.key].append(row)
             days[row.account].append(row.booked_at)
-        periods |= {Period(account, min(found), max(found)) for account, found in days.items()}
-    return Side(bookings, frozenset(periods))
+        periods |= {Period(account, min(seen), max(seen)) for account, seen in days.items()}
+    return Side({key: _merged(rows) for key, rows in found.items()}, frozenset(periods))
+
+
+def _merged(rows: list[Booking]) -> Booking:
+    if len(rows) == 1:
+        return rows[0]
+    return replace(
+        min(rows, key=lambda row: (row.booked_at, row.payee, row.account, row.currency, row.amount)),
+        more_days=frozenset(row.booked_at for row in rows),
+        more_payees=frozenset(row.payee for row in rows),
+    )
+
+
+def days_apart(one: Booking, other: Booking) -> int:
+    return min(abs(a - b).days for a in one.days for b in other.days)
 
 
 Edges = dict[str, list[Booking]]
@@ -160,10 +202,18 @@ def _pair_equal_amounts(
     # The sure pairs of the whole group first, so that a weak match never takes
     # a booking that another row matches better.
     def same_payee(one: Booking, other: Booking) -> bool:
-        return not one.own_reference and one.payee == other.payee and possible(one, other)
+        return (
+            not one.own_reference
+            and not one.payees.isdisjoint(other.payees)
+            and possible(one, other)
+        )
 
     for ones, others in _clusters(left, right, same_payee):
-        sure = _sure_pairs(ones, others, same_payee, plain, export)
+        payees = frozenset().union(*(row.payees for row in (*ones, *others)))
+        repeats = any(
+            sum(not row.payees.isdisjoint(payees) for row in rows) > 1 for rows in (left, right)
+        )
+        sure = _sure_pairs(ones, others, same_payee, plain, export, repeats=repeats)
         if sure is not None:
             pairs += sure
             taken |= {key for pair in sure for key in (pair.plain, pair.export)}
@@ -184,14 +234,18 @@ def _edges(
     """What each may be the same as: at most some days away, and linked."""
     by_day: dict[date, list[Booking]] = defaultdict(list)
     for other in right:
-        by_day[other.booked_at].append(other)
+        for day in other.days:
+            by_day[day].append(other)
     return {
-        one.key: [
-            other
-            for day in _WINDOW_DAYS
-            for other in by_day.get(one.booked_at + day, ())
-            if linked(one, other)
-        ]
+        one.key: list(
+            {
+                other.key: other
+                for day in _WINDOW_DAYS
+                for start in sorted(one.days)
+                for other in by_day.get(start + day, ())
+                if linked(one, other)
+            }.values()
+        )
         for one in left
     }
 
@@ -234,15 +288,22 @@ def _sure_pairs(
     linked: Callable[[Booking, Booking], bool],
     plain: Side,
     export: Side,
+    *,
+    repeats: bool,
 ) -> list[Pair] | None:
-    """The pairs of one payee's equal amounts, or None if they are not certain."""
+    """The pairs of one payee's equal amounts, or None if they are not certain.
+
+    ``repeats``: the payee has this amount again somewhere in these files.
+    """
+    if repeats and not _one_file_is_whole(left, right, plain, export):
+        return None
     pairs = []
     rest_left = []
     taken: set[str] = set()
     edges = _edges(left, right, linked)
     for one in left:
         match = next(
-            (o for o in edges[one.key] if o.booked_at == one.booked_at and o.key not in taken),
+            (o for o in edges[one.key] if not o.days.isdisjoint(one.days) and o.key not in taken),
             None,
         )
         if match is None:
@@ -255,16 +316,36 @@ def _sure_pairs(
         if len(ones) != 1 or len(others) != 1:
             return None
         [one], [other] = ones, others
-        # Outside what the other file shows, a second purchase looks the same as
-        # a booking that was posted later: one ticket in January, one in February.
-        if not (
-            export.covers(one.account, one.booked_at)
-            and plain.covers(other.account, other.booked_at)
-        ):
+        # Near the end of a file a second purchase looks the same as a booking
+        # that was posted later: its own partner may be just outside the file.
+        both = one.days | other.days
+        shown = min(both) - _WINDOW, max(both) + _WINDOW
+        if not (export.covers(one.account, *shown) and plain.covers(other.account, *shown)):
             return None
         pairs.append(Pair(one.key, other.key, NEAR_DAY))
     # If more could be paired by undoing a pair of one day, the days are shifted.
     return pairs if len(pairs) == len(_as_many_as_possible(left, edges)) else None
+
+
+def _one_file_is_whole(
+    left: list[Booking], right: list[Booking], plain: Side, export: Side
+) -> bool:
+    """Whether every partner on one side would be visible, posted later or earlier.
+
+    A booking whose partner falls outside the other kind's files looks like the
+    partner of the next one. If neither side is whole, two equal days prove nothing.
+    """
+
+    def visible(rows: list[Booking], other: Side, before: timedelta, after: timedelta) -> bool:
+        return all(
+            other.covers(row.account, min(row.days) - before, max(row.days) + after) for row in rows
+        )
+
+    none = timedelta(0)
+    return all(
+        visible(left, export, before, after) or visible(right, plain, after, before)
+        for before, after in ((none, _WINDOW), (_WINDOW, none))
+    )
 
 
 def _as_many_as_possible(left: list[Booking], edges: Edges) -> dict[str, str]:
@@ -298,7 +379,7 @@ def _suggested(
 ) -> frozenset[tuple[str, str]]:
     edges = _edges(left, right, linked)
     options = sorted(
-        (one.payee != other.payee, abs(one.booked_at - other.booked_at), one, other)
+        (one.payees.isdisjoint(other.payees), days_apart(one, other), one, other)
         for one in left
         for other in edges[one.key]
     )

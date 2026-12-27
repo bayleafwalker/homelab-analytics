@@ -32,7 +32,6 @@ from packages.domains.finance.pipelines.booking_pairs import (
     Pairing,
     pair_bookings,
     plain_text,
-    repeated_key,
     side_of,
 )
 from packages.domains.finance.pipelines.op_account_export import is_op_export
@@ -258,12 +257,13 @@ def _is_export(from_bank: bool, rows: list[CanonicalTransaction]) -> bool:
 def _bookings_of(file: AccountFile) -> list[tuple[Booking, CanonicalTransaction]]:
     """The file's rows with the keys that the warehouse gives them, in file order."""
     # Here, because the models load the warehouse store.
+    from packages.domains.finance.pipelines.same_bookings import FileRow, bookings_of_file
     from packages.domains.finance.pipelines.transaction_models import (
         BANK_TRANSACTION_IDENTITY_STRATEGY,
     )
 
-    seen: dict[str, int] = defaultdict(int)
-    found = []
+    kept: list[CanonicalTransaction] = []
+    rows = []
     for row in file.rows:
         fields = {
             "booked_at": row.booked_at.isoformat(),
@@ -275,21 +275,18 @@ def _bookings_of(file: AccountFile) -> list[tuple[Booking, CanonicalTransaction]
         }
         with suppress(ValueError):  # A row without a payee has no identity.
             result = resolve_entity_key(fields, BANK_TRANSACTION_IDENTITY_STRATEGY)
-            key, own_reference = result.entity_key, result.match_tier == 1
-            if not own_reference:
-                seen[key] += 1
-                key = repeated_key(key, seen[key])
-            booking = Booking(
-                booked_at=row.booked_at,
-                key=key,
-                account=plain_text(row.account_id),
-                currency=row.currency.strip().upper(),
-                amount=row.amount,
-                payee=plain_text(row.counterparty_name),
-                own_reference=own_reference and not file.is_export,
+            kept.append(row)
+            rows.append(
+                FileRow(
+                    row.booked_at,
+                    row.account_id,
+                    row.counterparty_name,
+                    row.amount,
+                    row.currency,
+                    result.entity_key if result.match_tier == 1 else None,
+                )
             )
-            found.append((booking, row))
-    return found
+    return list(zip(bookings_of_file(rows, is_export=file.is_export), kept, strict=True))
 
 
 @dataclass(frozen=True)
@@ -412,6 +409,18 @@ def open_overlaps(
         if not entry.is_export
     ]
     return [(entry, count) for entry, count in counts if count]
+
+
+def undecided_files(
+    metadata_repository: RunMetadataStore, blob_store: BlobStore
+) -> list[tuple[BookedImport, int]]:
+    from packages.domains.finance.pipelines.same_bookings import read_pair_answers
+
+    try:
+        stored = booked_rows(metadata_repository, blob_store)
+    except UnreadableImports:
+        return []  # The refusal of the next upload says so.
+    return open_overlaps(stored, read_pair_answers(metadata_repository)[0])
 
 
 def _pairing(

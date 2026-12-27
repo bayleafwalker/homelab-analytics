@@ -338,10 +338,10 @@ def _transformation_audit_permission(context: RouteContext) -> str | None:
 
 
 #: What an operator may do to an import. Each GET of these only shows what it does.
-_RUN_ACTIONS = ("/retry", "/take-back", "/bring-back", "/overlap")
+_RUN_ACTIONS = ("/retry", "/take-back", "/bring-back", "/overlap", "/seen")
 
 
-_RUN_LISTS = {"/runs", "/runs/changes", "/runs/overlaps"}
+_RUN_LISTS = {"/runs", "/runs/changes", "/runs/overlaps", "/runs/recounts"}
 
 
 def _runs_retry_role(context: RouteContext) -> UserRole | None:

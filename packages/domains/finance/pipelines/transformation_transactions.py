@@ -45,6 +45,8 @@ from packages.domains.finance.pipelines.transaction_models import (
     MART_SPEND_BY_WEEKDAY_HOUR_TABLE,
     MART_TRANSACTION_ANOMALIES_CURRENT_COLUMNS,
     MART_TRANSACTION_ANOMALIES_CURRENT_TABLE,
+    RECOUNT_COLUMNS,
+    RECOUNT_TABLE,
     TRANSACTION_OBSERVATION_COLUMNS,
     TRANSACTION_OBSERVATION_TABLE,
     TRANSFORMATION_AUDIT_COLUMNS,
@@ -103,6 +105,7 @@ def ensure_transaction_storage(store: DuckDBStore) -> None:
     )
     ensure_bank_reference_storage(store)
     ensure_same_booking_storage(store)
+    store.ensure_table(RECOUNT_TABLE, RECOUNT_COLUMNS)
     ensure_own_account_transfer_storage(store)
     ensure_almanac_storage(store)
     store.ensure_table(TRANSFORMATION_AUDIT_TABLE, TRANSFORMATION_AUDIT_COLUMNS)

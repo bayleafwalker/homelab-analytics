@@ -3944,6 +3944,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/recounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recounts
+         * @description What an update counts differently, until somebody has seen it.
+         */
+        get: operations["list_recounts_runs_recounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/recounts/{recount_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Recount Seen */
+        post: operations["mark_recount_seen_runs_recounts__recount_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -6710,6 +6747,11 @@ export interface components {
             /** Message */
             message: string;
             run: components["schemas"]["ImportStateModel"];
+            /**
+             * Undecided
+             * @default 0
+             */
+            undecided: number;
         };
         /** ImportHistoryEntryModel */
         ImportHistoryEntryModel: {
@@ -7177,6 +7219,11 @@ export interface components {
              * @enum {string}
              */
             state: "waiting" | "imported" | "taken_back" | "counts";
+            /**
+             * Undecided
+             * @default 0
+             */
+            undecided: number;
         };
         /** OverlapPairModel */
         OverlapPairModel: {
@@ -7207,6 +7254,11 @@ export interface components {
              * @enum {string}
              */
             state: "waiting" | "counts";
+            /**
+             * Undecided
+             * @default 0
+             */
+            undecided: number;
         };
         /** OverlapRowModel */
         OverlapRowModel: {
@@ -8181,6 +8233,66 @@ export interface components {
             period: string | null;
             /** Previous Value */
             previous_value: string | null;
+        };
+        /** RecountModel */
+        RecountModel: {
+            /** Bookings */
+            bookings: components["schemas"]["RecountedBookingModel"][];
+            /** Made At */
+            made_at: string;
+            /** Months */
+            months: components["schemas"]["RecountedMonthModel"][];
+            /** Recount Id */
+            recount_id: string;
+        };
+        /** RecountedBookingModel */
+        RecountedBookingModel: {
+            /** Account */
+            account: string;
+            /** Amount */
+            amount: string;
+            /** Booked At */
+            booked_at: string;
+            /** Currency */
+            currency: string;
+            /** Files */
+            files: components["schemas"]["RecountedFileModel"][];
+            /** Payee */
+            payee: string;
+            /** Times After */
+            times_after: number;
+            /** Times Before */
+            times_before: number;
+        };
+        /** RecountedFileModel */
+        RecountedFileModel: {
+            /** File Name */
+            file_name: string;
+            /** Run Id */
+            run_id: string;
+        };
+        /** RecountedMonthModel */
+        RecountedMonthModel: {
+            /** Currency */
+            currency: string;
+            /** Expense After */
+            expense_after: string;
+            /** Expense Before */
+            expense_before: string;
+            /** Income After */
+            income_after: string;
+            /** Income Before */
+            income_before: string;
+            /** Month */
+            month: string;
+        };
+        /**
+         * RecountsModel
+         * @description What an update of the app counts differently, until somebody has seen it.
+         */
+        RecountsModel: {
+            /** Recounts */
+            recounts: components["schemas"]["RecountModel"][];
         };
         /** RecurringCostBaselineResponse */
         RecurringCostBaselineResponse: {
@@ -16679,6 +16791,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenOverlapsModel"];
+                };
+            };
+        };
+    };
+    list_recounts_runs_recounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecountsModel"];
+                };
+            };
+        };
+    };
+    mark_recount_seen_runs_recounts__recount_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recount_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

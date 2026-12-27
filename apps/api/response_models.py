@@ -279,6 +279,8 @@ class ImportChangeResultModel(BaseModel):
     message: str
     # False: recorded, and the figures follow on their own.
     figures_updated: bool
+    # Bookings that may be in two files; both count until somebody decides.
+    undecided: int = 0
 
 
 class ImportChangeMonthModel(BaseModel):
@@ -338,6 +340,13 @@ class ImportChangePreviewModel(BaseModel):
     accounts_added: list[str] = Field(default_factory=list)
 
 
+class RecountedFileModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file_name: str
+
+
 class OverlapRowModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -384,6 +393,8 @@ class OverlapModel(BaseModel):
     imported_as: str | None = None
     # Its bookings that are here already, and those that are in no other file.
     already: int = 0
+    # Its bookings that may count twice now, until somebody decides.
+    undecided: int = 0
     new: int = 0
     questions: list[OverlapQuestionModel] = Field(default_factory=list)
     pairs: list[OverlapPairModel] = Field(default_factory=list)
@@ -398,6 +409,50 @@ class OverlapResultModel(BaseModel):
     run_id: str
     state: Literal["waiting", "counts"]
     figures_updated: bool
+    # Bookings that may be in two files; both count until somebody decides.
+    undecided: int = 0
+
+
+class RecountedBookingModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    booked_at: str
+    account: str
+    payee: str
+    amount: str
+    currency: str
+    times_before: int
+    times_after: int
+    # The imports that have it.
+    files: list[RecountedFileModel]
+
+
+class RecountedMonthModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str
+    currency: str
+    income_before: str
+    income_after: str
+    expense_before: str
+    expense_after: str
+
+
+class RecountModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recount_id: str
+    made_at: str
+    bookings: list[RecountedBookingModel]
+    months: list[RecountedMonthModel]
+
+
+class RecountsModel(BaseModel):
+    """What an update of the app counts differently, until somebody has seen it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recounts: list[RecountModel]
 
 
 class OpenOverlapModel(BaseModel):

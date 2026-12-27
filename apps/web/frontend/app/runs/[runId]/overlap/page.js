@@ -98,7 +98,10 @@ export default async function OverlapPage(props) {
   const user = await getCurrentUser();
   if (user.role === "reader") redirect(`/runs/${runId}`);
   const { overlap, refusal, blockedByRunId, blockedReason } = await getOverlap(runId);
-  if (overlap?.state === "imported") redirect(`/ingest-summary/${overlap.imported_as}`);
+  if (overlap?.state === "imported") {
+    const said = searchParams?.error === "imported";
+    redirect(said ? `/runs/${overlap.imported_as}/overlap?error=imported` : `/ingest-summary/${overlap.imported_as}`);
+  }
   const blockedBy = await getBlockingRun(blockedByRunId);
   const error = overlapError(searchParams?.error);
   const done = DONE[searchParams?.done];
@@ -141,7 +144,7 @@ export default async function OverlapPage(props) {
             </div>
             <p className="muted">
               {overlap.state === "counts" && questions.length
-                ? "Until you decide, both bookings of each question count. "
+                ? "Until you decide, both bookings of each question count, so sums may be too high. "
                 : ""}
               Each booking counts once, with the bank&apos;s own row where there is one. You can take
               back the file and every answer afterwards.

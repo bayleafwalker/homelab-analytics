@@ -677,6 +677,14 @@ export async function getOpenOverlaps() {
   return read?.response.ok && read.data ? read.data.files : [];
 }
 
+// What an update of the app counts differently, until somebody has seen it.
+export async function getRecounts() {
+  const read = await backendJsonRequest("get", "/runs/recounts", {
+    cookieHeader: (await cookies()).toString()
+  }).catch(() => null);
+  return read?.response.ok && read.data?.recounts ? read.data.recounts : [];
+}
+
 // The import in the way of a refused one, if it can still be read.
 export async function getBlockingRun(runId: string | null | undefined) {
   if (!runId) {

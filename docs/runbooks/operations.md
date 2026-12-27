@@ -242,17 +242,26 @@ Nothing is deleted. What each write is, and how it is undone:
 **Two files of the same days.** The bank's own export and a plain CSV of one account can both be
 loaded, in either order. A booking in both counts once, with the bank's row. The same payee and
 amount on the same day is one booking, one to one, so two equal purchases stay two. So is the same
-payee and amount up to five days apart, if there is only one candidate and both files cover both
-days. Anything less clear is a question: the file waits, nothing of it counts, and
-`/runs/<id>/overlap` shows the rows side by side. A file from a watched folder or a schedule waits
+payee and amount up to five days apart, if there is only one candidate and both files also cover
+the five days before and after the two. A payee and amount that comes more than once is only
+matched where no booking can be hidden outside one of the files. Anything less clear is a question:
+the file waits, nothing of it counts, and `/runs/<id>/overlap` shows the rows side by side. Several
+questions are one table with one answer for the file, or one answer each. `-10` and `-10.00` in
+plain files are the same amount. A file from a watched folder or a schedule waits
 in the same way, and is in the failed folder. Each answer is a `change_record` (`same_booking`) and
 can be taken back on the same page; the question is then open again, listed on Review, and until it
-is answered both bookings count. The figures follow from the files that count and the answers, not
+is answered both bookings count. Taking back a long file can open questions in the shorter ones; the
+answer to the request (`undecided`), Review and the front page say how many. An import that stops
+after its answers were saved is finished on its own, at the latest when the API starts. A second,
+different answer to a file that is imported already gets 409. The figures follow from the files that count and the answers, not
 from the order of loading. `transaction_rekeyed` and `same_booking_answer` in the warehouse are
 derived.
 
 Since this version two equal rows without a bank reference in one plain file count as two bookings.
-Earlier releases counted them once, so the totals of such files can rise at the upgrade.
+Earlier releases counted them once, so the totals of such files can rise at the upgrade. Review
+then lists the bookings and months that changed, and why, until somebody presses "I have seen
+this" (`transaction_recount` in the warehouse; `GET /runs/recounts`). If two equal rows are really
+one payment, take the file back and upload it again without the extra row.
 
 A schedule, a watched folder or a service token does not import a taken-back file again
 (`taken_back_file`). A person can upload it again, also under another account name.
@@ -266,7 +275,11 @@ figures, with one exception: v0.2.8 and earlier don't know the answers under "Pa
 your own accounts". Once they load or take back a file or save a category, a card payment left
 out by an answer counts twice again. A newer release corrects that when it starts; the answers
 are kept. v0.3.2 and earlier keep the pairs already made between two files of the same days, but
-refuse new files that overlap and don't follow answers. No restore is needed. v0.2.6 and v0.2.7 can take back and bring back account imports
+refuse new files that overlap and don't follow answers. While v0.3.2 or an earlier release runs,
+don't take back or bring back a file that shares bookings with another: it finds only the rows of
+the changed file again, not the rows paired with them, so a booking can count twice (in a test,
+79.00 instead of 68.00) until a newer release starts and works the figures out again. No restore is
+needed. v0.2.6 and v0.2.7 can take back and bring back account imports
 only. v0.2.5 and earlier know nothing of taken-back imports: they refuse a second upload of a
 taken-back file, and can't bring one back. `infra/smoke/take-back-releases.sh` checks in CI,
 with the published images, an upgrade from v0.2.3, v0.2.4 and v0.2.5 and going back to v0.3.2.

@@ -52,9 +52,11 @@ const { default: ReviewPage } = compile("app/review/page.js", {
     ownAccountError: () => "",
   },
   "@/components/open-overlaps": { OpenOverlaps: () => null },
+  "@/components/recount-notice": { RecountNotice: () => null },
   "@/components/responsive-table": compile("components/responsive-table.js", {}),
   "@/lib/backend": {
     getOpenOverlaps: rows([]),
+    getRecounts: rows([]),
     getOwnAccounts: rows({ questions: [], answers: [] }),
     getCurrentUser: rows({}),
     getAttentionItems: rows([]),

@@ -21,7 +21,6 @@ from tests.test_overlapping_file_kinds import (
     SOURCE,
     Api,
     assert_held,
-    counted,
     op_export,
     plain,
 )
@@ -174,9 +173,8 @@ def test_a_plain_file_with_its_own_references_is_still_plain(
         api = Api(tmp_path / "plain-first")
         assert _send(api, route, "p.csv", source).status_code == 201
         assert_held(api, api.op)
-    else:
-        assert _send(api, route, "p.csv", source).status_code == 201
-        assert counted(api.install) == 5
+    else:  # The bank has the purchase twice, this short file once.
+        assert_held(api, lambda: _send(api, route, "p.csv", source))
 
 
 @pytest.mark.parametrize("first", ["plain", "op"])

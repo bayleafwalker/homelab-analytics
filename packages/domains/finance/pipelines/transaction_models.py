@@ -285,6 +285,18 @@ IMPORT_CHANGE_MARK_COLUMNS: list[tuple[str, str]] = [
     ("seq", "BIGINT NOT NULL"),
 ]
 
+#: What an update counts differently, until a person has seen it.
+RECOUNT_TABLE = "transaction_recount"
+
+RECOUNT_COLUMNS: list[tuple[str, str]] = [
+    ("recount_id", "VARCHAR PRIMARY KEY"),
+    ("made_at", "TIMESTAMPTZ NOT NULL"),
+    # {"bookings": [...], "months": [...]}, as ``recount`` writes them.
+    ("changes_json", "VARCHAR NOT NULL"),
+    ("seen_at", "TIMESTAMPTZ"),
+    ("seen_by", "VARCHAR"),
+]
+
 # ---------------------------------------------------------------------------
 # Extraction helpers
 # ---------------------------------------------------------------------------

@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 from collections import defaultdict
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -24,12 +25,16 @@ from packages.domains.finance.pipelines.own_numbers import (
     read_own_number_payments,
     read_same_booking_answers,
 )
+from packages.domains.finance.pipelines.recount import recount_seen, unseen_recounts
 from packages.pipelines.account_overlap import (
+    NEEDS_ANSWERS,
     UNREADABLE,
+    blocked_reason,
     books_accounts,
     overlap_refusal,
     own_file_refusal,
     read_stored_files,
+    undecided_files,
 )
 from packages.pipelines.almanac_reporting import (
     catch_up_almanac,
@@ -46,6 +51,7 @@ from packages.pipelines.imported_files import (
     file_outcome,
     is_loaded,
     kept_rows_of,
+    on_warehouse,
     read_imported_files,
     uncounted_outcome,
     uncounted_reason,
@@ -74,12 +80,22 @@ NOT_YET = "This kind of import can't be taken back yet."
 _RETRY_SECONDS = (2, 5, 15, 60)
 _WAIT_SECONDS = 15.0
 _HISTORY_LIMIT = 200
+_ALL_RUNS = 100_000
 #: How often at most being asked for the calendar compares what is published.
 _CHECK_SECONDS = 180
 #: Files people import; readings and other telemetry are not listed.
 _FILE_DATASETS = frozenset(
     {"account_transactions", "subscriptions", "contract_prices", "budgets", "loan_repayments"}
 )
+
+
+def undecided_text(count: int) -> str:
+    if not count:
+        return ""
+    which = "1 booking is" if count == 1 else f"{count} bookings are"
+    return (
+        f" {which} perhaps in two files and may count twice until you decide: see Review."
+    )
 
 
 class ImportChanges:
@@ -107,6 +123,8 @@ class ImportChanges:
         self._lock = threading.Lock()
         self._thread_lock = threading.Lock()
         self._more_to_settle = False
+        #: Writing the figures was stopped; the marks can't tell what they show.
+        self._publish_again = False
         self._next_check = 0.0
         if self._calendar is not None:
             self._calendar.on_calendar_lag = self._continue_later
@@ -147,12 +165,19 @@ class ImportChanges:
         if in_force and updated:
             # Taken back before its rows were loaded: they are loaded now.
             self._unfinished.finish(run)
+        undecided = self.undecided()
         return {
             "run": {**self.describe(run), "run_id": run_id, "file_name": run.file_name},
             "message": ("Brought back." if in_force else "Taken back.")
-            + ("" if updated else " The figures will follow in a moment."),
+            + ("" if updated else " The figures will follow in a moment.")
+            + undecided_text(undecided),
             "figures_updated": updated,
+            "undecided": undecided,
         }
+
+    def undecided(self) -> int:
+        """Bookings that may be in two files, and both count until somebody says."""
+        return sum(count for _, count in undecided_files(self._runs, self._service.blob_store))
 
     def preview(self, run_id: str, *, in_force: bool) -> dict[str, Any]:
         """What the change would do, by doing it and undoing it."""
@@ -251,8 +276,12 @@ class ImportChanges:
             # Likewise the rows of files that an earlier release loaded.
             read_imported_files(self._runs, self._service.blob_store, self._transformation)
             reopen_stale_figures(self._transformation, self._runs)
-            updated = settle_import_changes(self._transformation, self._reporting, self._runs)
+            again, self._publish_again = self._publish_again, True
+            updated = settle_import_changes(
+                self._transformation, self._reporting, self._runs, publish_again=again
+            )
             settle_same_bookings(self._transformation, self._reporting, self._runs)
+            self._publish_again = False
             self._catch_up_calendar()
             return updated
         finally:
@@ -289,6 +318,32 @@ class ImportChanges:
         """Bring the figures up to a change that was just recorded."""
         return self._settle_or_continue_later()
 
+    def finish(self, run: IngestionRunRecord) -> bool:
+        """Load an import that was stopped on its way to the figures, now or soon."""
+        try:
+            self._unfinished.finish(run)
+            return True
+        except Exception:
+            logger.warning("import not finished yet; trying again", exc_info=True)
+            self._continue_later()
+            return False
+
+    def _finish_answered(self) -> None:
+        """Files that a person answered for, and that were stopped after that.
+
+        Any other saved upload is finished by its own page: whoever sent it sees
+        that it did not arrive.
+        """
+        runs = self._runs.list_runs(limit=_ALL_RUNS)
+        held = {
+            (run.dataset_name, run.sha256) for run in runs if blocked_reason(run) == NEEDS_ANSWERS
+        }
+        answered = [run for run in runs if (run.dataset_name, run.sha256) in held]
+        waiting = self._unfinished.awaiting(answered)
+        for run in answered:
+            if run.run_id in waiting:
+                self._unfinished.finish(run)
+
     def _settle_or_continue_later(self) -> bool:
         try:
             self.settle()
@@ -318,6 +373,7 @@ class ImportChanges:
                 self._more_to_settle = False
             try:
                 self.settle()
+                self._finish_answered()
             except Exception:
                 logger.warning("figures not updated yet; trying again", exc_info=True)
                 continue
@@ -337,7 +393,8 @@ class ImportChanges:
             # Until looked at: an upgrade or an older release may have left it behind.
             self._calendar.calendar_behind(retry=False)
         if import_state(self._runs).seq:
-            self._settle_or_continue_later()
+            if self._settle_or_continue_later():
+                self._finish_or_continue_later()
             return
         try:
             with self._lock:
@@ -346,9 +403,59 @@ class ImportChanges:
         except Exception:
             logger.warning("calendar not current yet; trying again", exc_info=True)
             self._continue_later()
+        else:
+            self._finish_or_continue_later()
+
+    def _finish_or_continue_later(self) -> None:
+        try:
+            self._finish_answered()
+        except Exception:
+            logger.warning("import not finished yet; trying again", exc_info=True)
+            self._continue_later()
 
     def stop(self) -> None:
         self._stopped.set()
+        with self._thread_lock:
+            thread = self._thread
+        if thread is not None:
+            # Stopped halfway it could leave older figures over newer ones.
+            thread.join(_WAIT_SECONDS)
+
+    # -- what an update changed --------------------------------------------
+
+    def recounts(self) -> list[dict[str, Any]]:
+        if self._transformation is None:
+            return []
+        found = on_warehouse(
+            self._transformation,
+            "recount.unseen",
+            lambda service: unseen_recounts(service.store),
+            write=False,
+        )
+
+        def files(run_ids: list[str]) -> list[dict[str, str]]:
+            named = []
+            for run_id in run_ids:
+                with suppress(KeyError):
+                    named.append(
+                        {"run_id": run_id, "file_name": self._runs.get_run(run_id).file_name}
+                    )
+            return named
+
+        for recount in found:
+            for booking in recount["bookings"]:
+                booking["files"] = files(booking.pop("run_ids"))
+        return found
+
+    def recount_seen(self, recount_id: str, actor: str) -> None:
+        found = self._transformation is not None and on_warehouse(
+            self._transformation,
+            "recount.seen",
+            lambda service: recount_seen(service.store, recount_id, actor),
+            write=True,
+        )
+        if not found:
+            raise HTTPException(status_code=404, detail="There is no such note.")
 
     # -- showing -----------------------------------------------------------
 

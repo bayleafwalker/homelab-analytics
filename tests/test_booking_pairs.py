@@ -74,9 +74,45 @@ def test_two_equal_purchases_on_a_day_need_two_partners() -> None:
 
 
 def test_posted_three_days_later_is_the_same_booking() -> None:
-    result = pairing([row("p", 5)], [row("e", 8)])
+    result = pairing([row("p", 12)], [row("e", 15)])
     assert (paired(result), result.doubts) == ({("p", "e")}, ())
     assert result.pairs[0].why == "near_day"
+
+
+def test_near_the_end_of_a_file_another_day_is_asked_about() -> None:
+    """A weekly purchase: the bank's second and the plain file's first are outside."""
+    result = pairing(
+        [row("p0", 2, "-1"), row("p", 8), row("p9", 8, "-3")],
+        [row("e0", 2, "-4"), row("e", 3), row("e9", 8, "-5")],
+        whole_month=False,
+    )
+    assert (paired(result), options(result)) == (set(), {("p", "e")})
+    # Five days on either side of the two must be in both files.
+    for days, sure in (((6, 9), True), ((5, 9), False), ((23, 26), True), ((23, 27), False)):
+        result = pairing([row("p", days[0])], [row("e", days[1])])
+        assert (paired(result) == {("p", "e")}) is sure, days
+        assert (options(result) == {("p", "e")}) is not sure, days
+
+
+def test_a_regular_purchase_is_only_sure_where_no_partner_can_be_hidden() -> None:
+    """Bought on 6, 8 and 10 and posted two days later: 8 and 10 match by chance."""
+    week = [row("p0", 7, "-1"), row("p1", 8), row("p2", 10), row("p9", 13, "-3")]
+    posted = [row("e0", 7, "-4"), row("e1", 8), row("e2", 10), row("e9", 13, "-5")]
+    result = pairing(week, posted, whole_month=False)
+    assert paired(result) == set()
+    assert len(options(result)) == 4
+    # Once only, it is taken for the same.
+    once = pairing(week[:2] + week[3:], posted[:2] + posted[3:], whole_month=False)
+    assert (paired(once), once.doubts) == ({("p1", "e1")}, ())
+
+
+def test_a_booking_that_the_bank_wrote_in_two_ways_matches_either() -> None:
+    first, second = row("e", 12, payee="shop"), row("e", 20, payee="the shop")
+    for files in ([[first], [second]], [[second], [first]]):
+        files = [month(rows, "e") for rows in files]
+        for one in (row("p", 12, payee="shop"), row("p", 20, payee="the shop")):
+            result = pair_bookings(side_of([month([one], "p")]), side_of(files), {})
+            assert (paired(result), result.doubts) == ({("p", "e")}, ())
 
 
 def test_a_second_purchase_three_days_later_stays() -> None:
@@ -155,7 +191,7 @@ def test_answers_decide() -> None:
     different = pairing(plain, export, {("p", "e"): False})
     assert (paired(different), different.doubts) == (set(), ())
     # Also against a pair that was made without asking.
-    apart = pairing([row("p", 5)], [row("e", 8)], {("p", "e"): False})
+    apart = pairing([row("p", 12)], [row("e", 15)], {("p", "e"): False})
     assert (paired(apart), apart.doubts) == (set(), ())
     # About a booking that no file has any more.
     assert paired(pairing(plain, [], {("p", "e"): True})) == set()
@@ -247,5 +283,9 @@ def test_years_of_a_daily_ticket_are_quick() -> None:
     assert time.monotonic() - started < 5
     [doubt] = result.doubts
     assert len(doubt.suggested) == len(plain)
+    # On the same days too: posted a day later, the first and last would be alone.
     same = pairing(plain, [row(f"e{day:05}", day) for day in days], whole_month=False)
-    assert (len(same.pairs), same.doubts) == (len(plain), ())
+    [doubt] = same.doubts
+    assert {(one[1:], other[1:]) for one, other in doubt.suggested} == {
+        (f"{day:05}", f"{day:05}") for day in days
+    }

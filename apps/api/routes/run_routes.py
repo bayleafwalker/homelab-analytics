@@ -18,6 +18,7 @@ from apps.api.response_models import (
     OpenOverlapsModel,
     OverlapModel,
     OverlapResultModel,
+    RecountsModel,
     RunMutationResponseModel,
 )
 from apps.api.routes.action_proposal_routes import request_actor
@@ -220,6 +221,15 @@ def register_run_routes(
     @app.get("/runs/overlaps", response_model=OpenOverlapsModel)
     async def list_open_overlaps() -> dict[str, Any]:
         return {"files": overlapping_files.open()}
+
+    @app.get("/runs/recounts", response_model=RecountsModel)
+    async def list_recounts() -> dict[str, Any]:
+        """What an update counts differently, until somebody has seen it."""
+        return {"recounts": import_changes.recounts()}
+
+    @app.post("/runs/recounts/{recount_id}/seen", status_code=204)
+    async def mark_recount_seen(recount_id: str, request: Request) -> None:
+        import_changes.recount_seen(recount_id, request_actor(request).name or NOT_SIGNED_IN)
 
     @app.get("/runs/{run_id}/overlap", response_model=OverlapModel)
     async def show_overlap(run_id: str) -> dict[str, Any]:

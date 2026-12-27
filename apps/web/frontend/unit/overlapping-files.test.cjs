@@ -194,3 +194,81 @@ test("the form is sent as answers and leads to what happened", async () => {
   });
   assert.equal(refused.to, "/runs/r1/overlap?error=all");
 });
+
+test("several questions take one answer for the whole file", async () => {
+  const more = {
+    row: row("p3", "Bus", "2026-03-30"),
+    candidates: [row("b3", "Bus", "2026-03-31", "bank.csv")],
+    suggested: null
+  };
+  const html = await show(found({ ...OVERLAP, questions: [...OVERLAP.questions, more] }));
+  assert.match(html, /As in the table: 1 count once, 1 on their own/);
+  assert.match(html, /name="likely\.p1" value="b1"/);
+  assert.match(html, /name="likely\.p3" value="new"/);
+  assert.doesNotMatch(html, /checked/);
+
+  const { readAnswers } = load("lib/overlap-answers.js");
+  const answers = (every, extra = []) =>
+    readAnswers(new URLSearchParams([["every", every], ["likely.p1", "b1"], ["likely.p3", "new"], ...extra]));
+  // A choice left over from deciding one by one does not count beside it.
+  assert.deepEqual(answers("likely", [["row.p1", "new"], ["row.p2", "new"]]), [
+    { row: "p1", same_as: "b1" },
+    { row: "p3", same_as: null },
+    { row: "p2", same_as: null }
+  ]);
+  assert.deepEqual(answers("apart").map((answer) => answer.same_as), [null, null]);
+  assert.deepEqual(answers("each", [["row.p1", "b1"]]), [{ row: "p1", same_as: "b1" }]);
+});
+
+test("a second tab learns that the file was imported with other answers", async () => {
+  const refused = await send([["row.p1", "new"]], {
+    response: { ok: false, status: 409 },
+    error: { detail: "This file is imported already, with the answers given then. Change them there." }
+  });
+  assert.equal(refused.to, "/runs/r1/overlap?error=imported");
+  await assert.rejects(
+    show(found({ ...OVERLAP, state: "imported", imported_as: "r2" }), { searchParams: { error: "imported" } }),
+    /redirected to \/runs\/r2\/overlap\?error=imported/
+  );
+  const html = await show(found({ ...OVERLAP, state: "counts" }), { searchParams: { error: "imported" } });
+  assert.match(html, /imported already, perhaps in another tab/);
+  assert.match(html, /both bookings of each question count/);
+});
+
+test("what an update counts differently is shown with why and the way to correct it", () => {
+  const { RecountNotice } = load("components/recount-notice.js", stubs(null));
+  const recounts = [
+    {
+      recount_id: "n1",
+      made_at: "2026-12-28T06:00:00+00:00",
+      bookings: [
+        {
+          ...row("x", "Example Shop"),
+          account: "Joint",
+          times_before: 1,
+          times_after: 2,
+          files: [{ run_id: "r9", file_name: "march.csv" }]
+        }
+      ],
+      months: [
+        {
+          month: "2026-03",
+          currency: "EUR",
+          income_before: "0.00",
+          income_after: "0.00",
+          expense_before: "13.00",
+          expense_after: "23.00"
+        }
+      ]
+    }
+  ];
+  const html = renderToStaticMarkup(React.createElement(RecountNotice, { recounts, canAnswer: true }));
+  assert.match(html, /money out was €13\.00 and is €23\.00/);
+  assert.match(html, /once before, twice now/);
+  assert.match(html, /Earlier versions counted equal rows of one file once/);
+  assert.match(html, /href="\/runs\/r9"/);
+  assert.match(html, /upload it again without the extra row/);
+  assert.match(html, /action="\/review\/recount\/n1"/);
+  const reader = renderToStaticMarkup(React.createElement(RecountNotice, { recounts, canAnswer: false }));
+  assert.doesNotMatch(reader, /<form/);
+});

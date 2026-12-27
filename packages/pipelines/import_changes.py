@@ -21,6 +21,7 @@ from packages.domains.finance.pipelines.almanac_figures import (
 )
 from packages.domains.finance.pipelines.almanac_live import live_coverage, live_day_sums
 from packages.domains.finance.pipelines.own_numbers import answered_since, figures_seq
+from packages.domains.finance.pipelines.recount import recount, recount_once
 from packages.domains.finance.pipelines.same_bookings import plan_rekeying
 from packages.domains.finance.pipelines.scenario_service import get_latest_transaction_run_id
 from packages.domains.finance.pipelines.subscription_models import (
@@ -177,6 +178,7 @@ def apply_import_changes(
 ) -> None:
     """Recompute rows and marts, as one transaction with the note that it is done."""
     with service.store.atomic():
+        recount_once(service.store)
         since = read_import_mark(service.store, _WAREHOUSE)
         upto = figures_seq(service.store, metadata_repository, state.seq)
         touched = _touched(metadata_repository, since)
@@ -193,8 +195,14 @@ def settle_import_changes(
     transformation_service: Any,
     reporting_service: ReportingService | None,
     metadata_repository: ChangeReader,
+    *,
+    publish_again: bool = False,
 ) -> bool:
-    """Bring all figures up to the change records; True if there was work."""
+    """Bring all figures up to the change records; True if there was work.
+
+    ``publish_again``: also when the marks say that all is done, because writing
+    the figures was stopped before it was known that nothing newer was lost.
+    """
 
     def apply(service: TransformationService) -> None:
         with service.store.atomic():
@@ -205,26 +213,43 @@ def settle_import_changes(
 
     target = import_state(metadata_repository).seq
     applied, published, _ = figures_version(transformation_service)
-    if min(applied, published) >= target:
+    if min(applied, published) >= target and not publish_again:
         return False
     if applied < target:
         on_warehouse(transformation_service, "import_changes.apply", apply, write=True)
-    # Another process may load or change something between reading rows here
-    # and writing them to the published store; the last one to write looks again.
-    for _ in range(5):
-        before = figures_version(transformation_service)
-        _publish(transformation_service, reporting_service, metadata_repository, since=published)
-        if figures_version(transformation_service) == before:
-            break
-    else:
-        raise RuntimeError("the figures kept changing while they were published")
+    shown = _publish_until_still(
+        transformation_service,
+        reporting_service,
+        metadata_repository,
+        since=None if publish_again else published,
+    )
 
     def finish(service: TransformationService) -> None:
-        if read_import_mark(service.store, _PUBLISHED) < before[0]:
-            write_import_mark(service.store, _PUBLISHED, before[0])
+        if read_import_mark(service.store, _PUBLISHED) < shown:
+            write_import_mark(service.store, _PUBLISHED, shown)
 
     on_warehouse(transformation_service, "import_changes.published", finish, write=True)
     return True
+
+
+def _publish_until_still(
+    transformation_service: Any,
+    reporting_service: ReportingService | None,
+    metadata_repository: ChangeReader,
+    *,
+    since: int | None,
+) -> int:
+    """Publish; returns the newest change that the figures now show.
+
+    Another process may load or change something between reading rows here and
+    writing them to the published store; the last one to write looks again.
+    """
+    for _ in range(5):
+        before = figures_version(transformation_service)
+        _publish(transformation_service, reporting_service, metadata_repository, since=since)
+        if figures_version(transformation_service) == before:
+            return before[0]
+    raise RuntimeError("the figures kept changing while they were published")
 
 
 def _publish(
@@ -290,7 +315,7 @@ def settle_same_bookings(
     """Bring the figures up to pairs that no change record tells of.
 
     Those of files loaded by an earlier release, or whose references could not
-    be read until now.
+    be read until now. What changes is kept as a note for a person to see.
     """
 
     def behind(service: TransformationService) -> bool:
@@ -301,7 +326,7 @@ def settle_same_bookings(
 
     def apply(service: TransformationService) -> None:
         with service.store.atomic():
-            if recompute_transactions(service.store, (), read_taken_back(service.store)):
+            if recount(service.store):
                 service.refresh_publications(_computed_for(True, [])[1])
                 write_import_mark(service.store, _PAIRS_UNPUBLISHED, 1)
 
@@ -311,7 +336,9 @@ def settle_same_bookings(
     if not on_warehouse(transformation_service, "same_bookings.compare", behind, write=False):
         return
     on_warehouse(transformation_service, "same_bookings.apply", apply, write=True)
-    _publish(transformation_service, reporting_service, metadata_repository, since=None)
+    _publish_until_still(
+        transformation_service, reporting_service, metadata_repository, since=None
+    )
     on_warehouse(transformation_service, "same_bookings.published", finish, write=True)
 
 

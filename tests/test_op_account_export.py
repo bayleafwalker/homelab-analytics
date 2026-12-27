@@ -99,8 +99,13 @@ def test_rows_from_another_format_in_the_same_period_count_once(tmp_path: Path) 
         f"2026-01-05,{ACCOUNT},Example Cafe,-12.50,EUR\n"
     ).encode()
     assert _import(client, plain).status_code == 201
-    # The export has the purchase twice, so one of the two is new.
-    assert _import(client, account_id=ACCOUNT).status_code == 201
+    # The export has the purchase twice, and one row can't show which one it is, if any.
+    held = _import(client, account_id=ACCOUNT)
+    assert held.status_code == 409
+    page = f"/runs/{held.json()['run']['run_id']}/overlap"
+    questions = client.get(page).json()["questions"]
+    answers = [{"row": q["row"]["key"], "same_as": q["suggested"]} for q in questions]
+    assert client.post(page, json={"answers": answers}).status_code == 200
     counted = "SELECT COUNT(*) FROM fact_transaction_current"
     assert install.warehouse.fetchall(counted) == [(5,)]
     assert _import(client, account_id="Savings").status_code == 400  # same reference

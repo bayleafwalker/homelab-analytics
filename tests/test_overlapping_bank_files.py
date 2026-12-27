@@ -6,12 +6,14 @@ All data here is made up.
 
 from __future__ import annotations
 
+import time
 from itertools import permutations
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from apps.api.import_changes import ImportChanges
 from packages.pipelines import import_changes
 from tests.overlap_support import (
     JOINT,
@@ -69,15 +71,16 @@ def test_two_equal_purchases_on_one_day_stay_two(tmp_path: Path) -> None:
 
 
 def test_posted_three_days_later_and_a_real_second_purchase(tmp_path: Path) -> None:
-    home = only(tmp_path / "a", "bank", month_of_bank(("2026-03-08", "-10.00", "Example Shop", "R1")))
-    assert home.plain(month_of_plain(SHOP)).status_code == 201
+    home = only(tmp_path / "a", "bank", month_of_bank(("2026-03-15", "-10.00", "Example Shop", "R1")))
+    bought = ("2026-03-12", "-10.00", "Example Shop")
+    assert home.plain(month_of_plain(bought)).status_code == 201
     assert home.total() == (3, 13.0)
     [shifted] = [p for p in home.overlap(max(home.in_force()))["pairs"] if p["why"] == "near_day"] or [
         p for run in home.in_force() for p in home.overlap(run)["pairs"] if p["why"] == "near_day"
     ][:1]
     assert {shifted["row"]["booked_at"], shifted["partner"]["booked_at"]} == {
-        "2026-03-05",
-        "2026-03-08",
+        "2026-03-12",
+        "2026-03-15",
     }
 
     second = only(tmp_path / "b", "bank", month_of_bank((*SHOP, "R1")))
@@ -241,8 +244,9 @@ def test_an_answer_can_be_taken_back(tmp_path: Path) -> None:
 
 
 def test_a_pair_made_without_asking_can_be_undone(tmp_path: Path) -> None:
-    home = only(tmp_path, "bank", month_of_bank(("2026-03-08", "-10.00", "Example Shop", "R1")))
-    run_id = home.plain(month_of_plain(SHOP)).json()["run"]["run_id"]
+    home = only(tmp_path, "bank", month_of_bank(("2026-03-15", "-10.00", "Example Shop", "R1")))
+    bought = ("2026-03-12", "-10.00", "Example Shop")
+    run_id = home.plain(month_of_plain(bought)).json()["run"]["run_id"]
     [near] = [p for p in home.overlap(run_id)["pairs"] if p["why"] == "near_day"]
     assert home.answer(run_id, {near["row"]["key"]: None}).status_code == 200
     assert home.total() == (4, 23.0)
@@ -265,6 +269,7 @@ def test_bringing_back_asks_what_was_never_asked(tmp_path: Path) -> None:
         "run_id": run_id,
         "state": "counts",
         "figures_updated": True,
+        "undecided": 0,
     }
     assert home.total() == (4, 17.5)
 
@@ -307,6 +312,7 @@ def test_figures_of_an_earlier_release_are_worked_out_again(
         "DELETE FROM fact_transaction_current WHERE entity_key NOT IN "
         "(SELECT entity_key FROM transaction_observation)"
     )
+    store.execute("DELETE FROM import_change_mark WHERE step = 'recounted'")
     # Stopped before the figures are published: the next start finishes it.
     with monkeypatch.context() as patched:
 
@@ -317,6 +323,25 @@ def test_figures_of_an_earlier_release_are_worked_out_again(
         home.restart()
     home.restart()
     assert home.total() == (4, 23.0)
+    # The app says so until somebody has seen it.
+    [note] = home.client.get("/runs/recounts").json()["recounts"]
+    [booking] = note["bookings"]
+    assert (booking["booked_at"], booking["times_before"], booking["times_after"]) == (SHOP[0], 1, 2)
+    assert [file["file_name"] for file in booking["files"]] == ["plain.csv"]
+    [march] = note["months"]
+    assert (march["month"], march["expense_before"], march["expense_after"]) == (
+        "2026-03",
+        "13.00",
+        "23.00",
+    )
+    home.restart()
+    assert len(home.client.get("/runs/recounts").json()["recounts"]) == 1
+    seen = f"/runs/recounts/{note['recount_id']}/seen"
+    assert home.client.post(seen).status_code == 204
+    assert home.client.get("/runs/recounts").json() == {"recounts": []}
+    assert home.client.post("/runs/recounts/other/seen").status_code == 404
+    home.restart()
+    assert home.client.get("/runs/recounts").json() == {"recounts": []}
     alone = only(tmp_path / "new", "plain", month_of_plain(SHOP, SHOP))
     assert_same_figures(home, alone)
 
@@ -331,6 +356,8 @@ def test_only_an_operator_sees_and_answers() -> None:
 
     assert _runs_retry_role(Context("/runs/abc/overlap")) is UserRole.OPERATOR  # type: ignore[arg-type]
     assert _runs_read_role(Context("/runs/abc/overlap")) is None  # type: ignore[arg-type]
+    assert _runs_retry_role(Context("/runs/recounts/abc/seen")) is UserRole.OPERATOR  # type: ignore[arg-type]
+    assert _runs_read_role(Context("/runs/recounts")) is UserRole.READER  # type: ignore[arg-type]
     assert _runs_read_role(Context("/runs/overlaps")) is UserRole.READER  # type: ignore[arg-type]
 
 
@@ -339,3 +366,150 @@ def test_the_account_is_the_same_however_it_is_written(tmp_path: Path) -> None:
     source = PLAIN.replace(JOINT.encode(), b" JOINT ")
     assert home.plain(source).status_code == 201
     assert home.total() == (5, 17.5)
+
+
+def test_one_reference_written_in_two_ways_gives_one_sum(tmp_path: Path) -> None:
+    """The page and the figures once each took another of the two spellings."""
+    old = month_of_bank((*SHOP, "R1"))
+    new = month_of_bank(("2026-03-05", "-10.00", "Shop Fixed", "R1"))
+    for number, order in enumerate(permutations(["old", "new", "plain"])):
+        home = Overlapping(tmp_path / str(number))
+        for name in order:
+            source = {"old": old, "new": new, "plain": month_of_plain(SHOP)}[name]
+            response = home.plain(source) if name == "plain" else home.bank(source, f"{name}.csv")
+            if response.status_code == 409:
+                home.answer_all(home.held(response), same=True)
+        assert home.total() == (3, 13.0), order
+        runs = home.in_force()
+        for run_id in runs:
+            before = (home.published(), home.warehouse())
+            home.take_back(run_id)
+            home.bring_back(run_id)
+            assert (home.published(), home.warehouse()) == before, order
+        shown = [home.overlap(run_id) for run_id in runs]
+        assert {(s["already"], s["new"], len(s["questions"])) for s in shown} == {(3, 0, 0)}, order
+
+
+def test_a_weekly_purchase_at_the_end_of_a_file_is_asked_about(tmp_path: Path) -> None:
+    home = only(
+        tmp_path,
+        "bank",
+        bank(("2026-03-02", "-1.00", "A", "1"), ("2026-03-03", *SHOP[1:], "2"), ("2026-03-08", "-2.00", "B", "3")),
+    )
+    week = plain(("2026-03-02", "-1.00", "A"), ("2026-03-08", *SHOP[1:]), ("2026-03-08", "-2.00", "B"))
+    run_id = home.held(home.plain(week))
+    done = home.answer_all(run_id, same=False)
+    assert (done["undecided"], home.total()) == (0, (4, 23.0))
+    [apart] = home.overlap(done["run_id"])["apart"]
+    # Open again, both count, and every answer of the API says so.
+    taken = home.client.post(
+        f"/runs/{done['run_id']}/overlap", json={"take_back": [apart["row"]["key"]]}
+    ).json()
+    assert (taken["undecided"], home.overlap(done["run_id"])["undecided"]) == (1, 1)
+    assert home.total() == (4, 23.0)
+
+
+def test_taking_back_a_file_says_what_became_uncertain(tmp_path: Path) -> None:
+    """The long export showed that no other purchase was near; the short one doesn't."""
+    late = ("2026-03-15", "-10.00", "Example Shop", "R1")
+    home = only(tmp_path, "bank", month_of_bank(late))
+    short = bank(("2026-03-14", "-3.00", "Kiosk", "R2"), late, ("2026-03-16", "-4.00", "Kiosk", "R3"))
+    assert home.bank(short, "short.csv").status_code == 201
+    assert home.plain(month_of_plain(("2026-03-12", "-10.00", "Example Shop"))).status_code == 201
+    [long] = [r for r in home.in_force() if home.run(r)["file_name"] == "bank.csv"]
+    answer = home.take_back(long).json()
+    assert answer["undecided"] == 1
+    assert "may count twice until you decide" in answer["message"]
+    assert home.bring_back(long).json()["undecided"] == 0
+
+
+def test_one_amount_written_in_two_ways_is_one_amount(tmp_path: Path) -> None:
+    home = only(tmp_path / "files", "plain", month_of_plain(("2026-03-05", "-10", "Example Shop")))
+    assert home.plain(month_of_plain(SHOP, CAFE), "more.csv").status_code == 201
+    assert home.total() == (4, 17.5)
+    rows = month_of_plain(("2026-03-05", "-10", "Example Shop"), ("2026-03-05", "-10.0", "Example Shop"))
+    both = only(tmp_path / "rows", "plain", rows)
+    assert both.total() == (4, 23.0)
+    [run_id] = both.in_force()
+    assert both.overlap(run_id)["new"] == 4
+
+
+@pytest.mark.parametrize("ends_with", ["the next press", "a start", "nothing more"])
+def test_an_answered_import_that_was_stopped_is_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends_with: str
+) -> None:
+    from packages.domains.finance.pipelines import transaction_recompute
+
+    home = only(tmp_path, "bank", TWO)
+    more = month_of_plain(
+        ("2026-03-05", "-10.00", "EXAMPLE SHOP 12 HELSINKI"), CAFE, ("2026-03-20", "-6.00", "Kiosk")
+    )
+    run_id = home.held(home.plain(more))
+    answers = {q["row"]["key"]: q["suggested"] for q in home.overlap(run_id)["questions"]}
+    with monkeypatch.context() as patched:
+
+        def stop(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("stopped")
+
+        patched.setattr(transaction_recompute, "_recompute_current", stop)
+        if ends_with != "nothing more":
+            # As when the process ends: nothing tries again on its own.
+            patched.setattr(ImportChanges, "_continue_later", lambda self: None)
+        first = home.answer(run_id, answers, request_id="click")
+        assert (first.status_code, first.json()["figures_updated"]) == (200, False)
+        assert home.total() == (4, 17.5)
+    if ends_with == "the next press":
+        again = home.answer(run_id, answers, request_id="click")
+        assert (again.status_code, again.json()["figures_updated"]) == (200, True)
+    elif ends_with == "a start":
+        home.restart()
+    else:
+        waited = time.monotonic()
+        while home.total() != (5, 23.5) and time.monotonic() - waited < 30:
+            time.sleep(0.2)
+    assert home.total() == (5, 23.5)
+
+
+def test_another_answer_to_an_imported_file_is_refused(tmp_path: Path) -> None:
+    home = only(tmp_path, "bank", TWO)
+    run_id = home.held(home.plain(OTHER_NAME))
+    [question] = home.overlap(run_id)["questions"]
+    row = question["row"]["key"]
+    assert home.answer(run_id, {row: question["suggested"]}).status_code == 200
+    refused = home.answer(run_id, {row: None})
+    assert (refused.status_code, "imported already" in refused.json()["detail"]) == (409, True)
+    assert home.total() == (4, 17.5)
+
+
+def test_figures_whose_writing_was_stopped_are_written_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Older figures may be out by then, while the marks say that all is done."""
+    home = only(tmp_path / "home", "bank", TWO)
+    run_id = home.answer_all(home.held(home.plain(OTHER_NAME)), same=True)["run_id"]
+    [pair] = [p for p in home.overlap(run_id)["pairs"] if p["why"] == "answered"]
+    stops = iter([True])
+    real_publish = import_changes._publish
+
+    def publish_then_stop(transformation: Any, reporting: Any, runs: Any, **more: Any) -> None:
+        real_publish(transformation, reporting, runs, **more)
+        if next(stops, None):
+            # Another process caught up meanwhile; this one ends before it looks again.
+            store = home.install.warehouse
+            seq = store.fetchall("SELECT max(seq) FROM import_change_mark")[0][0]
+            store.execute("UPDATE import_change_mark SET seq = ? WHERE step = 'published'", [seq])
+            raise RuntimeError("stopped")
+
+    published: list[Any] = []
+    with monkeypatch.context() as patched:
+        patched.setattr(import_changes, "_publish", publish_then_stop)
+        patched.setattr(ImportChanges, "_continue_later", lambda self: None)
+        taken = home.client.post(
+            f"/runs/{run_id}/overlap", json={"take_back": [pair["row"]["key"]]}
+        )
+        assert taken.json()["figures_updated"] is False
+        patched.setattr(
+            import_changes, "_publish", lambda *args, **more: published.append(more["since"])
+        )
+        home.client.get(f"/runs/{run_id}/take-back")  # Asks for current figures first.
+    assert published == [None]

@@ -5,7 +5,7 @@ import React from "react";
 export function OpenOverlaps({ files, canAnswer }) {
   if (!files?.length) return null;
   return (
-    <article className="panel section stack" data-testid="open-overlaps">
+    <article className="panel section stack" data-testid="open-overlaps" id="shared">
       <div className="sectionHeader">
         <div>
           <div className="eyebrow">Shared bookings</div>

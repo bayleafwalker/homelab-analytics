@@ -8200,6 +8200,11 @@
           },
           "run": {
             "$ref": "#/components/schemas/ImportStateModel"
+          },
+          "undecided": {
+            "default": 0,
+            "title": "Undecided",
+            "type": "integer"
           }
         },
         "required": [
@@ -9648,6 +9653,11 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "undecided": {
+            "default": 0,
+            "title": "Undecided",
+            "type": "integer"
           }
         },
         "required": [
@@ -9735,6 +9745,11 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "undecided": {
+            "default": 0,
+            "title": "Undecided",
+            "type": "integer"
           }
         },
         "required": [
@@ -12835,6 +12850,169 @@
           "currency"
         ],
         "title": "RecentSignificantChangeSnapshotRow",
+        "type": "object"
+      },
+      "RecountModel": {
+        "additionalProperties": false,
+        "properties": {
+          "bookings": {
+            "items": {
+              "$ref": "#/components/schemas/RecountedBookingModel"
+            },
+            "title": "Bookings",
+            "type": "array"
+          },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/RecountedMonthModel"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "recount_id": {
+            "title": "Recount Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recount_id",
+          "made_at",
+          "bookings",
+          "months"
+        ],
+        "title": "RecountModel",
+        "type": "object"
+      },
+      "RecountedBookingModel": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "booked_at": {
+            "title": "Booked At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RecountedFileModel"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string"
+          },
+          "times_after": {
+            "title": "Times After",
+            "type": "integer"
+          },
+          "times_before": {
+            "title": "Times Before",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "booked_at",
+          "account",
+          "payee",
+          "amount",
+          "currency",
+          "times_before",
+          "times_after",
+          "files"
+        ],
+        "title": "RecountedBookingModel",
+        "type": "object"
+      },
+      "RecountedFileModel": {
+        "additionalProperties": false,
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_name"
+        ],
+        "title": "RecountedFileModel",
+        "type": "object"
+      },
+      "RecountedMonthModel": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "expense_after": {
+            "title": "Expense After",
+            "type": "string"
+          },
+          "expense_before": {
+            "title": "Expense Before",
+            "type": "string"
+          },
+          "income_after": {
+            "title": "Income After",
+            "type": "string"
+          },
+          "income_before": {
+            "title": "Income Before",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "currency",
+          "income_before",
+          "income_after",
+          "expense_before",
+          "expense_after"
+        ],
+        "title": "RecountedMonthModel",
+        "type": "object"
+      },
+      "RecountsModel": {
+        "additionalProperties": false,
+        "description": "What an update of the app counts differently, until somebody has seen it.",
+        "properties": {
+          "recounts": {
+            "items": {
+              "$ref": "#/components/schemas/RecountModel"
+            },
+            "title": "Recounts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recounts"
+        ],
+        "title": "RecountsModel",
         "type": "object"
       },
       "RecurringCostBaselineResponse": {
@@ -26026,6 +26204,57 @@
           }
         },
         "summary": "List Open Overlaps"
+      }
+    },
+    "/runs/recounts": {
+      "get": {
+        "description": "What an update counts differently, until somebody has seen it.",
+        "operationId": "list_recounts_runs_recounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecountsModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Recounts"
+      }
+    },
+    "/runs/recounts/{recount_id}/seen": {
+      "post": {
+        "operationId": "mark_recount_seen_runs_recounts__recount_id__seen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recount_id",
+            "required": true,
+            "schema": {
+              "title": "Recount Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Recount Seen"
       }
     },
     "/runs/{run_id}": {

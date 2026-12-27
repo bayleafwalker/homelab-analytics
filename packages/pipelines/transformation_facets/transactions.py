@@ -16,6 +16,7 @@ from packages.domains.finance.pipelines.category_rules import (
     resolve_categories_bulk,
     set_category_override,
 )
+from packages.domains.finance.pipelines.recount import recount_once
 from packages.domains.finance.pipelines.transaction_models import (
     DIM_ACCOUNT,
     DIM_COUNTERPARTY,
@@ -88,6 +89,7 @@ class TransactionTransformationMixin(TransformationFacetBase):
             # since it was uploaded.
             if run_id in taken_back:
                 raise ImportTakenBack(run_id)
+            recount_once(self._store)
             inserted, batch_id = load_transactions(
                 self._store,
                 rows=rows,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -28,11 +29,11 @@ from packages.pipelines.account_overlap import (
     blocked_reason,
     booked_rows,
     books_accounts,
-    open_overlaps,
     overlap_of,
     own_file_refusal,
     read_stored_files,
     reference_conflict,
+    undecided_files,
 )
 from packages.pipelines.runs_in_force import (
     SAME_BOOKING,
@@ -51,6 +52,9 @@ COUNTS = "counts"
 
 LOOK_AGAIN = "The questions have changed. Look at them again."
 ANSWER_ALL = "Answer every question first."
+ALREADY_IMPORTED = "This file is imported already, with the answers given then. Change them there."
+
+logger = logging.getLogger("homelab_analytics.api")
 
 
 class OverlappingFiles:
@@ -70,13 +74,9 @@ class OverlappingFiles:
 
     def open(self) -> list[dict[str, Any]]:
         """The files that count and still have a question."""
-        try:
-            stored = booked_rows(self._runs, self._service.blob_store)
-        except UnreadableImports:
-            return []  # The refusal of the next upload says so.
         return [
             {"run_id": entry.run.run_id, "file_name": entry.run.file_name, "questions": count}
-            for entry, count in open_overlaps(stored, read_pair_answers(self._runs)[0])
+            for entry, count in undecided_files(self._runs, self._service.blob_store)
         ]
 
     def show(self, run_id: str) -> dict[str, Any]:
@@ -95,6 +95,8 @@ class OverlappingFiles:
             **shown,
             "already": overlap.already,
             "new": overlap.new,
+            # Of a file that counts already, both bookings of a question do.
+            "undecided": len(overlap.questions) if state == COUNTS else 0,
             "questions": [
                 {
                     "row": _row(question.row),
@@ -173,10 +175,9 @@ class OverlappingFiles:
         # Locked like an upload, so that the questions are the ones shown.
         with self._service.blob_store.lock():
             state, counts_as = self._state(run)
-            if state == IMPORTED:
-                return self._result(str(counts_as), COUNTS, True)
             records = self._runs.list_changes(SAME_BOOKING)
-            if not any(record.request_id == request_id for record in records):
+            repeated = any(record.request_id == request_id for record in records)
+            if state != IMPORTED and not repeated:
                 overlap = self._overlap(run, state)
                 self._record(
                     dict(_said(overlap, answers, every=state != COUNTS)),
@@ -184,13 +185,30 @@ class OverlappingFiles:
                     actor=actor,
                     request_id=request_id,
                 )
+        if state == IMPORTED:
+            # Saved, but perhaps stopped before its rows were loaded.
+            updated = self._changes.finish(self._runs.get_run(str(counts_as)))
+            if answers and not repeated:
+                raise HTTPException(status_code=409, detail=ALREADY_IMPORTED)
+            return self._result(str(counts_as), COUNTS, updated)
         if state == WAITING:
-            landed = self._land_again(run, self._account(run))
+            try:
+                landed = self._land_again(run, self._account(run))
+            except Exception:
+                counts = self._state(run)[1]
+                if counts is None:
+                    raise  # Not saved, so nothing was imported.
+                logger.warning("answered import was stopped; finishing it", exc_info=True)
+                return self._result(
+                    counts, COUNTS, self._changes.finish(self._runs.get_run(counts))
+                )
             again = landed.run_id if not landed.passed else None
             if again and blocked_reason(landed) != NEEDS_ANSWERS:
                 counts = self._state(run)[1]  # Two clicks: the other one imported it.
                 if counts is None:
                     raise UploadRefused(landed.issues[0].message)
+                if answers and not repeated:
+                    raise HTTPException(status_code=409, detail=ALREADY_IMPORTED)
                 return self._result(counts, COUNTS, True)
             return self._result(landed.run_id, WAITING if again else COUNTS, True)
         if state == TAKEN_BACK:
@@ -245,7 +263,13 @@ class OverlappingFiles:
         return rows[0].account_id if rows else None
 
     def _result(self, run_id: str, state: str, updated: bool) -> dict[str, Any]:
-        return {"run_id": run_id, "state": state, "figures_updated": updated}
+        return {
+            "run_id": run_id,
+            "state": state,
+            "figures_updated": updated,
+            # In any file: an answer here can leave a question elsewhere.
+            "undecided": self._changes.undecided(),
+        }
 
 
 def _said(

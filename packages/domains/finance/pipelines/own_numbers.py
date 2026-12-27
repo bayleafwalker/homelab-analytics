@@ -294,6 +294,10 @@ def read_account_files(
     read_same_booking_answers(service.metadata_repository, transformation_service)
 
     def pair(owner: Any) -> None:
+        # Here, because it reads the transfers, which read this module.
+        from packages.domains.finance.pipelines.recount import recount_once
+
+        recount_once(owner.store)
         # The references read just now say which files are bank exports.
         recompute_transactions(owner.store, (), read_taken_back(owner.store))
 
