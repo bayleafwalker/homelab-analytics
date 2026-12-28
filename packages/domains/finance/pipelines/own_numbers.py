@@ -35,6 +35,7 @@ from packages.domains.finance.pipelines.own_number_links import (
     answered_payments,
     pair_by_date,
 )
+from packages.domains.finance.pipelines.same_bookings import read_pair_answers, write_answers
 from packages.domains.finance.pipelines.transaction_models import (
     BANK_TRANSACTION_IDENTITY_STRATEGY,
     FACT_TRANSACTION_CURRENT_TABLE,
@@ -42,12 +43,20 @@ from packages.domains.finance.pipelines.transaction_models import (
 )
 from packages.domains.finance.pipelines.transaction_recompute import (
     read_import_mark,
+    read_taken_back,
+    recompute_transactions,
     write_import_mark,
 )
 from packages.pipelines.account_overlap import books_accounts, read_stored_files
 from packages.pipelines.identity_strategy import resolve_entity_key
 from packages.pipelines.imported_files import on_warehouse
-from packages.pipelines.runs_in_force import OWN_ACCOUNT, ChangeReader, taken_back_run_ids
+from packages.pipelines.runs_in_force import (
+    ANSWERS,
+    OWN_ACCOUNT,
+    SAME_BOOKING,
+    ChangeReader,
+    taken_back_run_ids,
+)
 from packages.storage.change_record import ChangeRecord
 from packages.storage.duckdb_store import DuckDBStore
 from packages.storage.run_metadata import IngestionRunRecord
@@ -56,6 +65,7 @@ _logger = logging.getLogger("homelab_analytics.own_numbers")
 
 #: The mark that says up to which answer the warehouse rows are written.
 _MARK = "own_accounts"
+_PAIR_MARK = "same_bookings"
 #: ``change_record.reason`` of an answer that was brought back, not given again.
 BROUGHT_BACK = "brought_back"
 
@@ -247,17 +257,32 @@ def figures_seq(store: DuckDBStore, metadata_repository: ChangeReader, seq: int)
 
     Not past an answer whose rows are not written yet.
     """
-    written = read_import_mark(store, _MARK)
     waiting = [
         record.seq
-        for record in metadata_repository.list_changes(OWN_ACCOUNT)
-        if record.seq > written
+        for kind, mark in ((OWN_ACCOUNT, _MARK), (SAME_BOOKING, _PAIR_MARK))
+        for record in metadata_repository.list_changes(kind)
+        if record.seq > read_import_mark(store, mark)
     ]
     return min(min(waiting, default=seq + 1) - 1, seq)
 
 
 def answered_since(metadata_repository: ChangeReader, seq: int) -> bool:
-    return any(r.seq > seq for r in metadata_repository.list_changes(OWN_ACCOUNT))
+    return any(r.seq > seq for kind in ANSWERS for r in metadata_repository.list_changes(kind))
+
+
+def read_same_booking_answers(metadata_repository: ChangeReader, transformation: Any) -> None:
+    """Bring the warehouse up to the answers about same bookings."""
+
+    def write(owner: Any) -> None:
+        with owner.store.atomic():
+            # Read inside the lock: an older answer must not win.
+            answers, newest = read_pair_answers(metadata_repository)
+            write_answers(owner.store, answers)
+            if read_import_mark(owner.store, _PAIR_MARK) != newest:
+                write_import_mark(owner.store, _PAIR_MARK, newest)
+
+    if read_pair_answers(metadata_repository)[1]:
+        on_warehouse(transformation, "same_bookings.answers", write, write=True)
 
 
 def read_account_files(
@@ -266,6 +291,17 @@ def read_account_files(
     """What an import's kept file says beyond its transactions."""
     read_bank_references(service, transformation_service)
     read_own_number_payments(service, transformation_service)
+    read_same_booking_answers(service.metadata_repository, transformation_service)
+
+    def pair(owner: Any) -> None:
+        # Here, because it reads the transfers, which read this module.
+        from packages.domains.finance.pipelines.recount import recount_once
+
+        recount_once(owner.store)
+        # The references read just now say which files are bank exports.
+        recompute_transactions(owner.store, (), read_taken_back(owner.store))
+
+    on_warehouse(transformation_service, "same_bookings.pair", pair, write=True)
 
 
 def number_at(service: AccountTransactionService, run_id: str, row_number: int) -> str | None:

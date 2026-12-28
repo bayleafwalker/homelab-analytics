@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { BlockedByNotice } from "@/components/take-back";
 import { UploadDetectionWizard } from "@/components/upload-detection-wizard";
 import { getBlockingRun, getCurrentUser, getKnownAccounts, getSourceAssets } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 function errorCopy(error) {
   switch (error) {
@@ -98,7 +99,7 @@ function UploadCard({ eyebrow, title, action, description, takeBack = CANNOT_BE_
 export default async function UploadPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  if (user.role === "reader") {
+  if (roleOf(user) === "reader") {
     redirect("/");
   }
   const sourceAssets = await getSourceAssets({ includeArchived: true });

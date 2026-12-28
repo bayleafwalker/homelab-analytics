@@ -14,6 +14,7 @@ import {
   getServiceTokens,
   getTerminalCommands,
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 function noticeCopy(notice) {
   switch (notice) {
@@ -44,7 +45,7 @@ function errorCopy(error) {
 export default async function ControlPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/");
   }
 

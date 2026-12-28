@@ -81,6 +81,7 @@ test("each History link names its file", async () => {
     "next/link": { __esModule: true, default: Link },
     "@/components/almanac/shell": { AlmanacShell: ({ children }) => children },
     "@/lib/almanac/texts": load("lib/almanac/texts.js"),
+    "@/lib/role": require("../lib/role.js"),
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
       getOwnAccounts: async () => ({ questions: [], answers: [] }),

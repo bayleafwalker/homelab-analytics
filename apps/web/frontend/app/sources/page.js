@@ -7,6 +7,7 @@ import { SourceRowUpload, SourceUploadButton } from "@/components/source-row-upl
 import { getCurrentUser, getRuns, getSourceAssets, getSourceFreshness } from "@/lib/backend";
 import { optional } from "@/lib/optional";
 import { stalenessLabel, uploadAvailability } from "@/lib/source-rows";
+import { roleOf } from "@/lib/role";
 
 function formatDatasetLabel(datasetName) {
   return datasetName
@@ -16,7 +17,7 @@ function formatDatasetLabel(datasetName) {
 
 export default async function SourcesPage() {
   const user = await getCurrentUser();
-  if (user.role === "reader") {
+  if (roleOf(user) === "reader") {
     redirect("/");
   }
 

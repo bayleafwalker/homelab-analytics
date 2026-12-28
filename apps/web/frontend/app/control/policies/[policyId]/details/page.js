@@ -9,10 +9,11 @@ import {
   getHaPolicyEvaluation,
   getPolicyDefinitions,
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 export default async function PolicyDetailPage({ params }) {
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/");
   }
 

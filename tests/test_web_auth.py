@@ -833,7 +833,7 @@ def test_nextjs_frontend_exposes_parallel_retro_shell_and_terminal_boundary() ->
     assert "optionalPanelData(getAttentionItems(), [])" in retro_page_source
     assert "optionalPanelData(getRecentChanges(), [])" in retro_page_source
     assert "MODULE_ORDER" in retro_page_source
-    assert 'user.role === "admin"' in retro_page_source
+    assert 'roleOf(user) === "admin"' in retro_page_source
     assert 'href: "/retro/money"' in retro_page_source
     assert 'href: "/retro/utilities"' in retro_page_source
     assert 'href: "/retro/operations"' in retro_page_source
@@ -861,7 +861,7 @@ def test_nextjs_frontend_exposes_parallel_retro_shell_and_terminal_boundary() ->
     assert "Approval Queue" in retro_operations_source
     assert "Approve" in retro_operations_source
     assert "Dismiss" in retro_operations_source
-    assert 'const canManageApprovals = user.role === "admin";' in retro_operations_source
+    assert 'const canManageApprovals = roleOf(user) === "admin";' in retro_operations_source
     assert "approval-approved" in retro_operations_source
     assert "approval-dismissed" in retro_operations_source
     assert "/api/ha/actions/proposals/{action_id}/approve" in retro_approve_route
@@ -908,7 +908,7 @@ def test_nextjs_frontend_exposes_policy_authoring_surface() -> None:
 
     # Admin-only, like every other control surface.
     assert "getCurrentUser()" in policies_page
-    assert 'user.role !== "admin"' in policies_page
+    assert 'roleOf(user) !== "admin"' in policies_page
     assert 'redirect("/")' in policies_page
 
     # Data comes through the typed backend helpers, never raw transport.
@@ -1053,7 +1053,7 @@ def test_nextjs_frontend_retro_policy_view_mirrors_verdicts_without_authoring() 
     ).read_text()
     retro_shell = (FRONTEND_ROOT / "components" / "retro-shell.js").read_text()
 
-    assert 'user.role !== "admin"' in retro_policies
+    assert 'roleOf(user) !== "admin"' in retro_policies
     assert 'redirect("/retro")' in retro_policies
     assert "getPolicyDefinitions()" in retro_policies
     assert "getHaPolicyEvaluation()" in retro_policies
@@ -1078,7 +1078,7 @@ def test_retro_shell_mirrors_control_agents_read_only() -> None:
     retro_shell = (FRONTEND_ROOT / "components" / "retro-shell.js").read_text()
 
     # Same audience as /control/agents: operators and admins.
-    assert 'user.role !== "admin" && user.role !== "operator"' in retro_agents
+    assert 'roleOf(user) !== "admin" && roleOf(user) !== "operator"' in retro_agents
     assert 'redirect("/retro")' in retro_agents
     # Reads the same typed helpers as the classic page; no direct fetches.
     for helper in ("getActionProposals()", "getAgentPrincipals()", "getAgentToolCatalog()"):
@@ -1187,7 +1187,7 @@ def test_nextjs_frontend_exposes_battery_plan_outcome_and_decision_ledger() -> N
         assert marker in page
 
     # Only operators/admins see the decision forms; readers see history.
-    assert 'user.role === "operator" || user.role === "admin"' in page
+    assert 'roleOf(user) === "operator" || roleOf(user) === "admin"' in page
     assert "evidence_gaps_acknowledged" in ledger_ui
     assert "Recording a decision authorizes nothing" in ledger_ui
     # Commitment lifecycle and superseded evidence are rendered (HLA-K01/K02).
@@ -1231,7 +1231,7 @@ def test_nextjs_frontend_exposes_energy_contract_decision_page() -> None:
     assert "getDecisionSubjects(DECISION_KEY" in page
     assert "getDecisionRecords(DECISION_KEY)" in page
     assert "ReportingService(" not in page
-    assert 'user.role === "operator" || user.role === "admin"' in page
+    assert 'roleOf(user) === "operator" || roleOf(user) === "admin"' in page
     for marker in (
         "insufficient_evidence",
         "assessment.remediation",
@@ -1253,7 +1253,7 @@ def test_nextjs_frontend_exposes_agent_control_surface() -> None:
     backend = (FRONTEND_ROOT / "lib" / "backend.ts").read_text()
 
     # Admin-only, server-fetched through the shared backend helper (ADR 4.3).
-    assert 'user.role !== "admin"' in page
+    assert 'roleOf(user) !== "admin"' in page
     assert "'use client'" not in page and '"use client"' not in page
     for helper in (
         "getActionProposals(",

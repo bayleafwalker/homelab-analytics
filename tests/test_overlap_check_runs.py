@@ -45,7 +45,7 @@ def test_a_damaged_index_is_rebuilt(tmp_path: Path) -> None:
     index = tmp_path / "landing" / "account_transactions" / "booked-rows.json"
     index.write_bytes(b"{")
 
-    assert api.plain("upload", plain("2026-01-05")).status_code == 400
+    assert api.plain("upload", plain(same="Cafe Example Oy")).status_code == 409
 
 
 @pytest.mark.parametrize("kind", ["op", "plain"])

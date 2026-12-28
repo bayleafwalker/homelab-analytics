@@ -16,6 +16,7 @@ import {
   isPackAction,
   packPlanHref
 } from "@/lib/pack-lifecycle";
+import { roleOf } from "@/lib/role";
 
 import styles from "./packs.module.css";
 
@@ -461,7 +462,7 @@ function HistoryTable({ events }) {
 export default async function ControlPacksPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/");
   }
 

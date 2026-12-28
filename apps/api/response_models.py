@@ -279,6 +279,8 @@ class ImportChangeResultModel(BaseModel):
     message: str
     # False: recorded, and the figures follow on their own.
     figures_updated: bool
+    # Bookings that may be in two files; both count until somebody decides.
+    undecided: int = 0
 
 
 class ImportChangeMonthModel(BaseModel):
@@ -336,6 +338,148 @@ class ImportChangePreviewModel(BaseModel):
     # Accounts that leave the calendar with this change, and that come back.
     accounts_gone: list[str] = Field(default_factory=list)
     accounts_added: list[str] = Field(default_factory=list)
+
+
+class RecountedFileModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file_name: str
+
+
+class OverlapRowModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    booked_at: str
+    payee: str
+    amount: str
+    currency: str
+    file_name: str
+
+
+class OverlapQuestionModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row: OverlapRowModel
+    # What it may be the same as, nearest day first.
+    candidates: list[OverlapRowModel]
+    # The key of the likeliest one; only a proposal.
+    suggested: str | None = None
+    # The files show which rows are in both. If not, nothing is suggested: a person has to say.
+    certain: bool = False
+
+
+class OverlapPairModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row: OverlapRowModel
+    partner: OverlapRowModel
+    why: Literal["same_day", "same_day_near_end", "near_day", "answered"]
+
+
+class OverlapApartModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row: OverlapRowModel
+    others: list[OverlapRowModel]
+
+
+class OverlapModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file_name: str
+    # waiting: nothing of it counts yet. imported: it was, and counts now as another run.
+    state: Literal["waiting", "imported", "taken_back", "counts"]
+    imported_as: str | None = None
+    # Its bookings that are here already, and those that are in no other file.
+    already: int = 0
+    # Its bookings that may count twice now, until somebody decides.
+    undecided: int = 0
+    new: int = 0
+    questions: list[OverlapQuestionModel] = Field(default_factory=list)
+    pairs: list[OverlapPairModel] = Field(default_factory=list)
+    # Rows that somebody said are not the same as these others.
+    apart: list[OverlapApartModel] = Field(default_factory=list)
+
+
+class OverlapResultModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The import that counts now, or that still waits.
+    run_id: str
+    state: Literal["waiting", "counts"]
+    figures_updated: bool
+    # Bookings that may be in two files; both count until somebody decides.
+    undecided: int = 0
+
+
+class RecountedBookingModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    booked_at: str
+    account: str
+    payee: str
+    amount: str
+    currency: str
+    times_before: int
+    times_after: int
+    # The imports that have it.
+    files: list[RecountedFileModel]
+
+
+class RecountedMonthModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str
+    currency: str
+    income_before: str
+    income_after: str
+    expense_before: str
+    expense_after: str
+
+
+class RecountModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recount_id: str
+    made_at: str
+    bookings: list[RecountedBookingModel]
+    months: list[RecountedMonthModel]
+
+
+class RecountsModel(BaseModel):
+    """What an update of the app counts differently, until somebody has seen it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recounts: list[RecountModel]
+
+
+class OpenOverlapModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file_name: str
+    questions: int
+
+
+class WaitingFileModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file_name: str
+    bookings: int
+
+
+class OpenOverlapsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # These count, and some of their bookings perhaps twice.
+    files: list[OpenOverlapModel]
+    # Of these nothing counts until somebody decides.
+    waiting: list[WaitingFileModel]
 
 
 class OwnAccountTotalModel(BaseModel):

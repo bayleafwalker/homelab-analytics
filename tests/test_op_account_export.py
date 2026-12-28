@@ -11,11 +11,11 @@ from packages.domains.finance.pipelines import op_account_export as op
 from packages.domains.finance.pipelines.account_transaction_service import (
     ACCOUNT_TRANSACTION_CONTRACT,
     AccountTransactionService,
-    UploadRefused,
 )
 from packages.pipelines.transformation_facets import transactions as transactions_facet
 from packages.pipelines.transformation_service import TransformationService
 from packages.storage.run_metadata import RunMetadataRepository
+from tests.overlap_support import as_shared
 from tests.test_saved_uploads import Install, _facts
 
 SOURCE = (Path(__file__).parent / "fixtures" / "op_account_export_synthetic.csv").read_bytes()
@@ -92,7 +92,7 @@ def test_a_second_account_name_cannot_double_the_bookings(tmp_path: Path) -> Non
     assert _facts(install) == 6
 
 
-def test_rows_from_another_format_in_the_same_period_are_not_doubled(tmp_path: Path) -> None:
+def test_rows_from_another_format_in_the_same_period_count_once(tmp_path: Path) -> None:
     install = Install(tmp_path)
     client = install.client()
     plain = (
@@ -100,16 +100,17 @@ def test_rows_from_another_format_in_the_same_period_are_not_doubled(tmp_path: P
         f"2026-01-05,{ACCOUNT},Example Cafe,-12.50,EUR\n"
     ).encode()
     assert _import(client, plain).status_code == 201
-    response = _import(client, account_id=ACCOUNT)
-    assert response.status_code == 400
-    assert "1 bookings without a bank reference" in response.json()["detail"]
-    assert "starts after 2026-01-05" in response.json()["detail"]
-    assert _facts(install) == 1
-    # A period after the older rows, and another account, both import.
-    later = SOURCE.split(b"\n", 1)[0] + b"\n" + SOURCE.split(b"\n")[5] + b"\n"
-    assert _import(client, later, account_id=ACCOUNT).status_code == 201
+    # The export has the purchase twice, and one row can't show which one it is, if any.
+    held = _import(client, account_id=ACCOUNT)
+    assert held.status_code == 409
+    page = f"/runs/{held.json()['run']['run_id']}/overlap"
+    shared = as_shared(client.get(page).json())
+    answers = [{"row": row, "same_as": same} for row, same in shared.items()]
+    assert client.post(page, json={"answers": answers}).status_code == 200
+    counted = "SELECT COUNT(*) FROM fact_transaction_current"
+    assert install.warehouse.fetchall(counted) == [(5,)]
     assert _import(client, account_id="Savings").status_code == 400  # same reference
-    assert _facts(install) == 2
+    assert install.warehouse.fetchall(counted) == [(5,)]
 
 
 def test_rows_imported_under_another_dataset_count_too(tmp_path: Path) -> None:
@@ -118,7 +119,7 @@ def test_rows_imported_under_another_dataset_count_too(tmp_path: Path) -> None:
     )
     plain = (
         "booked_at,account_id,counterparty_name,amount,currency\n"
-        f"2026-01-05,{ACCOUNT},Example Cafe,-12.50,EUR\n"
+        f"2026-01-05,{ACCOUNT},Cafe Example Oy,-12.50,EUR\n"
     ).encode()
     service.landing_service.ingest_csv_bytes(
         source_bytes=plain,
@@ -126,8 +127,8 @@ def test_rows_imported_under_another_dataset_count_too(tmp_path: Path) -> None:
         source_name="configured",
         contract=replace(ACCOUNT_TRANSACTION_CONTRACT, dataset_name="other_bank"),
     )
-    with pytest.raises(UploadRefused, match="without a bank reference"):
-        service.ingest_bytes(source_bytes=SOURCE, file_name="export.csv", account_id=ACCOUNT)
+    run = service.ingest_bytes(source_bytes=SOURCE, file_name="export.csv", account_id=ACCOUNT)
+    assert [issue.code for issue in run.issues] == ["needs_answers"]
 
 
 def test_the_original_file_is_kept(tmp_path: Path) -> None:

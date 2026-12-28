@@ -632,6 +632,37 @@ th {
   background: rgba(255, 255, 255, 0.36);
 }
 
+/* A booking on the left, what it may be on the right. */
+.overlapQuestion {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: start;
+  margin: 0;
+  min-width: 0;
+}
+
+.overlapBooking {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Without JavaScript too: the single questions show once they are asked for. */
+form:not(:has(input[name="every"][value="each"]:checked)) .overlapOneByOne {
+  display: none;
+}
+
+.overlapSummary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .overlapQuestion {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .tokenReveal {
   display: grid;
   gap: 8px;

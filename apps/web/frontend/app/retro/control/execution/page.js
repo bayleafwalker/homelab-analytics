@@ -13,6 +13,7 @@ import {
   getSourceAssets,
   getSourceFreshness,
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 function noticeCopy(notice) {
   switch (notice) {
@@ -56,7 +57,7 @@ function isRetryableDispatch(record) {
 export default async function RetroControlExecutionPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/retro");
   }
 

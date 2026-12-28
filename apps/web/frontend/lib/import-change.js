@@ -32,6 +32,7 @@ export async function changeImport(request, runId, action) {
     return redirectTo(`${page}/changed?${result}`, { status: 303 });
   }
   const { blocked_by_run_id: blockedBy, blocked_reason: reason } = /** @type {any} */ (error || {});
+  if (reason === "needs_answers") return redirectTo(`${page}/overlap`, { status: 303 });
   if (reason === "unreadable" && !blockedBy) {
     return redirectTo(`${page}?error=file-unreadable`, { status: 303 });
   }

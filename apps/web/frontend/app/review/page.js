@@ -6,16 +6,21 @@ import {
   OwnAccountSection,
   ownAccountError,
 } from "@/components/own-accounts";
+import { OpenOverlaps } from "@/components/open-overlaps";
+import { RecountNotice } from "@/components/recount-notice";
 import { ResponsiveTable } from "@/components/responsive-table";
 import {
   getAttentionItems,
   getCategoryDimension,
   getCurrentUser,
+  getOpenOverlaps,
   getOwnAccounts,
   getRecentLargeTransactions,
+  getRecounts,
   getTransactionAnomalies,
   getUpcomingFixedCosts,
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 function CategoryForm({ row, categories }) {
   return (
@@ -37,7 +42,7 @@ function CategoryForm({ row, categories }) {
 export default async function ReviewPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  const [attentionItems, anomalies, largeTxs, upcomingCosts, categories, own] =
+  const [attentionItems, anomalies, largeTxs, upcomingCosts, categories, own, overlaps, recounts] =
     await Promise.all([
       getAttentionItems(),
       getTransactionAnomalies(),
@@ -45,8 +50,10 @@ export default async function ReviewPage(props) {
       getUpcomingFixedCosts(),
       getCategoryDimension(),
       getOwnAccounts(),
+      getOpenOverlaps(),
+      getRecounts(),
     ]);
-  const canAnswer = user.role !== "reader";
+  const canAnswer = roleOf(user) !== "reader";
   const ownError = ownAccountError(searchParams?.own_error);
 
   const notice = searchParams?.notice;
@@ -91,6 +98,8 @@ export default async function ReviewPage(props) {
           canAnswer={canAnswer}
           later={Boolean(searchParams?.later)}
         />
+        <RecountNotice recounts={recounts} canAnswer={canAnswer} />
+        <OpenOverlaps files={overlaps.files} waiting={overlaps.waiting} canAnswer={canAnswer} />
         <OwnAccountSection questions={own.questions} answers={own.answers} canAnswer={canAnswer} />
         <article className="panel section">
           <div className="sectionHeader">

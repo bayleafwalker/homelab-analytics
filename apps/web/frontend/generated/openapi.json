@@ -8200,6 +8200,11 @@
           },
           "run": {
             "$ref": "#/components/schemas/ImportStateModel"
+          },
+          "undecided": {
+            "default": 0,
+            "title": "Undecided",
+            "type": "integer"
           }
         },
         "required": [
@@ -9473,6 +9478,55 @@
         "title": "MorningBriefResponseModel",
         "type": "object"
       },
+      "OpenOverlapModel": {
+        "additionalProperties": false,
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_name",
+          "questions"
+        ],
+        "title": "OpenOverlapModel",
+        "type": "object"
+      },
+      "OpenOverlapsModel": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/OpenOverlapModel"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingFileModel"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "waiting"
+        ],
+        "title": "OpenOverlapsModel",
+        "type": "object"
+      },
       "OperatingBaselineResponse": {
         "properties": {
           "rows": {
@@ -9487,6 +9541,281 @@
           "rows"
         ],
         "title": "OperatingBaselineResponse",
+        "type": "object"
+      },
+      "OverlapAnswerRequest": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/SameBookingAnswer"
+            },
+            "maxItems": 20000,
+            "title": "Answers",
+            "type": "array"
+          },
+          "leave_out": {
+            "default": false,
+            "title": "Leave Out",
+            "type": "boolean"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "take_back": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20000,
+            "title": "Take Back",
+            "type": "array"
+          }
+        },
+        "title": "OverlapAnswerRequest",
+        "type": "object"
+      },
+      "OverlapApartModel": {
+        "additionalProperties": false,
+        "properties": {
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapRowModel"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "row": {
+            "$ref": "#/components/schemas/OverlapRowModel"
+          }
+        },
+        "required": [
+          "row",
+          "others"
+        ],
+        "title": "OverlapApartModel",
+        "type": "object"
+      },
+      "OverlapModel": {
+        "additionalProperties": false,
+        "properties": {
+          "already": {
+            "default": 0,
+            "title": "Already",
+            "type": "integer"
+          },
+          "apart": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapApartModel"
+            },
+            "title": "Apart",
+            "type": "array"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "imported_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported As"
+          },
+          "new": {
+            "default": 0,
+            "title": "New",
+            "type": "integer"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapPairModel"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapQuestionModel"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "imported",
+              "taken_back",
+              "counts"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "undecided": {
+            "default": 0,
+            "title": "Undecided",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_name",
+          "state"
+        ],
+        "title": "OverlapModel",
+        "type": "object"
+      },
+      "OverlapPairModel": {
+        "additionalProperties": false,
+        "properties": {
+          "partner": {
+            "$ref": "#/components/schemas/OverlapRowModel"
+          },
+          "row": {
+            "$ref": "#/components/schemas/OverlapRowModel"
+          },
+          "why": {
+            "enum": [
+              "same_day",
+              "same_day_near_end",
+              "near_day",
+              "answered"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "partner",
+          "why"
+        ],
+        "title": "OverlapPairModel",
+        "type": "object"
+      },
+      "OverlapQuestionModel": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapRowModel"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "certain": {
+            "default": false,
+            "title": "Certain",
+            "type": "boolean"
+          },
+          "row": {
+            "$ref": "#/components/schemas/OverlapRowModel"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested"
+          }
+        },
+        "required": [
+          "row",
+          "candidates"
+        ],
+        "title": "OverlapQuestionModel",
+        "type": "object"
+      },
+      "OverlapResultModel": {
+        "additionalProperties": false,
+        "properties": {
+          "figures_updated": {
+            "title": "Figures Updated",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "counts"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "undecided": {
+            "default": 0,
+            "title": "Undecided",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "state",
+          "figures_updated"
+        ],
+        "title": "OverlapResultModel",
+        "type": "object"
+      },
+      "OverlapRowModel": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "booked_at": {
+            "title": "Booked At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "booked_at",
+          "payee",
+          "amount",
+          "currency",
+          "file_name"
+        ],
+        "title": "OverlapRowModel",
         "type": "object"
       },
       "OwnAccountAnswerModel": {
@@ -12542,6 +12871,169 @@
         "title": "RecentSignificantChangeSnapshotRow",
         "type": "object"
       },
+      "RecountModel": {
+        "additionalProperties": false,
+        "properties": {
+          "bookings": {
+            "items": {
+              "$ref": "#/components/schemas/RecountedBookingModel"
+            },
+            "title": "Bookings",
+            "type": "array"
+          },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/RecountedMonthModel"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "recount_id": {
+            "title": "Recount Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recount_id",
+          "made_at",
+          "bookings",
+          "months"
+        ],
+        "title": "RecountModel",
+        "type": "object"
+      },
+      "RecountedBookingModel": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "booked_at": {
+            "title": "Booked At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RecountedFileModel"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string"
+          },
+          "times_after": {
+            "title": "Times After",
+            "type": "integer"
+          },
+          "times_before": {
+            "title": "Times Before",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "booked_at",
+          "account",
+          "payee",
+          "amount",
+          "currency",
+          "times_before",
+          "times_after",
+          "files"
+        ],
+        "title": "RecountedBookingModel",
+        "type": "object"
+      },
+      "RecountedFileModel": {
+        "additionalProperties": false,
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_name"
+        ],
+        "title": "RecountedFileModel",
+        "type": "object"
+      },
+      "RecountedMonthModel": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "expense_after": {
+            "title": "Expense After",
+            "type": "string"
+          },
+          "expense_before": {
+            "title": "Expense Before",
+            "type": "string"
+          },
+          "income_after": {
+            "title": "Income After",
+            "type": "string"
+          },
+          "income_before": {
+            "title": "Income Before",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "currency",
+          "income_before",
+          "income_after",
+          "expense_before",
+          "expense_after"
+        ],
+        "title": "RecountedMonthModel",
+        "type": "object"
+      },
+      "RecountsModel": {
+        "additionalProperties": false,
+        "description": "What an update of the app counts differently, until somebody has seen it.",
+        "properties": {
+          "recounts": {
+            "items": {
+              "$ref": "#/components/schemas/RecountModel"
+            },
+            "title": "Recounts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recounts"
+        ],
+        "title": "RecountsModel",
+        "type": "object"
+      },
       "RecurringCostBaselineResponse": {
         "properties": {
           "as_of": {
@@ -12974,6 +13466,33 @@
           "run"
         ],
         "title": "RunMutationResponseModel",
+        "type": "object"
+      },
+      "SameBookingAnswer": {
+        "properties": {
+          "row": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Row",
+            "type": "string"
+          },
+          "same_as": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same As"
+          }
+        },
+        "required": [
+          "row"
+        ],
+        "title": "SameBookingAnswer",
         "type": "object"
       },
       "Scales": {
@@ -15086,6 +15605,30 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WaitingFileModel": {
+        "additionalProperties": false,
+        "properties": {
+          "bookings": {
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_name",
+          "bookings"
+        ],
+        "title": "WaitingFileModel",
         "type": "object"
       },
       "WallboardDevicesModel": {
@@ -25688,6 +26231,75 @@
         "summary": "List Import Changes"
       }
     },
+    "/runs/overlaps": {
+      "get": {
+        "operationId": "list_open_overlaps_runs_overlaps_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenOverlapsModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Open Overlaps"
+      }
+    },
+    "/runs/recounts": {
+      "get": {
+        "description": "What an update counts differently, until somebody has seen it.",
+        "operationId": "list_recounts_runs_recounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecountsModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Recounts"
+      }
+    },
+    "/runs/recounts/{recount_id}/seen": {
+      "post": {
+        "operationId": "mark_recount_seen_runs_recounts__recount_id__seen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recount_id",
+            "required": true,
+            "schema": {
+              "title": "Recount Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Recount Seen"
+      }
+    },
     "/runs/{run_id}": {
       "get": {
         "operationId": "get_run_runs__run_id__get",
@@ -25820,6 +26432,92 @@
           }
         },
         "summary": "Bring Back Import"
+      }
+    },
+    "/runs/{run_id}/overlap": {
+      "get": {
+        "operationId": "show_overlap_runs__run_id__overlap_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverlapModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show Overlap"
+      },
+      "post": {
+        "operationId": "answer_overlap_runs__run_id__overlap_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverlapAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverlapResultModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Overlap"
       }
     },
     "/runs/{run_id}/retry": {

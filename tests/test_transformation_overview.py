@@ -267,6 +267,36 @@ class TestRecentSignificantChanges:
         count2 = refresh_recent_significant_changes(svc.store)
         assert count1 == count2
 
+    def test_two_equally_large_changes_always_give_the_same_row(
+        self, svc: TransformationService
+    ) -> None:
+        """Taking a file back and bringing it back could show the other one."""
+        table = "mart_spend_by_category_monthly"
+        shown = set()
+        for payees in (["Cafe", "Shop"], ["Shop", "Cafe"]) * 3:
+            svc.store.execute(f"DELETE FROM {table}")
+            for payee in payees:
+                for month, spent in (("2026-01", 10), ("2026-02", 30)):
+                    svc.store.insert_rows(
+                        table,
+                        [
+                            {
+                                "booking_month": month,
+                                "counterparty_name": payee,
+                                "currency": "EUR",
+                                "total_expense": spent,
+                                "transaction_count": 1,
+                            }
+                        ],
+                    )
+            refresh_recent_significant_changes(svc.store)
+            shown |= {
+                row["description"]
+                for row in get_recent_significant_changes(svc.store)
+                if row["change_type"] == "category_spend"
+            }
+        assert shown == {"Spend: Cafe"}
+
 
 # ---------------------------------------------------------------------------
 # current_operating_baseline

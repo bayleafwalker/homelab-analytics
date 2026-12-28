@@ -22,6 +22,7 @@ import {
   getUtilityCostTrend,
 } from "@/lib/backend";
 import { getWebRendererDiscovery } from "@/lib/renderer-discovery";
+import { roleOf } from "@/lib/role";
 
 const MODULE_META = {
   Overview: {
@@ -103,12 +104,12 @@ function buildLauncherModules(discovery, user) {
     descriptors: grouped.get(name) || []
   })).filter((module) => {
     if (module.name === "Control" || module.name === "Terminal") {
-      return user.role === "admin";
+      return roleOf(user) === "admin";
     }
     return Boolean(module.meta);
   });
 
-  if (user.role === "admin") {
+  if (roleOf(user) === "admin") {
     modules.forEach((module) => {
       if (module.name === "Control") {
         module.descriptors = [

@@ -25,6 +25,7 @@ import {
   getAffordabilityRatios,
   getAttentionItems,
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 function formatDatasetLabel(datasetName) {
   if (!datasetName) return "Unknown dataset";
@@ -61,7 +62,7 @@ export default async function IngestSummaryPage(props) {
   const publishedRelations = publicationAudit.filter(
     (r) => r.status === "published" || r.status === "refreshed"
   );
-  const canChange = user.role !== "reader";
+  const canChange = roleOf(user) !== "reader";
   const { questions: ownQuestions } = await getOwnAccounts();
   const blockedBy = await getBlockingRun(run.blocked_by_run_id);
   const countsNothing = Boolean(run.file_outcome?.counts_nothing);
@@ -86,7 +87,7 @@ export default async function IngestSummaryPage(props) {
       }
     >
       <section className="stack">
-        <AwaitingReportsNotice run={run} canRetry={user.role !== "reader"} />
+        <AwaitingReportsNotice run={run} canRetry={roleOf(user) !== "reader"} />
         <TakenBackNotice run={run} canChange={canChange} />
         <UnreadableFileNotice run={run} />
         <BlockedByNotice blockedBy={blockedBy} reason={run.blocked_reason} canChange={canChange} />

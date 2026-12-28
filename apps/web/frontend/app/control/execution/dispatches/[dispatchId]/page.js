@@ -9,6 +9,7 @@ import {
   getOperationalSummary,
   getScheduleDispatch
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 function noticeCopy(notice, retryOf) {
   switch (notice) {
@@ -42,7 +43,7 @@ export default async function DispatchDetailPage(props) {
   const searchParams = await props.searchParams;
   const params = await props.params;
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/");
   }
 

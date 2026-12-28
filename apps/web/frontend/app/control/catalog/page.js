@@ -32,6 +32,7 @@ import {
   formatRulesSpec,
   suggestVersionId
 } from "@/lib/config-spec";
+import { roleOf } from "@/lib/role";
 
 function noticeCopy(notice) {
   switch (notice) {
@@ -286,7 +287,7 @@ function resolveMappingDraft(columnMappings, cloneId) {
 export default async function ControlCatalogPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/");
   }
 

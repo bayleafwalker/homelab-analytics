@@ -21,6 +21,8 @@ from packages.domains.finance.pipelines.almanac_figures import (
 )
 from packages.domains.finance.pipelines.almanac_live import live_coverage, live_day_sums
 from packages.domains.finance.pipelines.own_numbers import answered_since, figures_seq
+from packages.domains.finance.pipelines.recount import recount, recount_once
+from packages.domains.finance.pipelines.same_bookings import plan_rekeying
 from packages.domains.finance.pipelines.scenario_service import get_latest_transaction_run_id
 from packages.domains.finance.pipelines.subscription_models import (
     MART_SUBSCRIPTION_SUMMARY_TABLE,
@@ -66,6 +68,8 @@ from packages.storage.run_metadata import IngestionRunRecord
 
 _WAREHOUSE = "warehouse"
 _PUBLISHED = "published"
+#: 1 from when pairs were worked in until the figures are published.
+_PAIRS_UNPUBLISHED = "same_bookings_unpublished"
 _ACCOUNT_PACKAGE = next(
     spec
     for spec in BUILTIN_TRANSFORMATION_PACKAGE_SPECS
@@ -174,6 +178,7 @@ def apply_import_changes(
 ) -> None:
     """Recompute rows and marts, as one transaction with the note that it is done."""
     with service.store.atomic():
+        recount_once(service.store)
         since = read_import_mark(service.store, _WAREHOUSE)
         upto = figures_seq(service.store, metadata_repository, state.seq)
         touched = _touched(metadata_repository, since)
@@ -190,8 +195,14 @@ def settle_import_changes(
     transformation_service: Any,
     reporting_service: ReportingService | None,
     metadata_repository: ChangeReader,
+    *,
+    publish_again: bool = False,
 ) -> bool:
-    """Bring all figures up to the change records; True if there was work."""
+    """Bring all figures up to the change records; True if there was work.
+
+    ``publish_again``: also when the marks say that all is done, because writing
+    the figures was stopped before it was known that nothing newer was lost.
+    """
 
     def apply(service: TransformationService) -> None:
         with service.store.atomic():
@@ -202,26 +213,43 @@ def settle_import_changes(
 
     target = import_state(metadata_repository).seq
     applied, published, _ = figures_version(transformation_service)
-    if min(applied, published) >= target:
+    if min(applied, published) >= target and not publish_again:
         return False
     if applied < target:
         on_warehouse(transformation_service, "import_changes.apply", apply, write=True)
-    # Another process may load or change something between reading rows here
-    # and writing them to the published store; the last one to write looks again.
-    for _ in range(5):
-        before = figures_version(transformation_service)
-        _publish(transformation_service, reporting_service, metadata_repository, since=published)
-        if figures_version(transformation_service) == before:
-            break
-    else:
-        raise RuntimeError("the figures kept changing while they were published")
+    shown = _publish_until_still(
+        transformation_service,
+        reporting_service,
+        metadata_repository,
+        since=None if publish_again else published,
+    )
 
     def finish(service: TransformationService) -> None:
-        if read_import_mark(service.store, _PUBLISHED) < before[0]:
-            write_import_mark(service.store, _PUBLISHED, before[0])
+        if read_import_mark(service.store, _PUBLISHED) < shown:
+            write_import_mark(service.store, _PUBLISHED, shown)
 
     on_warehouse(transformation_service, "import_changes.published", finish, write=True)
     return True
+
+
+def _publish_until_still(
+    transformation_service: Any,
+    reporting_service: ReportingService | None,
+    metadata_repository: ChangeReader,
+    *,
+    since: int | None,
+) -> int:
+    """Publish; returns the newest change that the figures now show.
+
+    Another process may load or change something between reading rows here and
+    writing them to the published store; the last one to write looks again.
+    """
+    for _ in range(5):
+        before = figures_version(transformation_service)
+        _publish(transformation_service, reporting_service, metadata_repository, since=since)
+        if figures_version(transformation_service) == before:
+            return before[0]
+    raise RuntimeError("the figures kept changing while they were published")
 
 
 def _publish(
@@ -279,6 +307,41 @@ def _emptied_snapshots(transformation_service: Any) -> list[str]:
     return [] if found[0][0] else [MART_SUBSCRIPTION_SUMMARY_TABLE]
 
 
+def settle_same_bookings(
+    transformation_service: Any,
+    reporting_service: ReportingService | None,
+    metadata_repository: ChangeReader,
+) -> None:
+    """Bring the figures up to pairs that no change record tells of.
+
+    Those of files loaded by an earlier release, or whose references could not
+    be read until now. What changes is kept as a note for a person to see.
+    """
+
+    def behind(service: TransformationService) -> bool:
+        return bool(
+            read_import_mark(service.store, _PAIRS_UNPUBLISHED)
+            or plan_rekeying(service.store).changed
+        )
+
+    def apply(service: TransformationService) -> None:
+        with service.store.atomic():
+            if recount(service.store):
+                service.refresh_publications(_computed_for(True, [])[1])
+                write_import_mark(service.store, _PAIRS_UNPUBLISHED, 1)
+
+    def finish(service: TransformationService) -> None:
+        write_import_mark(service.store, _PAIRS_UNPUBLISHED, 0)
+
+    if not on_warehouse(transformation_service, "same_bookings.compare", behind, write=False):
+        return
+    on_warehouse(transformation_service, "same_bookings.apply", apply, write=True)
+    _publish_until_still(
+        transformation_service, reporting_service, metadata_repository, since=None
+    )
+    on_warehouse(transformation_service, "same_bookings.published", finish, write=True)
+
+
 class _Undo(Exception):
     pass
 
@@ -303,14 +366,17 @@ def preview_import_change(
         store = service.store
         result: dict[str, Any] = {}
 
-        def rows() -> int:
+        def counted() -> set[str]:
+            found = store.fetchall(f"SELECT entity_key FROM {FACT_TRANSACTION_CURRENT_TABLE}")
+            return {str(row[0]) for row in found}
+
+        def keys() -> dict[str, tuple[str, str | None]]:
+            """Of every row: which transaction it is, and its file."""
             found = store.fetchall(
-                f"SELECT count(*) FROM {FACT_TRANSACTION_CURRENT_TABLE} WHERE entity_key IN ("
-                f"SELECT entity_key FROM {TRANSACTION_OBSERVATION_TABLE} "
-                f"JOIN {INGEST_BATCH_TABLE} b USING (batch_id) WHERE b.run_id = ?)",
-                [run_id],
+                f"SELECT observation_id, entity_key, run_id FROM {TRANSACTION_OBSERVATION_TABLE} "
+                f"JOIN {INGEST_BATCH_TABLE} USING (batch_id) WHERE entity_key IS NOT NULL"
             )
-            return int(found[0][0])
+            return {str(row[0]): (str(row[1]), row[2]) for row in found}
 
         def calendar() -> tuple[Household, dict[tuple[date, str], tuple[Any, Any]]]:
             return household_of(live_coverage(store), zone), live_day_sums(store)
@@ -318,10 +384,14 @@ def preview_import_change(
         with suppress(_Undo), store.atomic():
             taken_back = import_state(metadata_repository).taken_back
             after_change = taken_back - {run_id} if in_force else taken_back | {run_id}
-            rows_before = rows()
+            state_before = (keys(), counted())
             calendar_before = calendar()
             recompute_transactions(store, {run_id}, after_change)
-            rows_after = rows()
+            state_after = (keys(), counted())
+            with_file, without = (
+                (state_after, state_before) if in_force else (state_before, state_after)
+            )
+            rows, kept = _rows_of(run_id, with_file, without)
             nothing = (0, 0)
             (before, days_before), (after, days_after) = calendar_before, calendar()
             names = before.names | after.names
@@ -341,14 +411,28 @@ def preview_import_change(
                     if days_before.get((day, currency), nothing)
                     != days_after.get((day, currency), nothing)
                 ],
-                "rows_changed": abs(rows_after - rows_before),
-                "rows_unchanged": min(rows_after, rows_before),
+                "rows_changed": rows - kept,
+                "rows_unchanged": kept,
                 "months": _changed_months(before, days_before, after, days_after, today),
             }
             raise _Undo
         return result
 
     return on_warehouse(transformation_service, "import_changes.preview", measure, write=True)
+
+
+_Rows = tuple[dict[str, tuple[str, str | None]], set[str]]
+
+
+def _rows_of(run_id: str, with_file: _Rows, without: _Rows) -> tuple[int, int]:
+    """How many bookings the file has, and how many of them count without it.
+
+    A booking that another file has too can go by another key there.
+    """
+    keys, counted = with_file
+    own = {key for key, run in keys.values() if run == run_id} & counted
+    still = {key for row, (key, _) in keys.items() if without[0][row][0] in without[1]}
+    return len(own), len(own & still)
 
 
 _DaySums = dict[tuple[date, str], tuple[Any, Any]]

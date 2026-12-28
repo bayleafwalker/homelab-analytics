@@ -51,10 +51,15 @@ const { default: ReviewPage } = compile("app/review/page.js", {
     OwnAccountSection: () => null,
     ownAccountError: () => "",
   },
+  "@/components/open-overlaps": { OpenOverlaps: () => null },
+  "@/components/recount-notice": { RecountNotice: () => null },
   "@/components/responsive-table": compile("components/responsive-table.js", {
     "@/components/table-fold": compile("components/table-fold.js", {}),
   }),
+  "@/lib/role": require("../lib/role.js"),
   "@/lib/backend": {
+    getOpenOverlaps: rows({ files: [], waiting: [] }),
+    getRecounts: rows([]),
     getOwnAccounts: rows({ questions: [], answers: [] }),
     getCurrentUser: rows({}),
     getAttentionItems: rows([]),

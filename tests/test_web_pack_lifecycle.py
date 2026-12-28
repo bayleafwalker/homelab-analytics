@@ -17,7 +17,7 @@ def test_packs_page_is_admin_only_server_component_through_backend_helpers() -> 
     page = _read(PACKS_ROOT / "page.js")
     backend = _read(FRONTEND_ROOT / "lib" / "backend.ts")
 
-    assert 'user.role !== "admin"' in page
+    assert 'roleOf(user) !== "admin"' in page
     assert "'use client'" not in page and '"use client"' not in page
     assert "fetch(" not in page
     for helper in ("getPackCatalog(", "getPackHistory(", "getPackChangePlan("):

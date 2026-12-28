@@ -17,7 +17,7 @@ from starlette.datastructures import UploadFile
 from apps.api.models import ConfiguredCsvIngestRequest
 from packages.domains.finance.pipelines.account_transaction_service import AccountTransactionService
 from packages.domains.finance.pipelines.cashflow_analytics import MonthlyCashflowSummary
-from packages.pipelines.account_overlap import blocked_reason
+from packages.pipelines.account_overlap import NEEDS_ANSWERS, blocked_reason
 from packages.pipelines.file_format import normalize_to_csv_bytes
 from packages.pipelines.promotion import PromotionResult, promote_run
 from packages.pipelines.reporting_service import (
@@ -60,7 +60,7 @@ def build_run_response(
     blocked_by_run_id: str | None = None,
 ) -> JSONResponse:
     observe_ingest_run(run)
-    if any(issue.code == "duplicate_file" for issue in run.issues):
+    if any(issue.code in ("duplicate_file", NEEDS_ANSWERS) for issue in run.issues):
         status_code = 409
     elif run.passed:
         status_code = 201
@@ -69,6 +69,7 @@ def build_run_response(
     body: dict[str, Any] = {"run": serialize_run(run)}
     if blocked_by_run_id is not None:
         body["run"]["blocked_by_run_id"] = blocked_by_run_id
+    if blocked_by_run_id is not None or blocked_reason(run) is not None:
         body["run"]["blocked_reason"] = blocked_reason(run)
     if promotion is not None:
         body["promotion"] = serialize_promotion(promotion)
@@ -160,7 +161,8 @@ def observe_ingest_run(run: IngestionRunRecord) -> None:
         1,
         help_text="Total ingestion runs observed by the API.",
     )
-    if not run.passed:
+    # A held file is not a failed one: it waits for a person.
+    if not run.passed and blocked_reason(run) != NEEDS_ANSWERS:
         metrics_registry.inc(
             "ingestion_failures_total",
             1,

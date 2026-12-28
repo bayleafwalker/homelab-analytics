@@ -97,6 +97,16 @@ FILES |= {
         "Example Power,Example Energy,electricity,energy,per_kwh,0.0520,EUR,kWh,2026-01-01,\n"
     ).encode(),
 }
+#: The same days of "Current" in a plain file: one booking the same, one with
+#: another payee, one a day earlier, and one that only this file has.
+PLAIN = (
+    b"booked_at,account_id,counterparty_name,amount,currency,description\n"
+    b"2026-01-02,Current,Example Employer,2500.00,EUR,\n"
+    b"2026-01-05,Current,CAFE EXAMPLE OY,-12.50,EUR,\n"
+    b"2026-01-09,Current,Example Holder,-300.00,EUR,\n"
+    b"2026-01-20,Current,Example Kiosk,-3.70,EUR,\n"
+    b"2026-02-10,Current,Example Card Company,-9.00,EUR,\n"
+)
 OTHER_KINDS = ("budgets", "loan-repayments", "subscriptions", "contract-prices")
 #: Repeats a row of the first budget file with another amount.
 LATER_BUDGET = (BUDGET_HEADER + "Food,groceries,monthly,450.00,EUR,2026-02,\n").encode()
@@ -203,6 +213,35 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         assert figures() != state["figures"], "the later budget does not count"
         change(later, "take-back")
         same(state["figures"], figures(), "a later budget loaded and undone")
+        # A plain file of the same days: asked about, then each booking counts once.
+        waiting = upload("Current", PLAIN, expected=409)
+        same(state["figures"], figures(), "a file that waits for an answer")
+        _, shown = call("GET", f"/runs/{waiting}/overlap")
+        # The bank has the cafe twice on that day: nothing is suggested then, and a
+        # person says that it is one of them.
+        answers = [
+            {
+                "row": q["row"]["key"],
+                "same_as": q["suggested"] if q["certain"] else q["candidates"][0]["key"],
+            }
+            for q in shown["questions"]
+        ]
+        assert answers, shown
+        status, answer = call(
+            "POST", f"/runs/{waiting}/overlap", json.dumps({"answers": answers}).encode()
+        )
+        assert status == 200 and answer["state"] == "counts", (status, answer)
+        state["plain"] = answer["run_id"]
+        state["with_plain"] = figures()
+        spent = [
+            sum(float(row["expense"]) for row in found["/reports/monthly-cashflow"]["rows"])
+            for found in (state["figures"], state["with_plain"])
+        ]
+        assert abs(spent[1] - spent[0] - 3.7) < 0.001, spent
+        for run_id in (state["runs"]["Current"], state["plain"]):
+            change(run_id, "take-back")
+            change(run_id, "bring-back")
+            same(state["with_plain"], figures(), "one of two files of the same days undone")
         # Say that the card is one's own: its payment no longer counts twice.
         _, own = call("GET", "/own-accounts")
         (question,) = own["questions"]
@@ -214,7 +253,7 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         assert status == 200 and answer["figures_updated"], (status, answer)
         state["answer"] = answer["answer_id"]
         state["own_card"] = figures()
-        assert state["own_card"] != state["figures"], "the card payment still counts twice"
+        assert state["own_card"] != state["with_plain"], "the card payment still counts twice"
         # Leave one out, for the release before this one to read.
         change(state["runs"]["Card"], "take-back")
         state["without_card"] = figures()
@@ -237,7 +276,9 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         same(state["own_card"], figures(), "everything back as it was")
         status, answer = call("POST", f"/own-accounts/{state['answer']}/take-back", b"{}")
         assert status == 200 and answer["figures_updated"], (status, answer)
-        same(state["figures"], figures(), "the answer about the card undone")
+        same(state["with_plain"], figures(), "the answer about the card undone")
+        change(state["plain"], "take-back")
+        same(state["figures"], figures(), "the plain file of the same days undone")
     else:
         raise SystemExit(f"unknown step {name}")
 

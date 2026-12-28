@@ -4,10 +4,11 @@ import { redirect } from "next/navigation";
 import { RetroTerminalPanel } from "@/components/retro-terminal-panel";
 import { RetroShell } from "@/components/retro-shell";
 import { getCurrentUser, getOperationalSummary, getTerminalCommands } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 export default async function RetroTerminalPage() {
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/retro");
   }
 

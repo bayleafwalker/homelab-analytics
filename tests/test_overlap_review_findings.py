@@ -20,7 +20,7 @@ from tests.test_overlapping_file_kinds import (
     ASSET_ID,
     SOURCE,
     Api,
-    assert_refused,
+    assert_held,
     op_export,
     plain,
 )
@@ -34,6 +34,13 @@ def _xlsx(source: bytes) -> bytes:
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+def assert_refused(api: Api, send) -> None:
+    before = api.state()
+    response = send()
+    assert 400 <= response.status_code < 500, response.text
+    assert api.state() == before
 
 
 def _send(api: Api, route: str, name: str, source: bytes):
@@ -159,14 +166,15 @@ def test_a_plain_file_with_its_own_references_is_still_plain(
 ) -> None:
     api = Api(tmp_path / "op-first")
     assert api.op().status_code == 201
-    source = _with_refs(ACCOUNT, ("2026-01-02", "own-1"), ("2026-01-15", "own-2"))
+    source = plain(same="Example Cafe").replace(b"description", b"provider_transaction_ref")
     if route == "direct":  # The configured contract has no reference column.
-        assert_refused(api, lambda: _send(api, route, "p.csv", source))
+        # Its reference is of another kind than the bank's: nobody knows but the person.
+        assert_held(api, lambda: _send(api, route, "p.csv", source))
         api = Api(tmp_path / "plain-first")
         assert _send(api, route, "p.csv", source).status_code == 201
-        assert_refused(api, api.op)
-    else:
-        assert_refused(api, lambda: _send(api, route, "p.csv", source))
+        assert_held(api, api.op)
+    else:  # The bank has the purchase twice, this short file once.
+        assert_held(api, lambda: _send(api, route, "p.csv", source))
 
 
 @pytest.mark.parametrize("first", ["plain", "op"])
@@ -195,7 +203,7 @@ def test_a_wrong_shaped_index_is_rebuilt(tmp_path: Path, damaged: bytes) -> None
     assert _send(api, "direct", "p.csv", plain("2026-02-01")).status_code == 201
     index = tmp_path / "landing" / "account_transactions" / "booked-rows.json"
     index.write_bytes(damaged.replace(b"RUN", json.dumps(run_id).encode()))
-    assert_refused(api, lambda: _send(api, "direct", "p.csv", plain("2026-01-05")))
+    assert_refused(api, lambda: _send(api, "direct", "q.csv", plain(same="Cafe Oy")))
 
 
 def _upload(root: str, kind: str, start, results) -> None:
@@ -215,7 +223,7 @@ def _upload(root: str, kind: str, start, results) -> None:
     start.wait()
     try:
         run = service.ingest_bytes(
-            source_bytes=SOURCE if kind == "op" else plain("2026-01-05"),
+            source_bytes=SOURCE if kind == "op" else plain(same="Cafe Oy"),
             file_name=f"{kind}.csv",
             account_id=ACCOUNT if kind == "op" else None,
         )

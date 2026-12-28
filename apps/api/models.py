@@ -195,6 +195,23 @@ class OwnAccountAnswerRequest(BaseModel):
     request_id: str | None = Field(default=None, min_length=1, max_length=100)
 
 
+class SameBookingAnswer(BaseModel):
+    #: The key of a row that was asked about.
+    row: str = Field(min_length=1, max_length=64)
+    #: The key of the booking it is; none: it is another one.
+    same_as: str | None = Field(default=None, max_length=64)
+
+
+class OverlapAnswerRequest(BaseModel):
+    answers: list[SameBookingAnswer] = Field(default_factory=list, max_length=20_000)
+    #: Rows whose earlier answer is taken back instead.
+    take_back: list[str] = Field(default_factory=list, max_length=20_000)
+    #: Import nothing of a waiting file, and stop asking about it.
+    leave_out: bool = False
+    #: The same id sent again changes nothing more.
+    request_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+
 class ImportChangeRequest(BaseModel):
     #: The same id sent again changes nothing more.
     request_id: str | None = Field(default=None, min_length=1, max_length=100)

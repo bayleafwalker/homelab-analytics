@@ -254,8 +254,15 @@ const en = {
   hatched: (n, leave) => `Hatched: what would ${leave ? "leave" : "return"} on ${n} ${n === 1 ? "day" : "days"}.`,
   hatchedKey: "From this file",
   leaveIt: "Leave as it is",
+  decideShared: "Look at the shared bookings",
   takenBackTitle: "Taken back",
   broughtBackTitle: "Brought back",
+  waiting: (files, n) =>
+    `${files === 1 ? "A file is" : `${files} files are`} waiting for you: ${files === 1 ? "its" : "their"} ${n === 1 ? "1 booking doesn't" : `${n} bookings don't`} count yet.`,
+  recounted: (n) => `Since an update, ${n === 1 ? "1 booking counts" : `${n} bookings count`} differently.`,
+  seeWhy: "See which and why",
+  undecided: (n) => `${n === 1 ? "1 booking is" : `${n} bookings are`} perhaps in two files and may count twice.`,
+  decide: "Decide",
   noLonger: (file) => `${file} no longer counts anywhere.`,
   again: (file) => `${file} counts again.`,
   follows: "The figures will follow in a moment.",
@@ -447,7 +454,9 @@ const fi = {
   changedLine: (label, now, before) => `${label}: nyt ${now}, aiemmin ${before}.`,
   price: (value) => priceList("fi-FI", value),
   refusal: (reason, blockedByRunId) =>
-    reason === "unreadable"
+    reason === "needs_answers"
+      ? "Mitään ei muutettu: osa tapahtumista voi olla jo toisessa tiedostossa. Kerro ensin, mitkä ovat samoja."
+      : reason === "unreadable"
       ? blockedByRunId
         ? "Mitään ei muutettu: aiemman tuonnin tallennettua tiedostoa ei voi lukea, joten ei voida tietää, laskettaisiinko tapahtumia kahdesti."
         : "Mitään ei muutettu: tämän tuonnin tallennettua tiedostoa ei voi lukea."
@@ -535,8 +544,17 @@ const fi = {
   hatched: (n, leave) => `Viivoitettu: mitä ${leave ? "poistuisi" : "palaisi"} ${n} päivältä.`,
   hatchedKey: "Tästä tiedostosta",
   leaveIt: "Jätä ennalleen",
+  decideShared: "Katso yhteiset tapahtumat",
   takenBackTitle: "Tuonti peruttu",
   broughtBackTitle: "Palautettu",
+  waiting: (files, n) =>
+    files === 1
+      ? `Tiedosto odottaa sinua: sen ${n} ${n === 1 ? "tapahtuma ei ole" : "tapahtumaa eivät ole"} vielä mukana.`
+      : `${files} tiedostoa odottaa sinua: niiden ${n} tapahtumaa eivät ole vielä mukana.`,
+  recounted: (n) => (n === 1 ? "1 tapahtuma lasketaan päivityksen jälkeen eri tavalla." : `${n} tapahtumaa lasketaan päivityksen jälkeen eri tavalla.`),
+  seeWhy: "Katso mitkä ja miksi",
+  undecided: (n) => (n === 1 ? "1 tapahtuma on ehkä kahdessa tiedostossa ja voi olla laskettu kahdesti." : `${n} tapahtumaa on ehkä kahdessa tiedostossa ja voi olla laskettu kahdesti.`),
+  decide: "Ratkaise",
   noLonger: (file) => `${file} ei ole enää mukana missään.`,
   again: (file) => `${file} on taas mukana.`,
   follows: "Luvut päivittyvät hetken kuluttua.",

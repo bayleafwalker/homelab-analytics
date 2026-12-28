@@ -104,6 +104,13 @@ export function buildUploadOutcome(response, payload, failureCode) {
       qualification: promotionQualification(payload.promotion)
     };
   }
+  if (run && feedback.blockedReason === "needs_answers") {
+    return {
+      ...result,
+      outcome: "held",
+      message: "This file shares bookings with others. Nothing is imported until you have looked at them."
+    };
+  }
   if (run && feedback.issues.some((issue) => issue.code === "duplicate_file")) {
     return {
       ...result,
@@ -189,6 +196,9 @@ export async function proxyUploadRequest(
     payload = await response.json();
   } catch {
     payload = null;
+  }
+  if (payload?.run?.run_id && payload.run.blocked_reason === "needs_answers") {
+    return redirectTo(`/runs/${payload.run.run_id}/overlap`, { status: 303 });
   }
   if (!response.ok || !payload?.run?.run_id) {
     const query = new URLSearchParams({ error: failureCode });

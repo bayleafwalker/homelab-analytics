@@ -12,6 +12,7 @@ const DEFAULT_MESSAGES = {
   landed: "The file landed.",
   empty: "The file has no data rows.",
   rejected: "The file was rejected. Nothing was added to reporting.",
+  held: "This file shares bookings with others. Nothing is imported until you have looked at them.",
   duplicate: "This file was already ingested, so it was not loaded again.",
   refused: "The API refused the upload. Nothing was ingested.",
   unconfirmed: UNKNOWN_OUTCOME_MESSAGE
@@ -58,7 +59,9 @@ export function normalizeUploadOutcome(payload) {
     issues: Array.isArray(payload?.issues) ? payload.issues : [],
     blocked_by_run_id:
       typeof payload?.blocked_by_run_id === "string" ? payload.blocked_by_run_id : null,
-    blocked_reason: payload?.blocked_reason === "unreadable" ? "unreadable" : null
+    blocked_reason: ["unreadable", "needs_answers"].includes(payload?.blocked_reason)
+      ? payload.blocked_reason
+      : null
   };
 }
 

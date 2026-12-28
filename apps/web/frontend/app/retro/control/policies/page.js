@@ -9,6 +9,7 @@ import {
   getHaPolicyEvaluation,
   getPolicyDefinitions
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 /**
  * Retro policy view — read-only by design.
@@ -21,7 +22,7 @@ import {
  */
 export default async function RetroControlPoliciesPage() {
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/retro");
   }
 

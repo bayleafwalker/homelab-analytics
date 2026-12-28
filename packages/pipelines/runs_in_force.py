@@ -18,6 +18,10 @@ from packages.storage.run_metadata import IngestionRunRecord, RunMetadataStore
 IMPORT = "import"
 #: An answer about a recipient's number; see ``own_numbers``.
 OWN_ACCOUNT = "own_account"
+#: An answer about whether two files' rows are one booking; see ``same_bookings``.
+SAME_BOOKING = "same_booking"
+#: The answers that change what the figures count.
+ANSWERS = (OWN_ACCOUNT, SAME_BOOKING)
 
 
 class ChangeReader(Protocol):
@@ -56,8 +60,9 @@ def import_state(metadata_repository: ChangeReader) -> ImportState:
         # The record an import starts with changes nothing.
         if record.prior_seq or not is_in_force(record):
             seq = record.seq
-    for record in metadata_repository.list_changes(OWN_ACCOUNT):
-        seq = max(seq, record.seq)
+    for kind in ANSWERS:
+        for record in metadata_repository.list_changes(kind):
+            seq = max(seq, record.seq)
     return ImportState(
         seq, frozenset(run_id for run_id, record in newest.items() if not is_in_force(record))
     )

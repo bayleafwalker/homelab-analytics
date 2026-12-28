@@ -196,6 +196,7 @@ test("policy details identify the evaluated input and tolerate absent freshness"
     },
     "@/components/control-nav": { ControlNav: () => null },
     "@/components/policy-rule-summary": { PolicyRuleSummary: () => null },
+    "@/lib/role": require("../lib/role.js"),
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
       getPolicyDefinitions: async () => [{

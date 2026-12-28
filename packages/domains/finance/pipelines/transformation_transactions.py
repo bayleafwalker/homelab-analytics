@@ -18,6 +18,7 @@ from packages.domains.finance.pipelines.own_account_transfers import (
 )
 from packages.domains.finance.pipelines.own_number_links import pair_number_payments
 from packages.domains.finance.pipelines.reconciliation import ensure_entity_storage
+from packages.domains.finance.pipelines.same_bookings import ensure_same_booking_storage
 from packages.domains.finance.pipelines.transaction_models import (
     BANK_TRANSACTION_IDENTITY_STRATEGY,
     CURRENT_DIM_COUNTERPARTY_VIEW,
@@ -44,6 +45,8 @@ from packages.domains.finance.pipelines.transaction_models import (
     MART_SPEND_BY_WEEKDAY_HOUR_TABLE,
     MART_TRANSACTION_ANOMALIES_CURRENT_COLUMNS,
     MART_TRANSACTION_ANOMALIES_CURRENT_TABLE,
+    RECOUNT_COLUMNS,
+    RECOUNT_TABLE,
     TRANSACTION_OBSERVATION_COLUMNS,
     TRANSACTION_OBSERVATION_TABLE,
     TRANSFORMATION_AUDIT_COLUMNS,
@@ -101,6 +104,8 @@ def ensure_transaction_storage(store: DuckDBStore) -> None:
         MART_SPEND_BY_WEEKDAY_HOUR_COLUMNS,
     )
     ensure_bank_reference_storage(store)
+    ensure_same_booking_storage(store)
+    store.ensure_table(RECOUNT_TABLE, RECOUNT_COLUMNS)
     ensure_own_account_transfer_storage(store)
     ensure_almanac_storage(store)
     store.ensure_table(TRANSFORMATION_AUDIT_TABLE, TRANSFORMATION_AUDIT_COLUMNS)

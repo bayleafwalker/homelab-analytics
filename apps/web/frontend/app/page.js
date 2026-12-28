@@ -7,6 +7,7 @@ import { DayKeys } from "@/components/almanac/day-keys";
 import { DayPanel } from "@/components/almanac/day-panel";
 import { Months } from "@/components/almanac/months";
 import { Questions } from "@/components/almanac/questions";
+import { ToLookAt } from "@/components/almanac/to-look-at";
 import { AlmanacShell } from "@/components/almanac/shell";
 import { StatePanel } from "@/components/state-panel";
 import { knownBetween, lastOfMonth, shiftMonth } from "@/lib/almanac/model";
@@ -16,7 +17,9 @@ import {
   getAlmanacMonth,
   getCurrentUser,
   getImportHistory,
-  getOwnAccounts
+  getOpenOverlaps,
+  getOwnAccounts,
+  getRecounts
 } from "@/lib/backend";
 import { hasRequiredRole } from "@/lib/nav-model";
 
@@ -137,7 +140,12 @@ export default async function NowPage(props) {
   if (searchParams?.asof) redirect(`/overview?asof=${encodeURIComponent(searchParams.asof)}`);
   const { t, href } = textsFor(searchParams);
   const user = await getCurrentUser();
-  const [read, own] = await Promise.all([monthView(searchParams?.month), getOwnAccounts()]);
+  const [read, own, overlaps, recounts] = await Promise.all([
+    monthView(searchParams?.month),
+    getOwnAccounts(),
+    getOpenOverlaps(),
+    getRecounts()
+  ]);
   const shell = { user, t, href, currentPath: "/" };
   const unread = (failed) => (
     <AlmanacShell {...shell} title={t.calendarTitle} eyebrow={t.shell?.sections.Today || "Today"}>
@@ -199,6 +207,7 @@ export default async function NowPage(props) {
 
   return (
     <AlmanacShell {...shell} {...titlesOf(t, view)}>
+      <ToLookAt t={t} recounts={recounts} overlaps={overlaps} />
       <Heading t={t} view={view} currency={currency} />
       <section className="almanacColumns almanacCalendar">
         <article className="panel section">

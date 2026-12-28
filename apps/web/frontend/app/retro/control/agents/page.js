@@ -9,6 +9,7 @@ import {
   getAgentToolCatalog,
   getCurrentUser
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 /**
  * Retro agents view — a read-only mirror of /control/agents.
@@ -35,7 +36,7 @@ function resolverLine(proposal) {
 export default async function RetroControlAgentsPage() {
   const user = await getCurrentUser();
   // Same audience as the classic page: operators and admins.
-  if (user.role !== "admin" && user.role !== "operator") {
+  if (roleOf(user) !== "admin" && roleOf(user) !== "operator") {
     redirect("/retro");
   }
 

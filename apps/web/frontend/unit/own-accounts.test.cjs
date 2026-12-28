@@ -117,6 +117,7 @@ test("History shows each change, and offers a change on the newest only", async 
     "next/link": { __esModule: true, default: Link },
     "@/components/almanac/shell": { AlmanacShell: ({ children }) => children },
     "@/lib/almanac/texts": load("lib/almanac/texts.js"),
+    "@/lib/role": require("../lib/role.js"),
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
       getImportHistory: async () => ({

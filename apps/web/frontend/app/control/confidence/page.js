@@ -7,6 +7,7 @@ import { Pill } from "@/components/pill";
 import { ResponsiveTable } from "@/components/responsive-table";
 import { StatePanel } from "@/components/state-panel";
 import { getCurrentUser, getPublicationConfidence } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 // Server component (ADR web-surface-shell-decision §4.3). The previous client
 // version fetched /auth/me and /api/control/confidence from the browser; in
@@ -53,7 +54,7 @@ function isRedirect(error) {
 export default async function ConfidencePage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  if (!user || user.role === "reader") {
+  if (!user || roleOf(user) === "reader") {
     redirect("/");
   }
 

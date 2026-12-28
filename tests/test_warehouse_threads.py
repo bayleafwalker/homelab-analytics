@@ -340,6 +340,9 @@ class _Retry(api_changes.ImportChanges):
         finally:
             self.at_once -= 1
 
+    def _finish_answered(self) -> None:
+        """There are no files here."""
+
     def finished(self) -> bool:
         deadline = time.monotonic() + 10
         while self._thread is not None and time.monotonic() < deadline:

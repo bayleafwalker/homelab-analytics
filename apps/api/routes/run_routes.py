@@ -9,11 +9,16 @@ from fastapi.responses import JSONResponse
 
 from apps.api.auth_runtime import NOT_SIGNED_IN
 from apps.api.import_changes import ImportChanges
-from apps.api.models import ImportChangeRequest
+from apps.api.models import ImportChangeRequest, OverlapAnswerRequest
+from apps.api.overlapping_files import OverlappingFiles
 from apps.api.response_models import (
     ImportChangePreviewModel,
     ImportChangeResultModel,
     ImportHistoryModel,
+    OpenOverlapsModel,
+    OverlapModel,
+    OverlapResultModel,
+    RecountsModel,
     RunMutationResponseModel,
 )
 from apps.api.routes.action_proposal_routes import request_actor
@@ -29,7 +34,7 @@ from packages.pipelines.account_overlap import blocked_reason, own_file_refusal
 from packages.pipelines.configured_csv_ingestion import ConfiguredCsvIngestionService
 from packages.pipelines.promotion import PromotionResult
 from packages.pipelines.promotion_registry import PromotionHandlerRegistry
-from packages.pipelines.run_context import merge_run_context
+from packages.pipelines.run_context import RunControlContext, merge_run_context
 from packages.pipelines.runs_in_force import taken_back_run_ids
 from packages.pipelines.stored_files import read_whole_upload
 from packages.pipelines.transformation_service import TransformationService
@@ -139,6 +144,116 @@ def register_run_routes(
     async def preview_bring_back(run_id: str) -> dict[str, Any]:
         return import_changes.preview(run_id, in_force=True)
 
+    def land_again(
+        original_run: IngestionRunRecord,
+        retry_kind: str,
+        source_bytes: bytes,
+        retry_context: RunControlContext,
+        account_id: str | None = None,
+    ) -> tuple[IngestionRunRecord, PromotionResult | None]:
+        # Source asset validation for configured_csv stays in the route (raises HTTPException).
+        source_asset = None
+        if retry_kind == "configured_csv":
+            if (
+                retry_context.source_system_id is None
+                or retry_context.dataset_contract_id is None
+                or retry_context.column_mapping_id is None
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Configured retry is missing required binding context.",
+                )
+            if retry_context.source_asset_id is not None:
+                source_asset = resolved_config_repository.get_source_asset(retry_context.source_asset_id)
+                if source_asset.archived:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Source asset is archived: {source_asset.source_asset_id}",
+                    )
+                if not source_asset.enabled:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Source asset is disabled: {source_asset.source_asset_id}",
+                    )
+
+        return retry_ingest_run(
+            original_run,
+            retry_kind,
+            source_bytes,
+            retry_context,
+            service=service,
+            configured_ingestion_service=configured_ingestion_service,
+            subscription_service=subscription_service,
+            contract_price_service=contract_price_service,
+            budget_service=budget_service,
+            loan_service=loan_service,
+            config_repository=resolved_config_repository,
+            source_asset=source_asset,
+            transformation_service=transformation_service,
+            registry=registry,
+            promotion_handler_registry=promotion_handler_registry,
+            publish_reporting=publish_reporting,
+            account_id=account_id,
+        )
+
+    def land_held_file(run: IngestionRunRecord, account_id: str | None) -> IngestionRunRecord:
+        """Import a file that waited for answers; it is an import of its own."""
+        _, context = load_run_manifest_and_context(run)
+        recovery = build_run_recovery(run, context)
+        if not recovery["retry_supported"]:
+            raise HTTPException(
+                status_code=400,
+                detail=str(recovery["reason"] or "Upload the file again."),
+            )
+        landed, _ = land_again(
+            run,
+            recovery["retry_kind"],
+            read_whole_upload(run, service.blob_store),
+            context or RunControlContext(),
+            account_id,
+        )
+        return landed
+
+    overlapping_files = OverlappingFiles(
+        service=service, changes=import_changes, land_again=land_held_file
+    )
+
+    @app.get("/runs/overlaps", response_model=OpenOverlapsModel)
+    async def list_open_overlaps() -> dict[str, Any]:
+        return {"files": overlapping_files.open(), "waiting": overlapping_files.waiting()}
+
+    @app.get("/runs/recounts", response_model=RecountsModel)
+    async def list_recounts() -> dict[str, Any]:
+        """What an update counts differently, until somebody has seen it."""
+        return {"recounts": import_changes.recounts()}
+
+    @app.post("/runs/recounts/{recount_id}/seen", status_code=204)
+    async def mark_recount_seen(recount_id: str, request: Request) -> None:
+        import_changes.recount_seen(recount_id, request_actor(request).name or NOT_SIGNED_IN)
+
+    @app.get("/runs/{run_id}/overlap", response_model=OverlapModel)
+    async def show_overlap(run_id: str) -> dict[str, Any]:
+        return overlapping_files.show(run_id)
+
+    @app.post("/runs/{run_id}/overlap", response_model=OverlapResultModel)
+    async def answer_overlap(
+        run_id: str, body: OverlapAnswerRequest, request: Request
+    ) -> dict[str, Any]:
+        actor = request_actor(request).name or NOT_SIGNED_IN
+        request_id = body.request_id or uuid4().hex
+        if body.leave_out:
+            return overlapping_files.leave_out(run_id, actor=actor, request_id=request_id)
+        if body.take_back:
+            return overlapping_files.take_back(
+                run_id, body.take_back, actor=actor, request_id=request_id
+            )
+        return overlapping_files.answer(
+            run_id,
+            {answer.row: answer.same_as for answer in body.answers},
+            actor=actor,
+            request_id=request_id,
+        )
+
     @app.get("/runs/{run_id}")
     async def get_run(run_id: str) -> dict[str, Any]:
         run = service.get_run(run_id)
@@ -200,48 +315,5 @@ def register_run_routes(
                 detail="To run this import again, upload the file and name the account.",
             )
 
-        # Source asset validation for configured_csv stays in the route (raises HTTPException).
-        source_asset = None
-        if retry_kind == "configured_csv":
-            assert context is not None
-            if (
-                context.source_system_id is None
-                or context.dataset_contract_id is None
-                or context.column_mapping_id is None
-            ):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Configured retry is missing required binding context.",
-                )
-            if context.source_asset_id is not None:
-                source_asset = resolved_config_repository.get_source_asset(context.source_asset_id)
-                if source_asset.archived:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Source asset is archived: {source_asset.source_asset_id}",
-                    )
-                if not source_asset.enabled:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Source asset is disabled: {source_asset.source_asset_id}",
-                    )
-
-        retried_run, promotion = retry_ingest_run(
-            original_run,
-            retry_kind,
-            source_bytes,
-            retry_context,
-            service=service,
-            configured_ingestion_service=configured_ingestion_service,
-            subscription_service=subscription_service,
-            contract_price_service=contract_price_service,
-            budget_service=budget_service,
-            loan_service=loan_service,
-            config_repository=resolved_config_repository,
-            source_asset=source_asset,
-            transformation_service=transformation_service,
-            registry=registry,
-            promotion_handler_registry=promotion_handler_registry,
-            publish_reporting=publish_reporting,
-        )
+        retried_run, promotion = land_again(original_run, retry_kind, source_bytes, retry_context)
         return build_run_response(retried_run, promotion=promotion)
