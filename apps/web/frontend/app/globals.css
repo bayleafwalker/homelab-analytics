@@ -268,7 +268,7 @@ textarea,
   font-size: 1.7rem;
 }
 
-.tableWrap {
+.tableRegion {
   overflow-x: auto;
 }
 
@@ -1765,4 +1765,8 @@ form:not(:has(input[name="every"][value="each"]:checked)) .overlapOneByOne {
 
 .sectionHeader {
   flex-wrap: wrap;
+}
+
+.kvGrid dd {
+  overflow-wrap: anywhere;
 }

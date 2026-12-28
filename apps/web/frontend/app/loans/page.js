@@ -1,6 +1,8 @@
 import { AppShell } from "@/components/app-shell";
 import { LoanWhatIfPanel } from "@/components/loan-whatif-panel";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { getCurrentUser, getLoanOverview, getLoanVariance } from "@/lib/backend";
+import { varianceByLoan } from "@/lib/loan-variance";
 
 function formatAmount(val, currency) {
   if (val == null) return "—";
@@ -142,59 +144,74 @@ export default async function LoansPage(props) {
               </select>
             </div>
             <div className="field" style={{ alignSelf: "flex-end" }}>
-              <button type="submit" className="btn">Apply</button>
+              <button type="submit" className="primaryButton inlineButton">Apply</button>
             </div>
           </form>
         </article>
 
         {/* Variance table */}
-        <article className="panel section">
-          <div className="tableWrap">
-            {variance.length === 0 ? (
-              <p className="muted">No repayment variance data available.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Loan</th>
-                    <th>Month</th>
-                    <th>Projected</th>
-                    <th>Actual</th>
-                    <th>Variance</th>
-                    <th>Balance estimate</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {variance.map((row, i) => {
+        {variance.length === 0 ? (
+          <article className="panel section">
+            <p className="muted">No repayment variance data available.</p>
+          </article>
+        ) : null}
+        {varianceByLoan(variance, new Date().toISOString().slice(0, 7)).map((loan) => (
+          <article className="panel section stack" key={loan.loanId}>
+            <div className="sectionHeader">
+              <div>
+                <div className="eyebrow">Repayment variance</div>
+                <h2>{loan.name}</h2>
+              </div>
+            </div>
+            <p className="muted">The latest month first, then the months to come.</p>
+            <ResponsiveTable
+              label={`Repayment variance: ${loan.name}`}
+              foldable
+              rows={loan.rows}
+              rowKey="repayment_month"
+              columns={[
+                { key: "repayment_month", header: "Month", primary: true },
+                {
+                  key: "projected",
+                  header: "Projected",
+                  align: "end",
+                  cell: (row) => formatAmount(row.projected_payment, row.currency)
+                },
+                {
+                  key: "actual",
+                  header: "Actual",
+                  align: "end",
+                  cell: (row) => formatAmount(row.actual_payment, row.currency)
+                },
+                {
+                  key: "variance",
+                  header: "Variance",
+                  align: "end",
+                  cell: (row) => {
                     const varianceAmt = Number(row.variance);
                     return (
-                      <tr key={i}>
-                        <td>{row.loan_name}</td>
-                        <td>{row.repayment_month}</td>
-                        <td>{formatAmount(row.projected_payment, row.currency)}</td>
-                        <td>{formatAmount(row.actual_payment, row.currency)}</td>
-                        <td
-                          style={{
-                            color:
-                              Math.abs(varianceAmt) < 1
-                                ? "inherit"
-                                : varianceAmt > 0
-                                ? "var(--warning)"
-                                : "var(--ok)",
-                          }}
-                        >
-                          {varianceAmt >= 0 ? "+" : ""}
-                          {varianceAmt.toFixed(2)} {row.currency}
-                        </td>
-                        <td>{formatAmount(row.actual_balance_estimate, row.currency)}</td>
-                      </tr>
+                      <span
+                        style={{
+                          color:
+                            Math.abs(varianceAmt) < 1 ? "inherit" : varianceAmt > 0 ? "var(--warn)" : "var(--ok)",
+                        }}
+                      >
+                        {varianceAmt >= 0 ? "+" : ""}
+                        {varianceAmt.toFixed(2)} {row.currency}
+                      </span>
                     );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </article>
+                  }
+                },
+                {
+                  key: "balance",
+                  header: "Balance estimate",
+                  align: "end",
+                  cell: (row) => formatAmount(row.actual_balance_estimate, row.currency)
+                },
+              ]}
+            />
+          </article>
+        ))}
       </section>
     </AppShell>
   );

@@ -68,7 +68,7 @@ export function HeatGrid({ heatmap, caption = "Spend by weekday and hour", compa
   const basis = zone === "UTC" ? "UTC" : zone ? "local" : "";
 
   return (
-    <div className="heatGrid" data-compact={compact ? "true" : "false"} data-coverage={heatmap.coverage || "timed"}>
+    <div className="heatGrid tableRegion" role="region" aria-label={caption} tabIndex={0} data-compact={compact ? "true" : "false"} data-coverage={heatmap.coverage || "timed"}>
       <table className="heatTable">
         <caption className="srOnly">
           {caption}

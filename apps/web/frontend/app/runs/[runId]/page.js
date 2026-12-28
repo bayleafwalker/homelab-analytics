@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
+import { ResponsiveTable } from "@/components/responsive-table";
 import {
   BlockedByNotice,
   FileOutcome,
@@ -271,28 +272,17 @@ export default async function RunDetailPage(props) {
             {run.issues.length === 0 ? (
               <div className="empty">No issues recorded for this run.</div>
             ) : (
-              <div className="tableWrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Code</th>
-                      <th>Message</th>
-                      <th>Column</th>
-                      <th>Row</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {run.issues.map((issue, index) => (
-                      <tr key={`${run.run_id}-${index}-${issue.code}`}>
-                        <td>{issue.code}</td>
-                        <td>{issue.message}</td>
-                        <td>{issue.column || "n/a"}</td>
-                        <td>{issue.row_number || "n/a"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable
+                label="Issues"
+                rows={run.issues}
+                rowKey={(issue, index) => `${run.run_id}-${index}-${issue.code}`}
+                columns={[
+                  { key: "code", header: "Code", primary: true },
+                  { key: "message", header: "Message" },
+                  { key: "column", header: "Column", cell: (issue) => issue.column || "n/a" },
+                  { key: "row_number", header: "Row", cell: (issue) => issue.row_number || "n/a" },
+                ]}
+              />
             )}
           </article>
         </section>
@@ -329,101 +319,68 @@ export default async function RunDetailPage(props) {
             {sourceLineage.length === 0 ? (
               <div className="empty">No lineage recorded for this run yet.</div>
             ) : (
-              <div className="tableWrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Target</th>
-                      <th>Layer</th>
-                      <th>Kind</th>
-                      <th>Rows</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sourceLineage.map((record) => (
-                      <tr key={record.lineage_id}>
-                        <td>{record.target_name}</td>
-                        <td>{record.target_layer}</td>
-                        <td>{record.target_kind}</td>
-                        <td>{record.row_count || "n/a"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable
+                label="Lineage"
+                rows={sourceLineage}
+                rowKey="lineage_id"
+                columns={[
+                  { key: "target_name", header: "Target", primary: true },
+                  { key: "target_layer", header: "Layer" },
+                  { key: "target_kind", header: "Kind" },
+                  { key: "row_count", header: "Rows", align: "end", cell: (record) => record.row_count || "n/a" },
+                ]}
+              />
             )}
           </article>
         </section>
 
-        <section className="layout">
-          <article className="panel section">
-            <div className="sectionHeader">
-              <div>
-                <div className="eyebrow">Transformation</div>
-                <h2>Audit</h2>
-              </div>
+        <article className="panel section">
+          <div className="sectionHeader">
+            <div>
+              <div className="eyebrow">Transformation</div>
+              <h2>Audit</h2>
             </div>
-            {transformationAudit.length === 0 ? (
-              <div className="empty">No transformation audit rows recorded for this run.</div>
-            ) : (
-              <div className="tableWrap">
-                <table>
-                  <thead>
-                    <tr>
-                      {transformationAuditColumns.map((column) => (
-                        <th key={column}>{column.replaceAll("_", " ")}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {transformationAudit.map((record, index) => (
-                      <tr key={`${record.input_run_id || run.run_id}-${index}`}>
-                        {transformationAuditColumns.map((column) => (
-                          <td key={`${column}-${index}`}>{record[column] ?? "n/a"}</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </article>
+          </div>
+          {transformationAudit.length === 0 ? (
+            <div className="empty">No transformation audit rows recorded for this run.</div>
+          ) : (
+            <ResponsiveTable
+              label="Audit"
+              rows={transformationAudit}
+              rowKey={(record, index) => `${record.input_run_id || run.run_id}-${index}`}
+              columns={transformationAuditColumns.map((column, position) => ({
+                key: column,
+                header: column.replaceAll("_", " "),
+                primary: position === 0,
+                cell: (record) => record[column] ?? "n/a",
+              }))}
+            />
+          )}
+        </article>
 
-          <article className="panel section">
-            <div className="sectionHeader">
-              <div>
-                <div className="eyebrow">Publication</div>
-                <h2>Published relations</h2>
-              </div>
+        <article className="panel section">
+          <div className="sectionHeader">
+            <div>
+              <div className="eyebrow">Publication</div>
+              <h2>Published relations</h2>
             </div>
-            {publicationAudit.length === 0 ? (
-              <div className="empty">No publication audit rows recorded for this run.</div>
-            ) : (
-              <div className="tableWrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Publication</th>
-                      <th>Relation</th>
-                      <th>Status</th>
-                      <th>Published at</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {publicationAudit.map((record) => (
-                      <tr key={record.publication_audit_id}>
-                        <td>{record.publication_key}</td>
-                        <td>{record.relation_name}</td>
-                        <td>{record.status}</td>
-                        <td>{record.published_at}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </article>
-        </section>
+          </div>
+          {publicationAudit.length === 0 ? (
+            <div className="empty">No publication audit rows recorded for this run.</div>
+          ) : (
+            <ResponsiveTable
+              label="Published relations"
+              rows={publicationAudit}
+              rowKey="publication_audit_id"
+              columns={[
+                { key: "publication_key", header: "Publication", primary: true },
+                { key: "relation_name", header: "Relation" },
+                { key: "status", header: "Status" },
+                { key: "published_at", header: "Published at" },
+              ]}
+            />
+          )}
+        </article>
       </section>
     </AppShell>
   );

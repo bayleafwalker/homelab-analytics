@@ -17,7 +17,7 @@ from packages.storage.auth_store import (
     ServiceTokenCreate,
     UserRole,
 )
-from packages.storage.control_plane import WorkerHeartbeatCreate
+from packages.storage.control_plane import PublicationAuditCreate, WorkerHeartbeatCreate
 from packages.storage.ingestion_config import (
     IngestionConfigRepository,
     IngestionDefinitionCreate,
@@ -142,6 +142,30 @@ def test_control_plane_api_exposes_schedules_lineage_audit_and_metrics() -> None
                 audit_response.json()["publication_audit"][0]["publication_audit_id"]
                 == "publication-001"
             )
+
+            # The summary shows the last run of each publication, the newest first.
+            repository.record_publication_audit(
+                tuple(
+                    PublicationAuditCreate(
+                        publication_audit_id=f"publication-{run_id}-{key}",
+                        run_id=run_id,
+                        publication_key=key,
+                        relation_name=key,
+                        status="published",
+                        published_at=FIXED_CREATED_AT + timedelta(days=days),
+                    )
+                    for run_id, key, days in (
+                        ("run-002", "mart_monthly_cashflow", 1),
+                        ("run-003", "mart_loan_overview", 2),
+                        ("run-004", "mart_monthly_cashflow", 3),
+                    )
+                )
+            )
+            summary = client.get("/control/publication-audit", params={"summary": True}).json()
+            assert [
+                (record["publication_key"], record["run_id"])
+                for record in summary["publication_audit"]
+            ] == [("mart_monthly_cashflow", "run-004"), ("mart_loan_overview", "run-003")]
 
             dispatch_response = client.get(
                 "/control/schedule-dispatches",

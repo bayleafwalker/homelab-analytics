@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
 import { ControlNav } from "@/components/control-nav";
+import { ResponsiveTable } from "@/components/responsive-table";
 import {
   getCurrentUser,
   getOperationalSummary,
@@ -238,47 +239,34 @@ export default async function DispatchDetailPage(props) {
             </div>
           </div>
           {dispatch.run_ids?.length ? (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Run</th>
-                    <th>Status</th>
-                    <th>Dataset</th>
-                    <th>Created</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dispatch.run_ids.map((runId) => {
-                    const run = runs.find((item) => item.run_id === runId);
-                    return (
-                      <tr key={runId}>
-                        <td>
-                          {run ? (
-                            <Link className="inlineLink" href={`/runs/${runId}`}>
-                              {runId}
-                            </Link>
-                          ) : (
-                            runId
-                          )}
-                        </td>
-                        <td>
-                          {run ? (
-                            <span className={`statusPill status-${run.status}`}>
-                              {run.status}
-                            </span>
-                          ) : (
-                            "missing"
-                          )}
-                        </td>
-                        <td>{run?.dataset_name || "n/a"}</td>
-                        <td>{run?.created_at || "n/a"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Produced runs"
+              rows={dispatch.run_ids.map((runId) => ({ runId, run: runs.find((item) => item.run_id === runId) }))}
+              rowKey={(row) => row.runId}
+              columns={[
+                {
+                  key: "run",
+                  header: "Run",
+                  primary: true,
+                  cell: ({ runId, run }) =>
+                    run ? (
+                      <Link className="inlineLink" href={`/runs/${runId}`}>
+                        {runId}
+                      </Link>
+                    ) : (
+                      runId
+                    )
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  cell: ({ run }) =>
+                    run ? <span className={`statusPill status-${run.status}`}>{run.status}</span> : "missing"
+                },
+                { key: "dataset", header: "Dataset", cell: ({ run }) => run?.dataset_name || "n/a" },
+                { key: "created", header: "Created", cell: ({ run }) => run?.created_at || "n/a" },
+              ]}
+            />
           ) : (
             <div className="empty">This dispatch has not produced any runs yet.</div>
           )}

@@ -77,6 +77,10 @@ test("scenarioCurrency is unavailable for missing, generic or conflicting units"
   );
 });
 
+const responsiveTable = compile("components/responsive-table.js", {
+  "@/components/table-fold": compile("components/table-fold.js"),
+});
+
 function loadTariffShockPanel() {
   const state = { calls: 0 };
   const initialValues = {
@@ -118,7 +122,10 @@ function loadTariffShockPanel() {
       return React.useState(initialValues[state.calls] ?? initial);
     },
   };
-  const { TariffShockPanel } = compile("components/tariff-shock-panel.js", { react: adapter });
+  const { TariffShockPanel } = compile("components/tariff-shock-panel.js", {
+    react: adapter,
+    "@/components/responsive-table": responsiveTable,
+  });
   return function render() {
     state.calls = 0;
     return renderToStaticMarkup(React.createElement(TariffShockPanel));
@@ -148,6 +155,7 @@ test("a comparison caption names the concrete currency, never bare", () => {
 const shellStubs = {
   "next/link": ({ children }) => React.createElement("a", null, children),
   "@/components/app-shell": { AppShell: ({ children }) => children },
+  "@/components/responsive-table": responsiveTable,
 };
 
 test("scenario details render attributed freshness and tolerate absent freshness", async () => {

@@ -138,7 +138,7 @@ test("a month nothing will be known about reads not known, never zero", () => {
     missing_before: [], missing_after: ["Current", "Joint"]
   };
   const html = render(ChangeTable, { t: en, preview: { months: [month] } });
-  assert.match(html, /November 2026 out<\/th><td class="n">€40\.00<\/td><td class="n"><b>not known<\/b>/);
+  assert.match(html, /November 2026 out<\/span><\/th><td[^>]*><span class="rtableValue">€40\.00<\/span><\/td><td[^>]*><span class="rtableValue"><b>not known<\/b>/);
   assert.doesNotMatch(html, /<b>€0\.00/);
   assert.deepEqual(newlyMissing(month, ["Joint"]), ["Current"]);
   const other = render(ChangeTable, {
@@ -264,7 +264,7 @@ const monthRow = (extra) => ({
 
 test("money that moves is listed, and the totals are not said to stay", () => {
   const html = render(ChangeTable, { t: en, preview: { months: [monthRow()] } });
-  assert.match(html, /December 2026 out<\/th><td class="n">€700\.00<\/td><td class="n"><b>not known<\/b>/);
+  assert.match(html, /December 2026 out<\/span><\/th><td[^>]*><span class="rtableValue">€700\.00<\/span><\/td><td[^>]*><span class="rtableValue"><b>not known<\/b>/);
   assert.doesNotMatch(html, /December 2026 in|€0\.00/);
   const days = render(ChangeTable, { t: en, preview: { months: [], days: [{ date: "2026-12-01", currency: "EUR" }] } });
   assert.doesNotMatch(days, /totals stay the same/);
@@ -277,7 +277,7 @@ test("nothing there reads as not known, and a real zero as zero", () => {
     t: en,
     preview: { months: [], headline: [{ label: "Left to pay on loans", currency: "EUR", before: "29550.00", after }] }
   });
-  assert.match(line("0"), /€29,550\.00<\/td><td class="n"><b>not known/);
+  assert.match(line("0"), /€29,550\.00<\/span><\/td><td[^>]*><span class="rtableValue"><b>not known/);
   assert.match(line("0.00"), /<b>€0\.00/);
 });
 

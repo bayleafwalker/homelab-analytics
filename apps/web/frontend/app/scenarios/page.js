@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
 import { ArchiveScenarioButton } from "@/components/archive-scenario-button";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { getCurrentUser, getScenarios } from "@/lib/backend";
 
 const TYPE_LABELS = {
@@ -15,8 +16,8 @@ const TYPE_LABELS = {
 const TYPE_COLORS = {
   loan_what_if: "var(--accent)",
   income_change: "var(--ok)",
-  expense_shock: "var(--warning)",
-  tariff_shock: "var(--warning)",
+  expense_shock: "var(--warn)",
+  tariff_shock: "var(--warn)",
   homelab_cost_benefit: "var(--accent-2)",
 };
 
@@ -68,45 +69,42 @@ export default async function ScenariosPage() {
         </article>
 
         <article className="panel section">
-          <div className="tableWrap">
-            {scenarios.length === 0 ? (
-              <p className="muted">
-                No active scenarios. Create one from the Loans or Reports pages.
-              </p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Type</th>
-                    <th>Label</th>
-                    <th>Subject</th>
-                    <th>Created</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {scenarios.map((row) => (
-                    <tr key={row.scenario_id}>
-                      <td>{typeBadge(row.scenario_type)}</td>
-                      <td>
-                        <Link
-                          href={`/scenarios/${row.scenario_id}`}
-                          style={{ color: "var(--accent)" }}
-                        >
-                          {row.label}
-                        </Link>
-                      </td>
-                      <td>{row.subject_id}</td>
-                      <td>{row.created_at ? row.created_at.slice(0, 10) : "—"}</td>
-                      <td>
-                        <ArchiveScenarioButton scenarioId={row.scenario_id} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          {scenarios.length === 0 ? (
+            <p className="muted">
+              No active scenarios. Create one from the Loans or Reports pages.
+            </p>
+          ) : (
+            <ResponsiveTable
+              label="Scenarios"
+              rows={scenarios}
+              rowKey="scenario_id"
+              columns={[
+                { key: "type", header: "Type", cell: (row) => typeBadge(row.scenario_type) },
+                {
+                  key: "label",
+                  header: "Label",
+                  primary: true,
+                  cell: (row) => (
+                    <Link href={`/scenarios/${row.scenario_id}`} style={{ color: "var(--accent)" }}>
+                      {row.label}
+                    </Link>
+                  )
+                },
+                { key: "subject_id", header: "Subject" },
+                {
+                  key: "created",
+                  header: "Created",
+                  cell: (row) => (row.created_at ? row.created_at.slice(0, 10) : "—")
+                },
+                {
+                  key: "archive",
+                  header: "",
+                  hideLabel: true,
+                  cell: (row) => <ArchiveScenarioButton scenarioId={row.scenario_id} />
+                },
+              ]}
+            />
+          )}
         </article>
       </section>
     </AppShell>

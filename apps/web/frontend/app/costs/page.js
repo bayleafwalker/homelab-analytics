@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/app-shell";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { TariffShockPanel } from "@/components/tariff-shock-panel";
 import { getCostTrend, getCurrentUser, getHouseholdCostModel } from "@/lib/backend";
 
@@ -101,7 +102,7 @@ export default async function CostsPage(props) {
               </select>
             </div>
             <div className="field" style={{ alignSelf: "flex-end" }}>
-              <button type="submit" className="btn">Apply</button>
+              <button type="submit" className="primaryButton inlineButton">Apply</button>
             </div>
           </form>
         </article>
@@ -165,52 +166,60 @@ export default async function CostsPage(props) {
               <h2>12-month rolling costs</h2>
             </div>
           </div>
-          <div className="tableWrap">
-            {trend.length === 0 ? (
-              <p className="muted">No trend data available.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Period</th>
-                    <th>Cost type</th>
-                    <th>Amount</th>
-                    <th>Prev</th>
-                    <th>Change</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trend.map((row, i) => {
+          {trend.length === 0 ? (
+            <p className="muted">No trend data available.</p>
+          ) : (
+            <ResponsiveTable
+              label="12-month rolling costs"
+              rows={trend}
+              rowKey={(row, i) => i}
+              columns={[
+                { key: "period_label", header: "Period" },
+                {
+                  key: "cost_type",
+                  header: "Cost type",
+                  primary: true,
+                  cell: (row) => COST_TYPE_LABELS[row.cost_type] || row.cost_type
+                },
+                {
+                  key: "amount",
+                  header: "Amount",
+                  align: "end",
+                  cell: (row) => formatAmount(row.amount, row.currency)
+                },
+                {
+                  key: "prev",
+                  header: "Prev",
+                  align: "end",
+                  cell: (row) => (row.prev_amount != null ? formatAmount(row.prev_amount, row.currency) : "—")
+                },
+                {
+                  key: "change",
+                  header: "Change",
+                  align: "end",
+                  cell: (row) => {
                     const changePct = row.change_pct != null ? Number(row.change_pct) : null;
                     return (
-                      <tr key={i}>
-                        <td>{row.period_label}</td>
-                        <td>{COST_TYPE_LABELS[row.cost_type] || row.cost_type}</td>
-                        <td>{formatAmount(row.amount, row.currency)}</td>
-                        <td>{row.prev_amount != null ? formatAmount(row.prev_amount, row.currency) : "—"}</td>
-                        <td
-                          style={{
-                            color:
-                              changePct == null
-                                ? "inherit"
-                                : changePct > 10
-                                ? "var(--error)"
-                                : changePct < -10
-                                ? "var(--ok)"
-                                : "inherit",
-                          }}
-                        >
-                          {changePct != null
-                            ? `${changePct >= 0 ? "+" : ""}${changePct.toFixed(1)}%`
-                            : "—"}
-                        </td>
-                      </tr>
+                      <span
+                        style={{
+                          color:
+                            changePct == null
+                              ? "inherit"
+                              : changePct > 10
+                              ? "var(--error)"
+                              : changePct < -10
+                              ? "var(--ok)"
+                              : "inherit",
+                        }}
+                      >
+                        {changePct != null ? `${changePct >= 0 ? "+" : ""}${changePct.toFixed(1)}%` : "—"}
+                      </span>
                     );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
+                  }
+                },
+              ]}
+            />
+          )}
         </article>
         <TariffShockPanel />
       </section>

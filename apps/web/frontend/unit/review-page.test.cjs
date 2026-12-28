@@ -53,7 +53,9 @@ const { default: ReviewPage } = compile("app/review/page.js", {
   },
   "@/components/open-overlaps": { OpenOverlaps: () => null },
   "@/components/recount-notice": { RecountNotice: () => null },
-  "@/components/responsive-table": compile("components/responsive-table.js", {}),
+  "@/components/responsive-table": compile("components/responsive-table.js", {
+    "@/components/table-fold": compile("components/table-fold.js", {}),
+  }),
   "@/lib/backend": {
     getOpenOverlaps: rows({ files: [], waiting: [] }),
     getRecounts: rows([]),

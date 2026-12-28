@@ -35,8 +35,8 @@ def _copy_entrypoints(root: Path) -> None:
 
 def _add_node_provenance(node_dir: Path) -> None:
     (node_dir.parent / ".hla-node-provenance").write_text(
-        "archive=node-v20.20.1-linux-x64.tar.gz "
-        "sha256=6362e50804cdcc110592201f67beda93bcd702fdcbe1c42840a50d590e3af0ce\n"
+        "archive=node-v24.24.0-linux-x64.tar.gz "
+        "sha256=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937\n"
     )
 
 
@@ -54,14 +54,14 @@ def _setup_fixture(root: Path) -> Path:
 
 
 def _write_fake_owned_runtime(root: Path) -> None:
-    node_home = root / ".tooling/node-v20.20.1-linux-x64"
+    node_home = root / ".tooling/node-v24.24.0-linux-x64"
     node_dir = node_home / "bin"
     node_dir.mkdir(parents=True)
     _add_node_provenance(node_dir)
     node = node_dir / "node"
     node.write_text(
         "#!/bin/sh\n"
-        "if [ \"$1\" = --version ]; then echo v20.20.1; "
+        "if [ \"$1\" = --version ]; then echo v24.24.0; "
         "elif [ \"$2\" = --version ]; then \"$@\"; else exit 1; fi\n"
     )
     npm = node_dir / "npm"
@@ -178,7 +178,7 @@ def test_check_fails_actionably_without_owned_node_even_if_ambient_node_exists(t
     _copy_entrypoints(tmp_path)
     ambient = tmp_path / "ambient"
     ambient.mkdir()
-    (ambient / "node").write_text("#!/bin/sh\necho v20.20.1\n")
+    (ambient / "node").write_text("#!/bin/sh\necho v24.24.0\n")
     (ambient / "node").chmod(0o755)
     (tmp_path / ".venv/bin").mkdir(parents=True)
     (tmp_path / ".venv/bin/python").write_text("#!/bin/sh\nexit 0\n")
@@ -194,7 +194,7 @@ def test_check_fails_actionably_without_owned_node_even_if_ambient_node_exists(t
 
 def test_check_rejects_wrong_or_unusable_owned_node(tmp_path: Path) -> None:
     _copy_entrypoints(tmp_path)
-    node_dir = tmp_path / ".tooling/node-v20.20.1-linux-x64/bin"
+    node_dir = tmp_path / ".tooling/node-v24.24.0-linux-x64/bin"
     node_dir.mkdir(parents=True)
     _add_node_provenance(node_dir)
     npm = node_dir / "npm"
@@ -210,7 +210,7 @@ def test_check_rejects_wrong_or_unusable_owned_node(tmp_path: Path) -> None:
 
     result = _run("dev-check.sh", tmp_path)
     assert result.returncode != 0
-    assert "expected pinned Node.js v20.20.1" in result.stderr
+    assert "expected pinned Node.js v24.24.0" in result.stderr
 
     node.write_text("#!/bin/sh\nexit 126\n")
     result = _run("dev-check.sh", tmp_path)
@@ -219,7 +219,7 @@ def test_check_rejects_wrong_or_unusable_owned_node(tmp_path: Path) -> None:
     assert "cannot run" in result.stderr
 
     node.write_text(
-        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v20.20.1; else \"$@\"; fi\n"
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v24.24.0; else \"$@\"; fi\n"
     )
     npm.write_text("#!/bin/sh\nexit 1\n")
     result = _run("dev-check.sh", tmp_path)
@@ -229,10 +229,10 @@ def test_check_rejects_wrong_or_unusable_owned_node(tmp_path: Path) -> None:
 
 def test_check_requires_installed_frontend_toolchain(tmp_path: Path) -> None:
     _copy_entrypoints(tmp_path)
-    node_dir = tmp_path / ".tooling/node-v20.20.1-linux-x64/bin"
+    node_dir = tmp_path / ".tooling/node-v24.24.0-linux-x64/bin"
     node_dir.mkdir(parents=True)
     _add_node_provenance(node_dir)
-    (node_dir / "node").write_text("#!/bin/sh\nif [ \"$1\" = --version ]; then echo v20.20.1; else exit 0; fi\n")
+    (node_dir / "node").write_text("#!/bin/sh\nif [ \"$1\" = --version ]; then echo v24.24.0; else exit 0; fi\n")
     (node_dir / "npm").write_text("#!/bin/sh\nexit 0\n")
     (node_dir / "node").chmod(0o755)
     (node_dir / "npm").chmod(0o755)
@@ -247,12 +247,12 @@ def test_check_requires_installed_frontend_toolchain(tmp_path: Path) -> None:
 
 def test_check_rejects_missing_esbuild_native_executable_fixture(tmp_path: Path) -> None:
     _copy_entrypoints(tmp_path)
-    node_dir = tmp_path / ".tooling/node-v20.20.1-linux-x64/bin"
+    node_dir = tmp_path / ".tooling/node-v24.24.0-linux-x64/bin"
     node_dir.mkdir(parents=True)
     _add_node_provenance(node_dir)
     node = node_dir / "node"
     node.write_text(
-        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v20.20.1; else exit 0; fi\n"
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v24.24.0; else exit 0; fi\n"
     )
     npm = node_dir / "npm"
     npm.write_text("#!/bin/sh\nexit 1\n")
@@ -274,12 +274,12 @@ def test_check_rejects_missing_esbuild_native_executable_fixture(tmp_path: Path)
 
 def test_check_reports_unusable_duckdb_loader_environment(tmp_path: Path) -> None:
     _copy_entrypoints(tmp_path)
-    node_dir = tmp_path / ".tooling/node-v20.20.1-linux-x64/bin"
+    node_dir = tmp_path / ".tooling/node-v24.24.0-linux-x64/bin"
     node_dir.mkdir(parents=True)
     _add_node_provenance(node_dir)
     node = node_dir / "node"
     node.write_text(
-        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v20.20.1; else exit 0; fi\n"
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v24.24.0; else exit 0; fi\n"
     )
     npm = node_dir / "npm"
     npm.write_text("#!/bin/sh\nexit 0\n")
@@ -299,10 +299,10 @@ def test_check_reports_unusable_duckdb_loader_environment(tmp_path: Path) -> Non
 
 def test_check_rejects_unverified_or_symlinked_node_runtime(tmp_path: Path) -> None:
     _copy_entrypoints(tmp_path)
-    node_home = tmp_path / ".tooling/node-v20.20.1-linux-x64"
+    node_home = tmp_path / ".tooling/node-v24.24.0-linux-x64"
     node_dir = node_home / "bin"
     node_dir.mkdir(parents=True)
-    (node_dir / "node").write_text("#!/bin/sh\necho v20.20.1\n")
+    (node_dir / "node").write_text("#!/bin/sh\necho v24.24.0\n")
     (node_dir / "npm").write_text("#!/bin/sh\nexit 0\n")
     (node_dir / "node").chmod(0o755)
     (node_dir / "npm").chmod(0o755)

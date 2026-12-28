@@ -14,6 +14,7 @@ import {
 } from "@/lib/backend";
 import { getWebRendererDiscovery } from "@/lib/renderer-discovery";
 import { HomelabCostBenefitPanel } from "@/components/homelab-cost-benefit-panel";
+import { ResponsiveTable } from "@/components/responsive-table";
 
 function formatTimestamp(ts) {
   if (!ts) return "—";
@@ -215,39 +216,40 @@ export default async function HomelabPage(props) {
           {policies.length === 0 ? (
             <div className="empty">No policies evaluated.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Policy</th>
-                    <th>Description</th>
-                    <th>Verdict</th>
-                    <th>Value</th>
-                    <th>Evaluated</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {policies.map((policy) => (
-                    <tr key={policy.id}>
-                      <td>{policy.name}</td>
-                      <td>{policy.description}</td>
-                      <td>
-                        <span className={`statusPill ${
-                          policy.verdict === "ok" ? "positive"
-                          : policy.verdict === "breach" ? "negative"
-                          : policy.verdict === "warning" ? "warning"
+            <ResponsiveTable
+              label="Platform Policies"
+              rows={policies}
+              rowKey="id"
+              columns={[
+                { key: "name", header: "Policy", primary: true },
+                { key: "description", header: "Description" },
+                {
+                  key: "verdict",
+                  header: "Verdict",
+                  cell: (policy) => (
+                    <span
+                      className={`statusPill ${
+                        policy.verdict === "ok"
+                          ? "positive"
+                          : policy.verdict === "breach"
+                          ? "negative"
+                          : policy.verdict === "warning"
+                          ? "warning"
                           : ""
-                        }`}>
-                          {policy.verdict}
-                        </span>
-                      </td>
-                      <td>{policy.value ?? "—"}</td>
-                      <td>{formatTimestamp(policy.evaluated_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      }`}
+                    >
+                      {policy.verdict}
+                    </span>
+                  )
+                },
+                { key: "value", header: "Value", cell: (policy) => policy.value ?? "—" },
+                {
+                  key: "evaluated_at",
+                  header: "Evaluated",
+                  cell: (policy) => formatTimestamp(policy.evaluated_at)
+                },
+              ]}
+            />
           )}
         </article>
 
@@ -286,85 +288,102 @@ export default async function HomelabPage(props) {
             )}
           </dl>
           {actions.length > 0 && (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Policy</th>
-                    <th>Class</th>
-                    <th>Type</th>
-                    <th>Verdict</th>
-                    <th>Result</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {actions.map((action, idx) => (
-                    <tr key={`${action.timestamp}-${idx}`}>
-                      <td>{formatTimestamp(action.timestamp)}</td>
-                      <td>{action.policy_name}</td>
-                      <td><span className="statusPill">{action.action_class}</span></td>
-                      <td><code className="mono">{action.action_type}</code></td>
-                      <td>
-                        <span className={`statusPill ${
-                          action.verdict === "ok" ? "positive"
-                          : action.verdict === "breach" ? "negative"
-                          : action.verdict === "warning" ? "warning"
+            <ResponsiveTable
+              label="Outbound Actions"
+              rows={actions}
+              rowKey={(action, idx) => `${action.timestamp}-${idx}`}
+              columns={[
+                { key: "timestamp", header: "Time", cell: (action) => formatTimestamp(action.timestamp) },
+                { key: "policy_name", header: "Policy", primary: true },
+                {
+                  key: "action_class",
+                  header: "Class",
+                  cell: (action) => <span className="statusPill">{action.action_class}</span>
+                },
+                {
+                  key: "action_type",
+                  header: "Type",
+                  cell: (action) => <code className="mono">{action.action_type}</code>
+                },
+                {
+                  key: "verdict",
+                  header: "Verdict",
+                  cell: (action) => (
+                    <span
+                      className={`statusPill ${
+                        action.verdict === "ok"
+                          ? "positive"
+                          : action.verdict === "breach"
+                          ? "negative"
+                          : action.verdict === "warning"
+                          ? "warning"
                           : ""
-                        }`}>
-                          {action.previous_verdict ?? "—"} → {action.verdict}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`statusPill ${
-                          action.result === "success" || action.result === "dismissed" || action.result === "approved" ? "positive"
-                          : action.result === "failure" ? "negative"
+                      }`}
+                    >
+                      {action.previous_verdict ?? "—"} → {action.verdict}
+                    </span>
+                  )
+                },
+                {
+                  key: "result",
+                  header: "Result",
+                  cell: (action) => (
+                    <span
+                      className={`statusPill ${
+                        action.result === "success" || action.result === "dismissed" || action.result === "approved"
+                          ? "positive"
+                          : action.result === "failure"
+                          ? "negative"
                           : ""
-                        }`}>
-                          {action.result}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      }`}
+                    >
+                      {action.result}
+                    </span>
+                  )
+                },
+              ]}
+            />
           )}
           {pendingProposals.length > 0 && (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Policy</th>
-                    <th>Verdict</th>
-                    <th>Status</th>
-                    <th>Target</th>
-                    {canManageApprovals ? <th>Actions</th> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {pendingProposals.map((proposal) => (
-                    <tr key={proposal.action_id}>
-                      <td>{formatTimestamp(proposal.created_at)}</td>
-                      <td>{proposal.policy_name}</td>
-                      <td>
-                        <span className="statusPill warning">{proposal.verdict}</span>
-                      </td>
-                      <td>
-                        <span className={`statusPill ${proposal.status === "pending" ? "warning" : "positive"}`}>
-                          {proposal.status}
-                        </span>
-                      </td>
-                      <td>
-                        <code className="mono">
-                          {proposal.metadata?.approval_action
-                            ? `${proposal.metadata.approval_action.domain}.${proposal.metadata.approval_action.service}`
-                            : "—"}
-                        </code>
-                      </td>
-                      {canManageApprovals ? (
-                        <td>
+            <ResponsiveTable
+              label="Actions waiting for approval"
+              rows={pendingProposals}
+              rowKey="action_id"
+              columns={[
+                { key: "created_at", header: "Time", cell: (proposal) => formatTimestamp(proposal.created_at) },
+                { key: "policy_name", header: "Policy", primary: true },
+                {
+                  key: "verdict",
+                  header: "Verdict",
+                  cell: (proposal) => <span className="statusPill warning">{proposal.verdict}</span>
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  cell: (proposal) => (
+                    <span className={`statusPill ${proposal.status === "pending" ? "warning" : "positive"}`}>
+                      {proposal.status}
+                    </span>
+                  )
+                },
+                {
+                  key: "target",
+                  header: "Target",
+                  cell: (proposal) => (
+                    <code className="mono">
+                      {proposal.metadata?.approval_action
+                        ? `${proposal.metadata.approval_action.domain}.${proposal.metadata.approval_action.service}`
+                        : "—"}
+                    </code>
+                  )
+                },
+                ...(canManageApprovals
+                  ? [
+                      {
+                        key: "actions",
+                        header: "Actions",
+                        hideLabel: true,
+                        cell: (proposal) => (
                           <div className="buttonRow">
                             <form action={`/homelab/actions/proposals/${proposal.action_id}/approve`} method="post">
                               <button className="primaryButton inlineButton" type="submit">
@@ -377,13 +396,12 @@ export default async function HomelabPage(props) {
                               </button>
                             </form>
                           </div>
-                        </td>
-                      ) : null}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           )}
         </article>
 
@@ -434,32 +452,29 @@ export default async function HomelabPage(props) {
           {workloadSummary.topWorkloads.length === 0 ? (
             <div className="empty">No published workload cost rows yet.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Workload</th>
-                    <th>Host</th>
-                    <th>Avg CPU</th>
-                    <th>Avg Memory</th>
-                    <th>Readings</th>
-                    <th>Estimated monthly cost</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {workloadSummary.topWorkloads.map((row) => (
-                    <tr key={row.workload_id}>
-                      <td>{row.display_name || row.workload_id}</td>
-                      <td>{row.host || "—"}</td>
-                      <td>{row.avg_cpu_pct_7d ?? "—"}</td>
-                      <td>{row.avg_mem_gb_7d ?? "—"}</td>
-                      <td>{row.reading_count_7d}</td>
-                      <td>{formatCost(row.est_monthly_cost)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Homelab ROI"
+              rows={workloadSummary.topWorkloads}
+              rowKey="workload_id"
+              columns={[
+                {
+                  key: "workload",
+                  header: "Workload",
+                  primary: true,
+                  cell: (row) => row.display_name || row.workload_id
+                },
+                { key: "host", header: "Host", cell: (row) => row.host || "—" },
+                { key: "cpu", header: "Avg CPU", align: "end", cell: (row) => row.avg_cpu_pct_7d ?? "—" },
+                { key: "memory", header: "Avg Memory", align: "end", cell: (row) => row.avg_mem_gb_7d ?? "—" },
+                { key: "reading_count_7d", header: "Readings", align: "end" },
+                {
+                  key: "cost",
+                  header: "Estimated monthly cost",
+                  align: "end",
+                  cell: (row) => formatCost(row.est_monthly_cost)
+                },
+              ]}
+            />
           )}
         </article>
 
@@ -479,40 +494,31 @@ export default async function HomelabPage(props) {
               <a href="/upload">Upload page</a>.
             </div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Entity ID</th>
-                    <th>Friendly Name</th>
-                    <th>Class</th>
-                    <th>State</th>
-                    <th>Unit</th>
-                    <th>Area</th>
-                    <th>Last Seen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entities.map((entity) => (
-                    <tr key={entity.entity_id}>
-                      <td>
-                        <code className="mono">{entity.entity_id}</code>
-                      </td>
-                      <td>{entity.friendly_name || "—"}</td>
-                      <td>
-                        <span className="statusPill">
-                          {CLASS_LABELS[entity.entity_class] || entity.entity_class}
-                        </span>
-                      </td>
-                      <td>{entity.last_state ?? "—"}</td>
-                      <td>{entity.unit || "—"}</td>
-                      <td>{entity.area || "—"}</td>
-                      <td>{formatTimestamp(entity.last_seen)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="HA Entities"
+              rows={entities}
+              rowKey="entity_id"
+              columns={[
+                {
+                  key: "entity_id",
+                  header: "Entity ID",
+                  primary: true,
+                  cell: (entity) => <code className="mono">{entity.entity_id}</code>
+                },
+                { key: "friendly_name", header: "Friendly Name", cell: (entity) => entity.friendly_name || "—" },
+                {
+                  key: "entity_class",
+                  header: "Class",
+                  cell: (entity) => (
+                    <span className="statusPill">{CLASS_LABELS[entity.entity_class] || entity.entity_class}</span>
+                  )
+                },
+                { key: "last_state", header: "State", cell: (entity) => entity.last_state ?? "—" },
+                { key: "unit", header: "Unit", cell: (entity) => entity.unit || "—" },
+                { key: "area", header: "Area", cell: (entity) => entity.area || "—" },
+                { key: "last_seen", header: "Last Seen", cell: (entity) => formatTimestamp(entity.last_seen) },
+              ]}
+            />
           )}
         </article>
       </section>

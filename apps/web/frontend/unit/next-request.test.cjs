@@ -1,8 +1,7 @@
 "use strict";
-// Next 15 hands params, searchParams, cookies and headers over as promises, and
-// Next 16 takes away the values it still copies onto them. Read without await
-// they are then undefined, and nothing fails: a page shows another record or
-// none. No figures may be kept between requests either.
+// Next hands params, searchParams, cookies and headers over as promises only.
+// Read without await they are undefined, and nothing fails: a page shows another
+// record or none. No figures may be kept between requests either.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");

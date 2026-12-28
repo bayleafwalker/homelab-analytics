@@ -10,7 +10,7 @@ dev_prepare_env "$ROOT"
 dev_require_owned_path "$ROOT" "apps/web/frontend/node_modules" "frontend dependencies"
 dev_prepare_browser_env "$ROOT"
 
-NODE="$ROOT/.tooling/node-v20.20.1-linux-x64/bin/node"
+NODE="$ROOT/.tooling/node-v24.24.0-linux-x64/bin/node"
 "$NODE" "$ROOT/tools/dev-playwright-preflight.cjs" \
   "$ROOT/apps/web/frontend/node_modules/playwright"
 npm --prefix "$ROOT/apps/web/frontend" run ui:test

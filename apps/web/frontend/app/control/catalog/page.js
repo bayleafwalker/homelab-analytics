@@ -645,7 +645,7 @@ export default async function ControlCatalogPage(props) {
           )}
         </article>
 
-        <section className="layout">
+        <section className="stack">
           <ExternalRegistryPanel
             sources={extensionRegistrySources}
             revisions={extensionRegistryRevisions}
@@ -1561,15 +1561,15 @@ export default async function ControlCatalogPage(props) {
                 </div>
               )}
             </article>
-
-            <TransformationCatalogPanel
-              transformationPackages={transformationPackages}
-              publicationDefinitions={publicationDefinitions}
-              transformationHandlers={transformationHandlers}
-              publicationKeys={publicationKeys}
-            />
           </div>
         </section>
+
+        <TransformationCatalogPanel
+          transformationPackages={transformationPackages}
+          publicationDefinitions={publicationDefinitions}
+          transformationHandlers={transformationHandlers}
+          publicationKeys={publicationKeys}
+        />
       </section>
     </AppShell>
   );

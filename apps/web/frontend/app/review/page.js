@@ -25,13 +25,15 @@ function CategoryForm({ row, categories }) {
   return (
     <form className="buttonRow" action="/review/category-override" method="POST">
       <input type="hidden" name="counterparty_name" value={row.counterparty_name} />
-      <select name="category" aria-label={`Category for ${row.counterparty_name}`}>
-        <option value="">— assign category —</option>
-        {categories.map((c) => (
-          <option key={c.category_id} value={c.category_id}>{c.display_name}</option>
-        ))}
-      </select>
-      <button type="submit">Save</button>
+      <div className="field">
+        <select name="category" aria-label={`Category for ${row.counterparty_name}`}>
+          <option value="">— assign category —</option>
+          {categories.map((c) => (
+            <option key={c.category_id} value={c.category_id}>{c.display_name}</option>
+          ))}
+        </select>
+      </div>
+      <button className="ghostButton" type="submit">Save</button>
     </form>
   );
 }

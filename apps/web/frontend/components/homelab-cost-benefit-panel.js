@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { ResponsiveTable } from "@/components/responsive-table";
 
 function fmt(val) {
   if (val == null) return "—";
@@ -281,64 +282,67 @@ export function HomelabCostBenefitPanel() {
               {comparison?.summary_rows?.length > 0 && (
                 <div style={{ marginTop: "1rem" }}>
                   <div className="eyebrow" style={{ marginBottom: "0.35rem" }}>Cost/value summary</div>
-                  <div className="tableWrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Metric</th>
-                          <th>Baseline</th>
-                          <th>Scenario</th>
-                          <th>Delta</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {comparison.summary_rows.map((row, index) => {
-                          const metric = row.metric || row.metric_name || row.summary_key || row.label || `metric_${index + 1}`;
-                          const baselineValue = row.baseline_value ?? row.baseline ?? row.baseline_metric;
-                          const scenarioValue = row.scenario_value ?? row.projected_value ?? row.scenario ?? row.projected_metric;
-                          const deltaValue = row.delta_value ?? row.delta ?? row.metric_delta;
-                          const unit = row.unit || row.currency || "";
-                          return (
-                            <tr key={`${metric}-${index}`}>
-                              <td>{metric}</td>
-                              <td>{baselineValue == null ? "—" : `${fmt(baselineValue)} ${unit}`.trim()}</td>
-                              <td>{scenarioValue == null ? "—" : `${fmt(scenarioValue)} ${unit}`.trim()}</td>
-                              <td>
-                                {deltaValue == null ? "—" : `${Number(deltaValue) >= 0 ? "+" : ""}${fmt(deltaValue)} ${unit}`.trim()}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ResponsiveTable
+                    label="Cost/value summary"
+                    rows={comparison.summary_rows}
+                    rowKey={(row, index) => index}
+                    columns={[
+                      {
+                        key: "metric",
+                        header: "Metric",
+                        primary: true,
+                        cell: (row, index) =>
+                          row.metric || row.metric_name || row.summary_key || row.label || `metric_${index + 1}`
+                      },
+                      {
+                        key: "baseline",
+                        header: "Baseline",
+                        align: "end",
+                        cell: (row) => {
+                          const value = row.baseline_value ?? row.baseline ?? row.baseline_metric;
+                          return value == null ? "—" : `${fmt(value)} ${row.unit || row.currency || ""}`.trim();
+                        }
+                      },
+                      {
+                        key: "scenario",
+                        header: "Scenario",
+                        align: "end",
+                        cell: (row) => {
+                          const value = row.scenario_value ?? row.projected_value ?? row.scenario ?? row.projected_metric;
+                          return value == null ? "—" : `${fmt(value)} ${row.unit || row.currency || ""}`.trim();
+                        }
+                      },
+                      {
+                        key: "delta",
+                        header: "Delta",
+                        align: "end",
+                        cell: (row) => {
+                          const value = row.delta_value ?? row.delta ?? row.metric_delta;
+                          return value == null
+                            ? "—"
+                            : `${Number(value) >= 0 ? "+" : ""}${fmt(value)} ${row.unit || row.currency || ""}`.trim();
+                        }
+                      },
+                    ]}
+                  />
                 </div>
               )}
 
               {comparison?.assumptions?.length > 0 && (
                 <details style={{ marginTop: "0.75rem" }}>
                   <summary style={{ cursor: "pointer", color: "var(--text-2)" }}>Assumptions</summary>
-                  <div className="tableWrap" style={{ marginTop: "0.5rem" }}>
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Parameter</th>
-                          <th>Baseline</th>
-                          <th>Override</th>
-                          <th>Unit</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {comparison.assumptions.map((a, i) => (
-                          <tr key={i}>
-                            <td>{a.assumption_key}</td>
-                            <td>{a.baseline_value}</td>
-                            <td>{a.override_value}</td>
-                            <td>{a.unit || "—"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div style={{ marginTop: "0.5rem" }}>
+                    <ResponsiveTable
+                      label="Assumptions"
+                      rows={comparison.assumptions}
+                      rowKey={(a, i) => i}
+                      columns={[
+                        { key: "assumption_key", header: "Parameter", primary: true },
+                        { key: "baseline", header: "Baseline", align: "end", cell: (a) => a.baseline_value },
+                        { key: "override", header: "Override", align: "end", cell: (a) => a.override_value },
+                        { key: "unit", header: "Unit", cell: (a) => a.unit || "—" },
+                      ]}
+                    />
                   </div>
                 </details>
               )}
