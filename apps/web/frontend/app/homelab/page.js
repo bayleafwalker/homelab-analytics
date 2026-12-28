@@ -15,6 +15,7 @@ import {
 import { getWebRendererDiscovery } from "@/lib/renderer-discovery";
 import { HomelabCostBenefitPanel } from "@/components/homelab-cost-benefit-panel";
 import { ResponsiveTable } from "@/components/responsive-table";
+import { roleOf } from "@/lib/role";
 
 function formatTimestamp(ts) {
   if (!ts) return "—";
@@ -110,7 +111,7 @@ export default async function HomelabPage(props) {
     getHomelabWorkloads(),
   ]);
   const pendingProposals = proposals.filter((proposal) => proposal.status === "pending");
-  const canManageApprovals = user.role !== "reader";
+  const canManageApprovals = roleOf(user) !== "reader";
   const notice = noticeCopy(searchParams?.notice, searchParams?.action_id);
   const homelabRoi = homelabRoiRows[0] || null;
   const workloadSummary = summarizeWorkloads(workloads);

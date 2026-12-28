@@ -5,12 +5,13 @@ import { AppShell } from "@/components/app-shell";
 import { MonthChanges } from "@/components/import-change-figures";
 import { AnswerForm } from "@/components/own-accounts";
 import { getCurrentUser, getOwnAccountPreview, getOwnAccounts } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 // What "yes" would change, shown before it is said.
 export default async function ConfirmOwnAccountPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  if (user.role === "reader") redirect("/review");
+  if (roleOf(user) === "reader") redirect("/review");
   const account = String(searchParams?.account || "");
   const { questions, failed } = await getOwnAccounts();
   if (failed) redirect("/review?own_error=preview");

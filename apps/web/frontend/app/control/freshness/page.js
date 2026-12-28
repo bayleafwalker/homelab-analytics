@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { ControlNav } from "@/components/control-nav";
 import { ResponsiveTable } from "@/components/responsive-table";
 import { getCurrentUser, getRuns } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 const BUILTIN_DATASETS = [
   { dataset: "account_transactions", label: "Account transactions", uploadPath: "/upload#upload-account-transactions" },
@@ -56,7 +57,7 @@ function nextActionFor(lastRun, uploadPath) {
 
 export default async function FreshnessPage() {
   const user = await getCurrentUser();
-  if (user.role === "reader") {
+  if (roleOf(user) === "reader") {
     redirect("/");
   }
 

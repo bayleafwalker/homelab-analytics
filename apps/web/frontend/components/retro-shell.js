@@ -78,7 +78,7 @@ export function RetroShell({
               Classic
             </Link>
             <span className="retroUserBadge">
-              {user.username} / {user.role}
+              {user ? `${user.username} / ${user.role}` : "no sign-in"}
             </span>
             <form action="/auth/logout" method="post">
               <button className="retroActionButton" type="submit">

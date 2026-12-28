@@ -13,6 +13,7 @@ import {
   getHaPolicies,
 } from "@/lib/backend";
 import { getWebRendererDiscovery } from "@/lib/renderer-discovery";
+import { roleOf } from "@/lib/role";
 
 function formatTimestamp(value) {
   if (!value) {
@@ -66,7 +67,7 @@ export default async function RetroOperationsPage(props) {
   ]);
   const operationDescriptors = discovery.homelab;
   const pendingProposals = proposals.filter((proposal) => proposal.status === "pending");
-  const canManageApprovals = user.role === "admin";
+  const canManageApprovals = roleOf(user) === "admin";
   const notice = noticeCopy(searchParams?.notice, searchParams?.action_id);
 
   return (

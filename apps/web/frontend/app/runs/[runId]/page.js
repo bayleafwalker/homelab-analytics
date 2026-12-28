@@ -20,6 +20,7 @@ import {
   getSourceLineage,
   getTransformationAudit
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 const DATASET_UPLOAD_PATH = Object.fromEntries(
   ONBOARDING_SOURCES.map((s) => [s.dataset, s.uploadPath])
@@ -85,7 +86,7 @@ export default async function RunDetailPage(props) {
   // The household clock, so this page and History give the same times.
   const timeZone = run.timezone;
   const retrySupported = Boolean(run.recovery?.retry_supported);
-  const canChange = user.role !== "reader";
+  const canChange = roleOf(user) !== "reader";
   // Held for a person to look at; not a fault of the file.
   const held = !run.passed && run.blocked_reason === "needs_answers";
   const canRetry = retrySupported && canChange && !held && !run.taken_back && !run.file_unreadable;

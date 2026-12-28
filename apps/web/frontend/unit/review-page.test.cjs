@@ -56,6 +56,7 @@ const { default: ReviewPage } = compile("app/review/page.js", {
   "@/components/responsive-table": compile("components/responsive-table.js", {
     "@/components/table-fold": compile("components/table-fold.js", {}),
   }),
+  "@/lib/role": require("../lib/role.js"),
   "@/lib/backend": {
     getOpenOverlaps: rows({ files: [], waiting: [] }),
     getRecounts: rows([]),

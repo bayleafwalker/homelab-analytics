@@ -15,6 +15,7 @@ import {
   getImportHistory,
   getRun
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 // What taking an import back, or bringing it back, does to the figures.
 export default async function ImportChangePage(props) {
@@ -23,7 +24,7 @@ export default async function ImportChangePage(props) {
   const { t, href, asked } = textsFor(searchParams);
   const user = await getCurrentUser();
   const run = await getRun(params.runId);
-  if (user.role === "reader" || !(run.can_take_back || run.can_bring_back)) {
+  if (roleOf(user) === "reader" || !(run.can_take_back || run.can_bring_back)) {
     redirect(`/runs/${params.runId}`);
   }
   const takeBack = run.can_take_back;

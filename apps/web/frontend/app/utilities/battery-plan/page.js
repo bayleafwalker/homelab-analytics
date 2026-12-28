@@ -8,6 +8,7 @@ import {
   getDecisionRecords,
   getDecisionReviews
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 import {
   CommitmentTerms,
@@ -133,7 +134,7 @@ export default async function BatteryPlanPage(props) {
     getDecisionRecords(DECISION_KEY),
     getDecisionReviews(DECISION_KEY)
   ]);
-  const canDecide = user.role === "operator" || user.role === "admin";
+  const canDecide = roleOf(user) === "operator" || roleOf(user) === "admin";
   const decision = outcome.decision;
   const notice = decisionNoticeCopy(searchParams?.notice);
   const error = decisionErrorCopy(searchParams?.error);

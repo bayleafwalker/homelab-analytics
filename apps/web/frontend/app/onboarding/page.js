@@ -6,10 +6,11 @@ import { ResponsiveTable } from "@/components/responsive-table";
 import { UploadDetectionWizard } from "@/components/upload-detection-wizard";
 import { getCurrentUser, getSourceAssets, getSourceFreshness } from "@/lib/backend";
 import { ONBOARDING_SOURCES } from "@/lib/onboarding-sources";
+import { roleOf } from "@/lib/role";
 
 export default async function OnboardingPage() {
   const user = await getCurrentUser();
-  if (user.role === "reader") {
+  if (roleOf(user) === "reader") {
     redirect("/");
   }
 

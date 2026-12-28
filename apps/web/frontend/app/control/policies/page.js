@@ -12,6 +12,7 @@ import {
   getPolicyDefinitions,
   getReferenceablePublications
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 function noticeCopy(notice) {
   switch (notice) {
@@ -118,7 +119,7 @@ function EvaluationSummary({ result }) {
 export default async function ControlPoliciesPage(props) {
   const searchParams = await props.searchParams;
   const user = await getCurrentUser();
-  if (user.role !== "admin") {
+  if (roleOf(user) !== "admin") {
     redirect("/");
   }
 

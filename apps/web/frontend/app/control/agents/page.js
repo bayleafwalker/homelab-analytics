@@ -12,6 +12,7 @@ import {
   getCurrentUser
 } from "@/lib/backend";
 import { MAX_RESOLUTION_REASON_LENGTH } from "@/lib/agent-proposal-resolution";
+import { roleOf } from "@/lib/role";
 
 import styles from "./agents.module.css";
 
@@ -459,7 +460,7 @@ export default async function ControlAgentsPage(props) {
   const user = await getCurrentUser();
   // Operators resolve proposals (control.action_proposals.write); readers
   // and agents never do, so they are sent home.
-  if (user.role !== "admin" && user.role !== "operator") {
+  if (roleOf(user) !== "admin" && roleOf(user) !== "operator") {
     redirect("/");
   }
   const view = VIEWS.some((item) => item.key === searchParams?.view)

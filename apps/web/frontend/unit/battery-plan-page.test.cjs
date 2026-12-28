@@ -22,6 +22,7 @@ const STUBS = {
   "@/components/app-shell": {
     AppShell: ({ children }) => React.createElement("main", null, children),
   },
+  "@/lib/role": require("../lib/role.js"),
   "@/lib/backend": {
     getBatteryPlanOutcome: async () => outcome,
     getCurrentUser: async () => ({ role: "reader" }),

@@ -9,6 +9,7 @@ import { BlockedByNotice, WaysToPutFilesBack } from "@/components/take-back";
 import { getBlockingRun, getCurrentUser, getOverlap } from "@/lib/backend";
 import { formatDay, formatMoney } from "@/lib/format";
 import { overlapError } from "@/lib/overlap-answers";
+import { roleOf } from "@/lib/role";
 
 const LEDES = {
   waiting: "Nothing of this file is imported yet. Look at what it shares with the others first.",
@@ -96,7 +97,7 @@ export default async function OverlapPage(props) {
   const searchParams = await props.searchParams;
   const { runId } = await props.params;
   const user = await getCurrentUser();
-  if (user.role === "reader") redirect(`/runs/${runId}`);
+  if (roleOf(user) === "reader") redirect(`/runs/${runId}`);
   const { overlap, refusal, blockedByRunId, blockedReason } = await getOverlap(runId);
   if (overlap?.state === "imported") {
     const said = searchParams?.error === "imported";

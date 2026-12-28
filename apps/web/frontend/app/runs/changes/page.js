@@ -4,6 +4,7 @@ import React from "react";
 import { AlmanacShell } from "@/components/almanac/shell";
 import { textsFor } from "@/lib/almanac/texts";
 import { getCurrentUser, getImportHistory, getOwnAccounts } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 /** The day and short month of a moment on the household clock. */
 function datePart(t, iso, timeZone) {
@@ -103,7 +104,7 @@ export default async function HistoryPage(props) {
   const { t, href, asked } = textsFor(searchParams);
   const user = await getCurrentUser();
   const [{ entries: imports, timezone, total }, own] = await Promise.all([getImportHistory(), getOwnAccounts()]);
-  const canChange = user.role !== "reader";
+  const canChange = roleOf(user) !== "reader";
   // Newest first, so the first line of a file says whether it counts now.
   const takenBack = new Set();
   const seen = new Set();

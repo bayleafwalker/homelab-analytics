@@ -17,6 +17,7 @@ import {
   getOpenOverlaps,
   getRun
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 // What a take-back or a bring-back just did.
 export default async function ImportChangedPage(props) {
@@ -29,7 +30,7 @@ export default async function ImportChangedPage(props) {
     redirect(`/runs/${params.runId}`);
   }
   const takenBack = run.taken_back;
-  const canChange = user.role !== "reader" && (run.can_take_back || run.can_bring_back);
+  const canChange = roleOf(user) !== "reader" && (run.can_take_back || run.can_bring_back);
   // The way back, worked out the same way, is what it was before. Asking for it
   // also brings the figures up to date, so the calendar is read after it.
   const reverse = canChange

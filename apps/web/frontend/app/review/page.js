@@ -20,6 +20,7 @@ import {
   getTransactionAnomalies,
   getUpcomingFixedCosts,
 } from "@/lib/backend";
+import { roleOf } from "@/lib/role";
 
 function CategoryForm({ row, categories }) {
   return (
@@ -52,7 +53,7 @@ export default async function ReviewPage(props) {
       getOpenOverlaps(),
       getRecounts(),
     ]);
-  const canAnswer = user.role !== "reader";
+  const canAnswer = roleOf(user) !== "reader";
   const ownError = ownAccountError(searchParams?.own_error);
 
   const notice = searchParams?.notice;
