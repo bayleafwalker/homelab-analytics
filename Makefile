@@ -26,7 +26,7 @@ WORKFLOW_HELPER := ./tools/workflow.sh
 WEB_DIR := apps/web/frontend
 # Use the pinned Node when it has been unpacked; otherwise fall back to node on PATH.
 # Export the selection to every recipe, including Python tests that invoke node.
-WEB_NODE_BIN_DIR := $(if $(wildcard .tooling/node-v20.20.1-linux-x64/bin/node),$(abspath .tooling/node-v20.20.1-linux-x64/bin),$(if $(shell command -v node),$(patsubst %/,%,$(dir $(shell command -v node))),))
+WEB_NODE_BIN_DIR := $(if $(wildcard .tooling/node-v24.24.0-linux-x64/bin/node),$(abspath .tooling/node-v24.24.0-linux-x64/bin),$(if $(shell command -v node),$(patsubst %/,%,$(dir $(shell command -v node))),))
 ifneq ($(strip $(WEB_NODE_BIN_DIR)),)
 export PATH := $(WEB_NODE_BIN_DIR):$(PATH)
 endif

@@ -66,10 +66,16 @@ class RepositoryContractTests(unittest.TestCase):
         missing = [path for path in expected if not (ROOT / path).is_file()]
         self.assertEqual([], missing, f"Missing files: {missing}")
 
+    def test_next_leaves_the_working_tree_clean(self) -> None:
+        """Without these, `next dev` writes an AGENTS.md and changes a tracked file."""
+        config = (ROOT / "apps/web/frontend/next.config.mjs").read_text()
+        self.assertIn("agentRules: false", config)
+        self.assertIn("agentUpgrade: false", config)
+        self.assertIn("next-env.d.ts", (ROOT / ".gitignore").read_text().splitlines())
+
     def test_frontend_contract_artifacts_exist(self) -> None:
         expected = [
             "apps/web/frontend/tsconfig.json",
-            "apps/web/frontend/next-env.d.ts",
             "apps/web/frontend/scripts/codegen.mjs",
             "apps/web/frontend/generated/openapi.json",
             "apps/web/frontend/generated/publication-contracts.json",

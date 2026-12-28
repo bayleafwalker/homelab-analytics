@@ -25,7 +25,8 @@ with socket.socket() as sock:
     print(sock.getsockname()[1])
 PY
 )"
-BASE_URL="http://127.0.0.1:$PORT"
+# The sign-in page: every other page asks the backend who is signed in.
+BASE_URL="http://127.0.0.1:$PORT/login"
 LOG="$(mktemp)"
 BUILD_LOG="$(mktemp)"
 SMOKE_HOME="$ROOT/.tooling/smoke-home"

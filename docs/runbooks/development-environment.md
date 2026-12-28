@@ -8,8 +8,8 @@ make dev-setup
 ```
 
 Setup runs `uv sync --locked --extra dev` from `uv.lock`, bootstraps the pinned
-Node.js 20.20.1 Linux x64 archive when needed, verifies its SHA-256 against the
-[Node.js release checksum](https://nodejs.org/en/blog/release/v20.20.1), then
+Node.js 24.24.0 Linux x64 archive when needed, verifies its SHA-256 against the
+[Node.js release checksum](https://nodejs.org/en/blog/release/v24.24.0), then
 runs `npm ci` from the committed frontend lock and installs the Chromium revision
 selected by locked Playwright under `.tooling/`. It records the checksum-verified
 archive identity beside the runtime; later commands reject runtimes without

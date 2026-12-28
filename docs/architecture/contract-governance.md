@@ -76,7 +76,7 @@ When changing API or publication contracts:
 
 1. update the backend models/definitions
 2. run `python -m apps.api.export_contracts`
-3. run `PATH=.tooling/node-v20.20.1-linux-x64/bin:$PATH npm --prefix apps/web/frontend run codegen`
+3. run `PATH=.tooling/node-v24.24.0-linux-x64/bin:$PATH npm --prefix apps/web/frontend run codegen`
 4. run `make verify-fast`
 5. if the change is breaking, review `dist/contracts/compatibility-summary.md` from `make contract-release-artifacts CONTRACT_BASE_REF=<baseline>`
 

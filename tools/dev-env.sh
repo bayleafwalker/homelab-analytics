@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Shared runtime checks for HLA-owned development entrypoints.
 
-HLA_NODE_ARCHIVE="node-v20.20.1-linux-x64.tar.gz"
-HLA_NODE_ARCHIVE_SHA256="6362e50804cdcc110592201f67beda93bcd702fdcbe1c42840a50d590e3af0ce"
+HLA_NODE_ARCHIVE="node-v24.24.0-linux-x64.tar.gz"
+HLA_NODE_ARCHIVE_SHA256="dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
 HLA_NODE_PROVENANCE="archive=$HLA_NODE_ARCHIVE sha256=$HLA_NODE_ARCHIVE_SHA256"
 
 dev_fail() {
@@ -38,7 +38,7 @@ dev_require_owned_path() {
 
 dev_prepare_env() {
   local root="$1"
-  local node_home="$root/.tooling/node-v20.20.1-linux-x64"
+  local node_home="$root/.tooling/node-v24.24.0-linux-x64"
   local expected_home
   local node_dir="$node_home/bin"
   local node="$node_dir/node"
@@ -47,7 +47,7 @@ dev_prepare_env() {
 
   [[ -d "$node_home" && ! -L "$node_home" ]] \
     || dev_fail "owned pinned Node runtime directory is missing or symlinked at $node_home; run 'make dev-setup'"
-  expected_home="$(cd "$root" && pwd -P)/.tooling/node-v20.20.1-linux-x64"
+  expected_home="$(cd "$root" && pwd -P)/.tooling/node-v24.24.0-linux-x64"
   command -v realpath >/dev/null 2>&1 || dev_fail "realpath is required to verify the owned Node runtime path"
   [[ "$(realpath -e "$node_home" 2>/dev/null)" == "$expected_home" ]] \
     || dev_fail "pinned Node runtime resolves outside this checkout at $node_home"
@@ -62,10 +62,10 @@ dev_prepare_env() {
     [[ "$resolved" == "$expected_home"/* ]] \
       || dev_fail "pinned Node or npm resolves outside this checkout's verified runtime"
   done
-  [[ -x "$node" ]] || dev_fail "pinned Node.js 20.20.1 is missing at $node; run 'make dev-setup'"
+  [[ -x "$node" ]] || dev_fail "pinned Node.js 24.24.0 is missing at $node; run 'make dev-setup'"
   [[ -f "$npm" ]] || dev_fail "pinned npm launcher is missing at $npm; run 'make dev-setup'"
   version="$("$node" --version 2>/dev/null)" || dev_fail "pinned Node.js at $node cannot run; run 'make dev-setup'"
-  [[ "$version" == v20.20.1 ]] || dev_fail "expected pinned Node.js v20.20.1 at $node, found ${version:-unusable}; run 'make dev-setup' after removing the invalid runtime"
+  [[ "$version" == v24.24.0 ]] || dev_fail "expected pinned Node.js v24.24.0 at $node, found ${version:-unusable}; run 'make dev-setup' after removing the invalid runtime"
   PATH="$node_dir:$PATH"
   export PATH
   "$node" "$npm" --version >/dev/null 2>&1 || dev_fail "pinned npm cannot run with $node; run 'make dev-setup'"
