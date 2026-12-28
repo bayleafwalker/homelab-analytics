@@ -40,16 +40,13 @@ def month_of_plain(*rows: Row) -> bytes:
 
 def as_shared(overlap: dict[str, Any]) -> dict[str, str | None]:
     """The answers of a person who says that as many rows as possible are shared."""
-    answers = {
-        answer["row"]: answer["same_as"]
-        for group in overlap["repeated"]
-        for answer in group["choices"][0]["answers"]
-    }
+    answers: dict[str, str | None] = {}
     for question in overlap["questions"]:
         # What isn't certain has no suggestion.
         assert question["certain"] or question["suggested"] is None
-        same = question["suggested"] if question["certain"] else question["candidates"][0]["key"]
-        answers.setdefault(question["row"]["key"], same)
+        free = [c["key"] for c in question["candidates"] if c["key"] not in answers.values()]
+        same = question["suggested"] if question["certain"] else next(iter(free), None)
+        answers[question["row"]["key"]] = same
     return answers
 
 

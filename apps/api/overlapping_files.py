@@ -135,21 +135,6 @@ class OverlappingFiles:
                 }
                 for question in overlap.questions
             ],
-            "repeated": [
-                {
-                    "rows": [_row(row) for row in group.rows],
-                    "others": [_row(row) for row in group.others],
-                    "choices": [
-                        {
-                            "bookings": number,
-                            "answers": [{"row": row, "same_as": same} for row, same in said.items()],
-                        }
-                        for number, said in group.choices
-                    ],
-                    "months_open": group.months_open,
-                }
-                for group in overlap.repeated
-            ],
             "pairs": [
                 {"row": _row(row), "partner": _row(partner), "why": why}
                 for row, partner, why in overlap.pairs

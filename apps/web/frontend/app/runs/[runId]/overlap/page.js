@@ -159,7 +159,6 @@ export default async function OverlapPage(props) {
             runId={runId}
             state={overlap.state}
             questions={questions}
-            repeated={overlap.repeated || []}
             near={near}
             requestId={crypto.randomUUID()}
           >

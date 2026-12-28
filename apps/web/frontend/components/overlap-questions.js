@@ -5,12 +5,9 @@ import React, { useState } from "react";
 import { formatDay, formatMoney } from "@/lib/format";
 import { ResponsiveTable } from "@/components/responsive-table";
 import {
-  EACH,
   EVERY,
   NEW,
   chosenTwice,
-  countName,
-  countValue,
   fieldName,
   likelyName,
   sortQuestions,
@@ -44,6 +41,9 @@ function Choice({ row, value, chosen, onChoose, required, children }) {
   );
 }
 
+// More to choose from than this is a list to open.
+const MANY = 3;
+
 function Question({ row, candidates, chosen, onChoose, twice, required }) {
   return (
     <fieldset className="entityCard overlapQuestion" data-testid="overlap-question">
@@ -56,99 +56,49 @@ function Question({ row, candidates, chosen, onChoose, twice, required }) {
       </div>
       <div className="stack compactStack">
         <div className="metricLabel">It is</div>
-        {candidates.map((candidate) => (
-          <Choice key={candidate.key} row={row} value={candidate.key} chosen={chosen} onChoose={onChoose} required={required}>
-            <span className="overlapBooking">
-              <span>the same as</span>
-              <Booking row={candidate} />
-              <span className="muted">in {candidate.file_name}</span>
-            </span>
-          </Choice>
-        ))}
-        <Choice row={row} value={NEW} chosen={chosen} onChoose={onChoose} required={required}>
-          <span>another booking: count both</span>
-        </Choice>
+        {candidates.length > MANY ? (
+          <div className="field">
+            <select
+              name={fieldName(row.key)}
+              aria-label={`${row.payee}, ${formatDay(row.booked_at)}, is`}
+              value={chosen || ""}
+              onChange={(event) => onChoose(row.key, event.target.value)}
+              required={required}
+            >
+              <option value="" disabled>
+                Choose
+              </option>
+              {[...candidates]
+                .sort((a, b) => a.booked_at.localeCompare(b.booked_at))
+                .map((candidate) => (
+                  <option key={candidate.key} value={candidate.key}>
+                    {`the same as ${formatDay(candidate.booked_at)}, ${candidate.payee} in ${candidate.file_name}`}
+                  </option>
+                ))}
+              <option value={NEW}>another booking: count both</option>
+            </select>
+          </div>
+        ) : (
+          <>
+            {candidates.map((candidate) => (
+              <Choice key={candidate.key} row={row} value={candidate.key} chosen={chosen} onChoose={onChoose} required={required}>
+                <span className="overlapBooking">
+                  <span>the same as</span>
+                  <Booking row={candidate} />
+                  <span className="muted">in {candidate.file_name}</span>
+                </span>
+              </Choice>
+            ))}
+            <Choice row={row} value={NEW} chosen={chosen} onChoose={onChoose} required={required}>
+              <span>another booking: count both</span>
+            </Choice>
+          </>
+        )}
         {twice.has(chosen) ? (
           <p className="warnText">You chose this booking for another row too. It can be only one.</p>
         ) : null}
       </div>
     </fieldset>
-  );
-}
-
-const listed = (rows) => {
-  if (rows.length > 40) return `${formatDay(rows[0].booked_at)} to ${formatDay(rows.at(-1).booked_at)}`;
-  const days = rows.map((row) => formatDay(row.booked_at));
-  const times = new Map();
-  for (const day of days) times.set(day, (times.get(day) || 0) + 1);
-  return [...times].map(([day, count]) => (count > 1 ? `${day} (${count} times)` : day)).join(", ");
-};
-
-/** The rows of one kind of file, a line for each file and payee. */
-function Rows({ rows }) {
-  const groups = new Map();
-  for (const row of rows) {
-    const name = `${row.payee} in ${row.file_name}`;
-    groups.set(name, [...(groups.get(name) || []), row]);
-  }
-  return [...groups].map(([name, found]) => (
-    <p key={name}>
-      <b>{name}</b>, {found.length === 1 ? "1 row" : `${found.length} rows`}: {listed(found)}
-    </p>
-  ));
-}
-
-/** Equal amounts of which the days can't tell how many there were; a person can. */
-function HowMany({ group, number, chosen, onChoose, children }) {
-  const { rows, others, choices, months_open: monthsOpen } = group;
-  const all = rows.length + others.length;
-  const days = [...rows, ...others].map((row) => row.booked_at).sort();
-  const name = countName(number);
-  const option = (value, text) => (
-    <label className="checkboxRow" key={text}>
-      <input
-        type="radio"
-        name={name}
-        value={value}
-        checked={chosen === value}
-        onChange={() => onChoose(name, value)}
-        required
-      />
-      <span>{text}</span>
-    </label>
-  );
-  return (
-    <div className="stack overlapCount" data-testid="overlap-count">
-      <fieldset className="entityCard stack compactStack">
-        <legend className="srOnly">
-          How many bookings of {formatMoney(rows[0].amount, rows[0].currency)}
-        </legend>
-        <h3>
-          How many of these did you actually make? {formatMoney(rows[0].amount, rows[0].currency)} each,{" "}
-          {formatDay(days[0])} to {formatDay(days.at(-1))}
-        </h3>
-        <Rows rows={rows} />
-        <Rows rows={others} />
-        <p className="muted">
-          The dates alone can&apos;t tell which of these rows are the same.
-          {monthsOpen
-            ? " With the right number the total is right. Which month each belongs to is then the likeliest guess; decide one by one to be exact."
-            : ""}
-        </p>
-        {choices.map((choice) =>
-          option(
-            countValue(choice),
-            `${choice.bookings}: ${
-              choice.bookings === all
-                ? "all rows are different"
-                : `${all - choice.bookings} ${all - choice.bookings === 1 ? "is" : "are"} in both files`
-            }`
-          )
-        )}
-        {option(EACH, "I decide one by one")}
-      </fieldset>
-      <div className="stack overlapEach">{children}</div>
-    </div>
   );
 }
 
@@ -226,22 +176,19 @@ const SEND = {
 };
 
 /**
- * What the files make certain gets one answer together, equal amounts near the
- * end of a file a number, and the rest an answer each. Nothing is chosen beforehand; the browser alone shows the single ones. `near` are the
- * pairs of two days that were made without asking and can be corrected here.
+ * What the files make certain gets one answer together, the rest an answer
+ * each. Nothing is chosen beforehand. `near` are the pairs of two days that were made without asking and can be corrected here.
  */
-export function OverlapQuestions({ runId, state, questions, repeated = [], near, requestId, children }) {
+export function OverlapQuestions({ runId, state, questions, near, requestId, children }) {
   const [chosen, setChosen] = useState({});
   const [every, setEvery] = useState(null);
   const [apart, setApart] = useState({});
   const choose = (key, value) => setChosen((now) => ({ ...now, [key]: value }));
-  const [counts, setCounts] = useState({});
-  const asked = sortQuestions({ questions, repeated });
+  const asked = sortQuestions(questions);
   // What is shown one by one now; an answer that covers several rows hides them.
   const open = [
     ...asked.single,
-    ...(every === EVERY.each ? asked.together : []),
-    ...asked.repeated.flatMap((group, n) => (counts[countName(n)] === EACH ? group.questions : []))
+    ...(every === EVERY.each ? asked.together : [])
   ].map(({ row }) => row.key);
   const twice = chosenTwice(Object.fromEntries(open.map((key) => [key, chosen[key] || NEW])));
   const one = ({ row, candidates }) => (
@@ -277,17 +224,12 @@ export function OverlapQuestions({ runId, state, questions, repeated = [], near,
               <div className="stack overlapOneByOne">{asked.together.map(one)}</div>
             </div>
           ) : null}
-          {asked.repeated.map((group, n) => (
-            <HowMany
-              key={group.rows[0].key}
-              group={group}
-              number={n}
-              chosen={counts[countName(n)]}
-              onChoose={(name, value) => setCounts((now) => ({ ...now, [name]: value }))}
-            >
-              {group.questions.map(one)}
-            </HowMany>
-          ))}
+          {asked.single.length > 1 ? (
+            <p className="muted">
+              The dates alone can&apos;t tell which of these are in both files. The bank often books
+              a purchase a day or more later; near the end of a file its partner may be missing.
+            </p>
+          ) : null}
           {asked.single.length ? <div className="stack">{asked.single.map(one)}</div> : null}
         </article>
       ) : null}

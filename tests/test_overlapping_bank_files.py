@@ -7,6 +7,7 @@ All data here is made up.
 from __future__ import annotations
 
 import time
+from datetime import date, timedelta
 from itertools import permutations
 from pathlib import Path
 from typing import Any
@@ -521,7 +522,7 @@ def _purchases(days: list[tuple[int, int]], amount: str) -> list[tuple[str, str,
 
 
 @pytest.mark.parametrize("first", ["bank", "plain"])
-def test_a_daily_coffee_at_the_end_of_a_file_is_asked_about_by_number(
+def test_a_daily_coffee_at_the_end_of_a_file_is_asked_row_by_row(
     tmp_path: Path, first: str
 ) -> None:
     """The bank's file ends on 5 March, the plain one begins on 3 March."""
@@ -537,13 +538,74 @@ def test_a_daily_coffee_at_the_end_of_a_file_is_asked_about_by_number(
     run_id = home.held(getattr(home, second)(files[second]))
     overlap = home.overlap(run_id)
     assert not [question for question in overlap["questions"] if question["suggested"]]
-    [group] = overlap["repeated"]
-    rows = len(group["rows"]) + len(group["others"])
-    [said] = [c["answers"] for c in group["choices"] if c["bookings"] == rows - 3]
-    done = home.answer(run_id, {answer["row"]: answer["same_as"] for answer in said})
+    done = home.answer(run_id, _truthfully(overlap, days_later=0))
     assert done.status_code == 200, done.text
     assert home.total() == (64, 288.0)
     assert home.client.get("/runs/overlaps").json() == {"files": [], "waiting": []}
+
+
+def _workday(day: date) -> date:
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return day
+
+
+def _truthfully(overlap: dict[str, Any], *, days_later: int) -> dict[str, str | None]:
+    """The bank books a purchase so many days later, on a working day."""
+
+    def bought(row: dict[str, Any]) -> date:
+        day = date.fromisoformat(row["booked_at"])
+        if row["file_name"].startswith("bank") or not days_later:
+            return day
+        return _workday(day + timedelta(days=days_later))
+
+    return {
+        question["row"]["key"]: next(
+            (c["key"] for c in question["candidates"] if bought(c) == bought(question["row"])), None
+        )
+        for question in overlap["questions"]
+    }
+
+
+@pytest.mark.parametrize(
+    "order", [("bank3", "plain3", "bank4", "plain4"), ("plain3", "bank4", "bank3", "plain4")]
+)
+def test_answers_stay_true_when_the_next_month_arrives(tmp_path: Path, order: tuple[str, ...]) -> None:
+    """A coffee every working day, booked on the next one."""
+    days = [date(2026, 2, 20) + timedelta(days=n) for n in range(80)]
+    coffees = [(day, _workday(day + timedelta(days=1))) for day in days if day.weekday() < 5]
+    files, inside = {}, {}
+    for month, last in ((3, 31), (4, 30)):
+        for side, kind in enumerate(("plain", "bank")):
+            seen = [one for one in coffees if one[side].month == month]
+            rows = [(one[side].isoformat(), "-4.50", "Example Cafe") for one in seen]
+            own = [
+                (date(2026, month, day).isoformat(), f"-{side}.{month}{day % 7}", f"Edge {kind}")
+                for day in (1, last)
+            ]
+            name = f"{kind}{month}"
+            inside[name] = {one[0] for one in seen}
+            files[name] = (
+                plain(own[0], *rows, own[1])
+                if kind == "plain"
+                else bank(
+                    (*own[0], f"A{month}"),
+                    *((*row, f"R{one[0]:%m%d}") for row, one in zip(rows, seen, strict=True)),
+                    (*own[1], f"B{month}"),
+                )
+            )
+    home = Overlapping(tmp_path)
+    counted: set[date] = set()
+    for loaded, name in enumerate(order, 1):
+        kind = name[:-1]
+        response = getattr(home, kind)(files[name], f"{name}.csv")
+        if response.status_code == 409:
+            run_id = home.held(response)
+            done = home.answer(run_id, _truthfully(home.overlap(run_id), days_later=1))
+            assert done.status_code == 200, done.text
+        counted |= inside[name]
+        assert home.client.get("/runs/overlaps").json() == {"files": [], "waiting": []}
+        assert home.total()[0] == len(counted) + 2 * loaded, name
 
 
 def test_a_waiting_file_is_listed_until_somebody_decides(tmp_path: Path) -> None:

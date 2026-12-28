@@ -310,22 +310,9 @@ class Question:
     #: What it may be the same as, nearest day first.
     candidates: tuple[SeenIn, ...]
     suggested: str | None
-    #: The suggestion gives the right sums, whichever rows belong together. If
-    #: not, there is none, and only a person knows.
+    #: The files show which rows are in both, so that one answer can confirm them
+    #: all. If not, nothing is suggested, and only a person knows.
     certain: bool = False
-
-
-@dataclass(frozen=True)
-class Repeated:
-    """Equal amounts of which only a person knows how many there were."""
-
-    #: The rows that are asked about, and those they may be the same as.
-    rows: tuple[SeenIn, ...]
-    others: tuple[SeenIn, ...]
-    #: For each possible number of bookings, what each row is then the same as.
-    choices: tuple[tuple[int, dict[str, str | None]], ...]
-    #: The total is right with the right number, but perhaps not each month.
-    months_open: bool
 
 
 @dataclass(frozen=True)
@@ -336,8 +323,6 @@ class Overlap:
     already: int
     new: int
     questions: tuple[Question, ...]
-    #: Questions, by their rows, that one number answers together.
-    repeated: tuple[Repeated, ...]
     #: Pairs of bookings with something to look at: (row, partner, why).
     pairs: tuple[tuple[SeenIn, SeenIn, str], ...]
     #: What a person said is not the same as others that count.
@@ -407,7 +392,6 @@ def overlap_of(
         already=len(known),
         new=len(mine - known - asked),
         questions=tuple(_questions(doubts, side, shown)),
-        repeated=tuple(_repeated(doubts, side, shown)),
         pairs=tuple(sorted(pairs, key=lambda p: (p[0].booked_at, p[0].payee, p[0].key))),
         apart=tuple(
             (shown[key], tuple(others))
@@ -487,29 +471,6 @@ def _questions(doubts: list[Doubt], side: int, shown: dict[str, SeenIn]) -> list
             candidates.sort(key=lambda c: (abs(c.booked_at - row.booked_at), c.booked_at, c.key))  # noqa: B023
             questions.append(Question(row, tuple(candidates), suggested.get(key), doubt.suggested is not None))
     return sorted(questions, key=lambda q: (q.row.booked_at, q.row.payee, q.row.key))
-
-
-def _repeated(doubts: list[Doubt], side: int, shown: dict[str, SeenIn]) -> list[Repeated]:
-    found = []
-    for doubt in doubts:
-        rows, others = (
-            tuple(
-                sorted(
-                    (shown[key] for key in {option[which] for option in doubt.options}),
-                    key=lambda row: (row.booked_at, row.payee, row.key),
-                )
-            )
-            for which in (side, 1 - side)
-        )
-        # Of two rows the plain question is easier: the same or not?
-        if doubt.suggested is not None or not doubt.choices or len(rows) + len(others) < 3:
-            continue
-        choices = []
-        for number, same in doubt.choices:
-            partner = {pair[side]: pair[1 - side] for pair in same}
-            choices.append((number, {row.key: partner.get(row.key) for row in rows}))
-        found.append(Repeated(rows, others, tuple(choices), doubt.months_open))
-    return sorted(found, key=lambda r: (r.rows[0].booked_at, r.rows[0].payee, r.rows[0].key))
 
 
 def overlap_refusal(

@@ -366,35 +366,8 @@ class OverlapQuestionModel(BaseModel):
     candidates: list[OverlapRowModel]
     # The key of the likeliest one; only a proposal.
     suggested: str | None = None
-    # The proposal gives the right sums. If not there is none: a person has to say.
+    # The files show which rows are in both. If not, nothing is suggested: a person has to say.
     certain: bool = False
-
-
-class OverlapRowAnswerModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    row: str
-    same_as: str | None = None
-
-
-class OverlapNumberModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # If there were this many bookings, these are the answers to send.
-    bookings: int
-    answers: list[OverlapRowAnswerModel]
-
-
-class OverlapRepeatedModel(BaseModel):
-    """Equal amounts near the end of a file: only a person knows how many there were."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    rows: list[OverlapRowModel]
-    others: list[OverlapRowModel]
-    choices: list[OverlapNumberModel]
-    # The total is right with the right number, but perhaps not each month.
-    months_open: bool
 
 
 class OverlapPairModel(BaseModel):
@@ -426,8 +399,6 @@ class OverlapModel(BaseModel):
     undecided: int = 0
     new: int = 0
     questions: list[OverlapQuestionModel] = Field(default_factory=list)
-    # Questions of the list above that one number answers together.
-    repeated: list[OverlapRepeatedModel] = Field(default_factory=list)
     pairs: list[OverlapPairModel] = Field(default_factory=list)
     # Rows that somebody said are not the same as these others.
     apart: list[OverlapApartModel] = Field(default_factory=list)

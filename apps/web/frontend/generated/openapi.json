@@ -9653,13 +9653,6 @@
             "title": "Questions",
             "type": "array"
           },
-          "repeated": {
-            "items": {
-              "$ref": "#/components/schemas/OverlapRepeatedModel"
-            },
-            "title": "Repeated",
-            "type": "array"
-          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -9686,28 +9679,6 @@
           "state"
         ],
         "title": "OverlapModel",
-        "type": "object"
-      },
-      "OverlapNumberModel": {
-        "additionalProperties": false,
-        "properties": {
-          "answers": {
-            "items": {
-              "$ref": "#/components/schemas/OverlapRowAnswerModel"
-            },
-            "title": "Answers",
-            "type": "array"
-          },
-          "bookings": {
-            "title": "Bookings",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "bookings",
-          "answers"
-        ],
-        "title": "OverlapNumberModel",
         "type": "object"
       },
       "OverlapPairModel": {
@@ -9775,45 +9746,6 @@
         "title": "OverlapQuestionModel",
         "type": "object"
       },
-      "OverlapRepeatedModel": {
-        "additionalProperties": false,
-        "description": "Equal amounts near the end of a file: only a person knows how many there were.",
-        "properties": {
-          "choices": {
-            "items": {
-              "$ref": "#/components/schemas/OverlapNumberModel"
-            },
-            "title": "Choices",
-            "type": "array"
-          },
-          "months_open": {
-            "title": "Months Open",
-            "type": "boolean"
-          },
-          "others": {
-            "items": {
-              "$ref": "#/components/schemas/OverlapRowModel"
-            },
-            "title": "Others",
-            "type": "array"
-          },
-          "rows": {
-            "items": {
-              "$ref": "#/components/schemas/OverlapRowModel"
-            },
-            "title": "Rows",
-            "type": "array"
-          }
-        },
-        "required": [
-          "rows",
-          "others",
-          "choices",
-          "months_open"
-        ],
-        "title": "OverlapRepeatedModel",
-        "type": "object"
-      },
       "OverlapResultModel": {
         "additionalProperties": false,
         "properties": {
@@ -9845,31 +9777,6 @@
           "figures_updated"
         ],
         "title": "OverlapResultModel",
-        "type": "object"
-      },
-      "OverlapRowAnswerModel": {
-        "additionalProperties": false,
-        "properties": {
-          "row": {
-            "title": "Row",
-            "type": "string"
-          },
-          "same_as": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Same As"
-          }
-        },
-        "required": [
-          "row"
-        ],
-        "title": "OverlapRowAnswerModel",
         "type": "object"
       },
       "OverlapRowModel": {

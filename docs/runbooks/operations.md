@@ -247,11 +247,10 @@ the five days before and after the two. A payee and amount that comes more than 
 matched where no booking can be hidden outside one of the files. Anything less clear is a question:
 the file waits, nothing of it counts, and `/runs/<id>/overlap` shows the rows side by side.
 
-One answer covers several questions only where every pairing that the files allow gives the same
-number of bookings in every month. Where equal purchases repeat near the end of a file, the page
-asks how many there really were, and offers only the numbers that are possible. The total is then
-right; if the dates leave the month open, the page says so, and answers one by one settle it. A
-pair on the same day near the end of a file counts once, and is shown so that it can be corrected.
+One answer covers several questions only where every pairing that the files allow leaves the same
+rows without a partner. Where equal purchases repeat near the end of a file, the page asks about
+each of them, because a wrong one left over could later be paired with a booking of the next file.
+What was answered stays true when more files arrive; what they leave open is asked again. A pair on the same day near the end of a file counts once, and is shown so that it can be corrected.
 
 Waiting files, also from a watched folder or a schedule (there the file is in the failed folder),
 are listed on Review, on the front page and in `GET /runs/overlaps` (`waiting`), with the number of

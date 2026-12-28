@@ -283,19 +283,11 @@ def test_years_of_a_daily_ticket_are_quick() -> None:
     started = time.monotonic()
     result = pairing(plain, export, whole_month=False)
     assert time.monotonic() - started < 5
-    [doubt] = result.doubts
-    # The first and last few may be alone, so the number is asked for.
-    assert doubt.suggested is None
-    assert dict(doubt.choices)[2499] == {(f"p{day:05}", f"e{day:05}") for day in days}
-    assert len(doubt.choices) < 12
+    # The first and last few may be alone, and nothing says which.
+    assert [doubt.suggested for doubt in result.doubts] == [None]
     # On the same days too: posted a day later, the first and last would be alone.
     same = pairing(plain, [row(f"e{day:05}", day) for day in days], whole_month=False)
-    [doubt] = same.doubts
-    number, nearest = doubt.choices[0]
-    assert (doubt.suggested, number) == (None, 2499)
-    assert {(one[1:], other[1:]) for one, other in nearest} == {
-        (f"{day:05}", f"{day:05}") for day in days
-    }
+    assert [doubt.suggested for doubt in same.doubts] == [None]
 
 
 def _purchases(kind: str, rng: random.Random) -> list[tuple[int, str]]:
@@ -320,50 +312,67 @@ def _posted(how: str, day: int, rng: random.Random) -> int:
     return day
 
 
+def _answered(result: Pairing, side: int, answers: dict[tuple[str, str], bool]) -> None:
+    """What a person says who knows: "p7" and "e7" are one purchase."""
+    for doubt in result.doubts:
+        same = dict(doubt.suggested or ((one, two) for one, two in doubt.options if one[1:] == two[1:]))
+        if doubt.suggested is not None:
+            for key in (0, 1):
+                there = {option[1 - key][1:] for option in doubt.options}
+                shared = {one[key] for one in doubt.options if one[key][1:] in there}
+                assert {pair[key] for pair in same.items()} == shared
+        for new in {option[side] for option in doubt.options}:
+            pair = next((pair for pair in same.items() if pair[side] == new), None)
+            if pair:
+                answers[pair] = True
+            else:
+                answers.update({option: False for option in doubt.options if option[side] == new})
+
+
 @pytest.mark.parametrize("how", ["same day", "two days later", "working days"])
 @pytest.mark.parametrize("kind", ["daily", "weekly", "random"])
-def test_one_answer_never_gives_a_wrong_sum(kind: str, how: str) -> None:
-    """Against households whose purchases are known: what is proposed has the right
-    sum in every month, and where nothing is proposed the right number is offered."""
-    proposed = numbers = 0
-    for seed in range(120):
+def test_answers_stay_true_when_later_files_arrive(kind: str, how: str) -> None:
+    """Three to five files of both kinds in any order, one of them taken back in between."""
+    for seed in range(60):
         rng = random.Random(seed)
         bought = _purchases(kind, rng)
         dates = [(day, _posted(how, day, rng), amount) for day, amount in bought]
-        length = rng.choice([7, 14, 31])
-        if rng.random() < 0.5:
-            start = rng.randrange(70 - length)
-            plain_days = bank_days = (start, start + length)
-        else:
-            plain_days, bank_days = (0, 35 + length // 4), (35 - length // 4, 70)
-            if rng.random() < 0.5:
-                plain_days, bank_days = bank_days, plain_days
 
-        def file(kind: str, days: tuple[int, int], column: int) -> list[Booking]:
-            inside = [n for n, seen in enumerate(dates) if days[0] <= seen[column] <= days[1]]  # noqa: B023
-            edges = [row(f"{kind}-edge{n}", day, "-98" if column else "-99") for n, day in enumerate(days)]
-            return edges + [row(f"{kind}{n}", dates[n][column], dates[n][2]) for n in inside]  # noqa: B023
+        def file(side: int, first: int, last: int, number: int) -> tuple[int, list[Booking]]:
+            name = "pe"[side]
+            rows = [
+                row(f"{name}{n}", seen[side], seen[2])
+                for n, seen in enumerate(dates)  # noqa: B023
+                if first <= seen[side] <= last
+            ]
+            edges = [
+                row(f"{name}-{number}-{side}-{day}", day, f"-9{number}.{side}")
+                for day in (first, last)
+            ]
+            return side, rows + edges
 
-        plain, export = file("p", plain_days, 0), file("e", bank_days, 1)
-        booked = {one.key: f"{one.booked_at:%Y-%m}" for one in plain}
-        here = {one.key[1:] for one in export}
-        result = pairing(plain, export, whole_month=False)
-        shared = len(result.pairs)
-        for doubt in result.doubts:
-            ones, others = ({option[side] for option in doubt.options} for side in (0, 1))
-            true = {one for one in ones if one[1:] in here}
-            shared += len(true)
-            if doubt.suggested is None:
-                assert len(ones) + len(others) - len(true) in dict(doubt.choices), seed
-                numbers += 1
-                continue
-            same = {one for one, _ in doubt.suggested}
-            assert sorted(booked[one] for one in same) == sorted(booked[one] for one in true), seed
-            proposed += 1
-        # What was paired without asking is right too.
-        assert shared == len({one.key[1:] for one in plain} & here - {"-edge0", "-edge1"}), seed
-    assert numbers or how == "same day"
-    assert proposed or kind == "daily" or how == "same day"
+        files = []
+        for number in range(rng.randint(3, 5)):
+            first = rng.randrange(60)
+            files.append(file(rng.choice([0, 1]), first, first + rng.randint(7, 35), number))
+        steps = [*files, files[0], files[0]]  # Taken back, and loaded again.
+        counting: list[tuple[int, list[Booking]]] = []
+        answers: dict[tuple[str, str], bool] = {}
+        for step in steps:
+            if step in counting:
+                counting.remove(step)
+            else:
+                counting.append(step)
+            sides = [side_of(rows for side, rows in counting if side == which) for which in (0, 1)]
+            for _ in range(5):
+                result = pair_bookings(*sides, answers)
+                if not result.doubts:
+                    break
+                _answered(result, step[0], answers)
+            assert not result.doubts, seed
+            keys = [set(side.bookings) for side in sides]
+            shared = {key[1:] for key in keys[0]} & {key[1:] for key in keys[1]}
+            assert len(result.pairs) == len(shared), seed
 
 
 def test_a_row_whose_partner_may_be_outside_is_not_proposed() -> None:
@@ -372,10 +381,16 @@ def test_a_row_whose_partner_may_be_outside_is_not_proposed() -> None:
     export = [row("e-edge", 1, "-1", "b"), *(row(f"e{day}", day) for day in range(1, 34))]
     [doubt] = pairing(plain, export, whole_month=False).doubts
     assert doubt.suggested is None
-    ones, others = ({option[side] for option in doubt.options} for side in (0, 1))
-    assert dict(doubt.choices)[len(ones | others) - 3] == {
-        (f"p{day}", f"e{day}") for day in (31, 32, 33)
-    }
+
+
+def test_rows_are_only_proposed_if_the_ones_left_over_are_certain() -> None:
+    """One of two is left over; which one matters as soon as a later file comes."""
+    either = pairing([row("p1", 28), row("p2", 29)], [row("e", 30)])
+    assert [doubt.suggested for doubt in either.doubts] == [None]
+    both = pairing([row("p1", 14), row("p2", 15)], [row("e1", 16), row("e2", 17)])
+    [doubt] = both.doubts
+    assert doubt.suggested is not None
+    assert {key for pair in doubt.suggested for key in pair} == {"p1", "p2", "e1", "e2"}
 
 
 def test_a_row_without_the_partner_it_must_have_gets_a_free_choice() -> None:
@@ -383,7 +398,6 @@ def test_a_row_without_the_partner_it_must_have_gets_a_free_choice() -> None:
     result = pairing([row("p1", 14), row("p2", 15)], [row("e", 16)])
     [doubt] = result.doubts
     assert doubt.suggested is None
-    assert [number for number, _ in doubt.choices] == [2, 3]
 
 
 def test_a_same_day_pair_near_the_end_of_both_files_is_marked() -> None:
@@ -410,5 +424,3 @@ def test_a_row_left_over_beside_a_sure_pair_need_not_have_a_partner() -> None:
     assert paired(result) == {("p1", "e0")}
     [doubt] = result.doubts
     assert doubt.suggested is None
-    # Only the cafe is shared, so three bookings.
-    assert 3 in dict(doubt.choices)

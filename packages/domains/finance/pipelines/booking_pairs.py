@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from packages.domains.finance.pipelines.booking_counts import count_bookings
+from packages.domains.finance.pipelines.shared_rows import shared_rows
 
 #: Covers a purchase on a Thursday that is posted after a long weekend.
 WINDOW_DAYS = 5
@@ -119,12 +119,8 @@ class Doubt:
 
     #: Every (plain, export) that is possible.
     options: frozenset[tuple[str, str]]
-    #: What to propose, one to one. None if the number of bookings isn't certain.
+    #: What to propose, one to one. None if it isn't certain which rows are in both.
     suggested: frozenset[tuple[str, str]] | None
-    #: The numbers of bookings that these rows can be, each with its pairs.
-    choices: tuple[tuple[int, frozenset[tuple[str, str]]], ...] = ()
-    #: Even the right number leaves open in which month each booking is.
-    months_open: bool = False
 
 
 @dataclass(frozen=True)
@@ -251,13 +247,16 @@ def _pair_equal_amounts(
         if not plain_case:
             doubts.append(Doubt(options, None))
             continue
-        counted = count_bookings(ones, others, plain, export, _WINDOW, free)
-        nearest = _nearest(ones, others, possible)
-        months = {one.key: f"{one.booked_at:%Y-%m}" for one in ones}
-        same_sums = counted.certain is not None and Counter(
-            months[one] for one, _ in counted.certain
-        ) == Counter(months[one] for one, _ in nearest)
-        doubts.append(Doubt(options, nearest if same_sums else counted.certain, counted.choices, counted.months_open))
+        certain = shared_rows(ones, others, plain, export, _WINDOW, free)
+        if certain is None:
+            doubts.append(Doubt(options, None))
+            continue
+        # Of the pairings of the same rows the one that reads best.
+        nearest = _nearest([one for one, _ in certain], [other for _, other in certain], possible)
+        whole = len(nearest) == len(certain)
+        doubts.append(
+            Doubt(options, nearest if whole else frozenset((one.key, other.key) for one, other in certain))
+        )
     return Pairing(tuple(pairs), tuple(doubts))
 
 
