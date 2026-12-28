@@ -9,6 +9,7 @@ import { Months } from "@/components/almanac/months";
 import { Questions } from "@/components/almanac/questions";
 import { ToLookAt } from "@/components/almanac/to-look-at";
 import { AlmanacShell } from "@/components/almanac/shell";
+import { ForgetDrafts } from "@/components/forget-drafts";
 import { StatePanel } from "@/components/state-panel";
 import { knownBetween, lastOfMonth, shiftMonth } from "@/lib/almanac/model";
 import { textsFor } from "@/lib/almanac/texts";
@@ -207,6 +208,7 @@ export default async function NowPage(props) {
 
   return (
     <AlmanacShell {...shell} {...titlesOf(t, view)}>
+      <ForgetDrafts overlaps={overlaps} />
       <ToLookAt t={t} recounts={recounts} overlaps={overlaps} />
       <Heading t={t} view={view} currency={currency} />
       <section className="almanacColumns almanacCalendar">

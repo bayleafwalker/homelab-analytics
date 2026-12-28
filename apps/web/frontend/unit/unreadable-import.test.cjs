@@ -114,6 +114,7 @@ function app(answers = {}, runs = [LOST, OUT, REFUSED]) {
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
       getOwnAccounts: async () => ({ questions: [], answers: [] }),
+      getOpenOverlaps: async () => ({ files: [], waiting: [] }),
       getImportHistory: async () => ({ entries: [], timezone: "UTC" }),
       getRun,
       getBlockingRun: async (id) => (id ? getRun(id) : null),

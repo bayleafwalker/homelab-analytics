@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { AwaitingReportsNotice } from "@/components/awaiting-reports-notice";
+import { ForgetDrafts } from "@/components/forget-drafts";
 import { OwnAccountNotice } from "@/components/own-accounts";
 import {
   BlockedByNotice,
@@ -19,6 +20,7 @@ import {
   getCurrentUser,
   getOwnAccounts,
   getMonthlyCashflow,
+  getOpenOverlaps,
   getPublicationAudit,
   getRecurringCostBaseline,
   getRun,
@@ -47,13 +49,14 @@ export default async function IngestSummaryPage(props) {
   }
   if (!run) notFound();
 
-  const [publicationAudit, cashflowRows, recurringBaseline, affordabilityRatios, attentionItems] =
+  const [publicationAudit, cashflowRows, recurringBaseline, affordabilityRatios, attentionItems, overlaps] =
     await Promise.all([
       getPublicationAudit({ runId }),
       getMonthlyCashflow(),
       getRecurringCostBaseline(),
       getAffordabilityRatios(),
       getAttentionItems(),
+      getOpenOverlaps(),
     ]);
 
   // Newest month: one row per currency, never a single arbitrary one.
@@ -87,6 +90,7 @@ export default async function IngestSummaryPage(props) {
       }
     >
       <section className="stack">
+        <ForgetDrafts overlaps={overlaps} />
         <AwaitingReportsNotice run={run} canRetry={roleOf(user) !== "reader"} />
         <TakenBackNotice run={run} canChange={canChange} />
         <UnreadableFileNotice run={run} />

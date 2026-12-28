@@ -51,6 +51,7 @@ const { default: ReviewPage } = compile("app/review/page.js", {
     OwnAccountSection: () => null,
     ownAccountError: () => "",
   },
+  "@/components/forget-drafts": { ForgetDrafts: () => null },
   "@/components/open-overlaps": { OpenOverlaps: () => null },
   "@/components/recount-notice": { RecountNotice: () => null },
   "@/components/responsive-table": compile("components/responsive-table.js", {
