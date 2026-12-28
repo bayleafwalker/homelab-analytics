@@ -66,7 +66,7 @@ function serve(t, replies) {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = new URL(input.url ?? input);
     requests.push(url.pathname + url.search);
-    const reply = replies[url.pathname] ?? { body: { rows: [], datasets: [], runs: [] } };
+    const reply = replies[url.pathname] ?? { body: { rows: [], datasets: [], runs: [], files: [], waiting: [] } };
     if (reply instanceof Error) throw reply;
     return new Response(JSON.stringify(reply.body ?? {}), {
       status: reply.status ?? 200,

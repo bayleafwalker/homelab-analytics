@@ -2,9 +2,16 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
+import { ForgetDrafts } from "@/components/forget-drafts";
 import { BlockedByNotice } from "@/components/take-back";
 import { UploadDetectionWizard } from "@/components/upload-detection-wizard";
-import { getBlockingRun, getCurrentUser, getKnownAccounts, getSourceAssets } from "@/lib/backend";
+import {
+  getBlockingRun,
+  getCurrentUser,
+  getKnownAccounts,
+  getOpenOverlaps,
+  getSourceAssets
+} from "@/lib/backend";
 import { roleOf } from "@/lib/role";
 
 function errorCopy(error) {
@@ -107,6 +114,7 @@ export default async function UploadPage(props) {
     (record) => record.enabled && !record.archived
   );
   const knownAccounts = await getKnownAccounts();
+  const overlaps = await getOpenOverlaps();
   const feedback = parseFeedback(searchParams?.feedback);
   const blockedBy = await getBlockingRun(feedback?.blockedByRunId);
   const error = errorCopy(searchParams?.error || feedback?.errorCode);
@@ -125,6 +133,7 @@ export default async function UploadPage(props) {
         ))}
       </datalist>
       <section className="stack">
+        <ForgetDrafts overlaps={overlaps} />
         <UploadDetectionWizard activeSourceAssets={activeSourceAssets} />
 
         {error ? (

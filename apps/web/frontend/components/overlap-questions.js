@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 import { formatDay, formatMoney } from "@/lib/format";
 import { ResponsiveTable } from "@/components/responsive-table";
@@ -13,6 +13,7 @@ import {
   sortQuestions,
   withSuggestions
 } from "@/lib/overlap-answers";
+import { keepDraft, readDraft } from "@/lib/overlap-draft";
 
 function Booking({ row }) {
   return (
@@ -177,12 +178,28 @@ const SEND = {
 
 /**
  * What the files make certain gets one answer together, the rest an answer
- * each. Nothing is chosen beforehand. `near` are the pairs of two days that were made without asking and can be corrected here.
+ * each. Nothing is chosen beforehand; for a waiting file, choices that were not
+ * sent come back from this browser. `near` are the pairs of two days that were made without asking and can be corrected here.
  */
 export function OverlapQuestions({ runId, state, questions, near, requestId, children }) {
   const [chosen, setChosen] = useState({});
   const [every, setEvery] = useState(null);
   const [apart, setApart] = useState({});
+  const [restored, setRestored] = useState(false);
+  const waits = state === "waiting";
+  // Once, after the first drawing: the server can't know what this browser kept.
+  useEffect(() => {
+    const kept = waits ? readDraft(runId, questions, near) : null;
+    if (!kept) return;
+    setChosen((now) => ({ ...kept.chosen, ...now }));
+    setEvery((now) => now || kept.every);
+    setApart((now) => ({ ...kept.apart, ...now }));
+    setRestored(true);
+  }, []);
+  useEffect(() => {
+    const some = every || Object.keys(chosen).length || Object.keys(apart).length;
+    if (waits && some) keepDraft(runId, questions, { chosen, every, apart });
+  }, [waits, runId, questions, chosen, every, apart]);
   const choose = (key, value) => setChosen((now) => ({ ...now, [key]: value }));
   const asked = sortQuestions(questions);
   // What is shown one by one now; an answer that covers several rows hides them.
@@ -206,6 +223,11 @@ export function OverlapQuestions({ runId, state, questions, near, requestId, chi
     <form className="stack" action={`/runs/${runId}/overlap/answer`} method="post">
       <input type="hidden" name="request_id" value={requestId} />
       <input type="hidden" name="state" value={state} />
+      {restored ? (
+        <p className="muted" role="status">
+          Your choices from last time are filled in. Nothing was sent yet.
+        </p>
+      ) : null}
       {questions.length ? (
         <article className="panel section stack">
           <div className="sectionHeader">

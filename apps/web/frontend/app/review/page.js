@@ -6,6 +6,7 @@ import {
   OwnAccountSection,
   ownAccountError,
 } from "@/components/own-accounts";
+import { ForgetDrafts } from "@/components/forget-drafts";
 import { OpenOverlaps } from "@/components/open-overlaps";
 import { RecountNotice } from "@/components/recount-notice";
 import { ResponsiveTable } from "@/components/responsive-table";
@@ -99,6 +100,7 @@ export default async function ReviewPage(props) {
           later={Boolean(searchParams?.later)}
         />
         <RecountNotice recounts={recounts} canAnswer={canAnswer} />
+        <ForgetDrafts overlaps={overlaps} />
         <OpenOverlaps files={overlaps.files} waiting={overlaps.waiting} canAnswer={canAnswer} />
         <OwnAccountSection questions={own.questions} answers={own.answers} canAnswer={canAnswer} />
         <article className="panel section">

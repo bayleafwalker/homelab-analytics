@@ -255,7 +255,8 @@ What was answered stays true when more files arrive; what they leave open is ask
 Waiting files, also from a watched folder or a schedule (there the file is in the failed folder),
 are listed on Review, on the front page and in `GET /runs/overlaps` (`waiting`), with the number of
 bookings that don't count yet. "Leave it: import nothing" ends the reminder (`left_out_file` in
-`change_record`); the file can still be answered on its own page. `-10` and `-10.00` in plain files
+`change_record`); the file can still be answered on its own page. Choices that were not sent
+yet stay in that browser (`localStorage`, keys of rows only) until the file is sent or left out. `-10` and `-10.00` in plain files
 are the same amount. Each answer is a `change_record` (`same_booking`) and
 can be taken back on the same page; the question is then open again, listed on Review, and until it
 is answered both bookings count. Taking back a long file can open questions in the shorter ones; the
