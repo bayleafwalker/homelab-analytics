@@ -10,7 +10,7 @@
     "build": "npm run tokens:build && next build",
     "dev": "npm run tokens:build && next dev",
     "start": "next start",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "storybook": "npm run tokens:build && storybook dev -p 6006 --ci",
     "storybook:build": "npm run tokens:build && storybook build",
     "playwright:test": "playwright test",
