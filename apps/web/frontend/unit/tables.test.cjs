@@ -118,12 +118,15 @@ const table = (count, props, row = {}) =>
 
 test("a long foldable schedule shows twelve rows and folds the rest without script", () => {
   const html = table(25, { foldable: true });
-  assert.match(html, /^<div class="rtableFold">.*<details><summary[^>]*>Show all 25 rows<\/summary><\/details><\/div>$/);
+  assert.match(html, /^<div class="rtableFold">.*<details><summary><span class="whenClosed">Show all 25 rows<\/span><span class="whenOpen">Show fewer rows<\/span><\/summary><\/details><\/div>$/);
   // Only on a screen: a printed table has every row.
   assert.match(
     read("app/primitives.css"),
     /@media screen \{\s*\.rtableFold:has\(> details:not\(\[open\]\)\) tbody tr:nth-child\(n \+ 13\) \{\s*display: none;\s*\}\s*\}/,
   );
+  // Once open, the way back says so and stays on the screen beside the rows.
+  assert.match(read("app/primitives.css"), /details\[open\] \{\s*position: sticky;\s*bottom: 0;/);
+  assert.match(read("app/primitives.css"), /details\[open\] \.whenClosed,\s*\.rtableFold > details:not\(\[open\]\) \.whenOpen \{\s*display: none;/);
   assert.doesNotMatch(table(24, { foldable: true }), /<details/);
   assert.doesNotMatch(table(25), /<details/);
 });

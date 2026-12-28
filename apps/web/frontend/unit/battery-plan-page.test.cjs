@@ -61,6 +61,7 @@ function compile(rel) {
   return mod.exports;
 }
 
+STUBS["@/components/table-fold"] = compile("components/table-fold.js");
 STUBS["@/components/responsive-table"] = compile("components/responsive-table.js");
 const Page = compile("app/utilities/battery-plan/page.js").default;
 

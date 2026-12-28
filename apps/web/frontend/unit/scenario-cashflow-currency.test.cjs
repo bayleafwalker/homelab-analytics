@@ -77,7 +77,9 @@ test("scenarioCurrency is unavailable for missing, generic or conflicting units"
   );
 });
 
-const responsiveTable = compile("components/responsive-table.js");
+const responsiveTable = compile("components/responsive-table.js", {
+  "@/components/table-fold": compile("components/table-fold.js"),
+});
 
 function loadTariffShockPanel() {
   const state = { calls: 0 };

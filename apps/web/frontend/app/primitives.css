@@ -295,6 +295,31 @@
   }
 }
 
+.rtableFold > details > summary {
+  padding: 8px 0;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.rtableFold > details[open] .whenClosed,
+.rtableFold > details:not([open]) .whenOpen {
+  display: none;
+}
+
+/* While the open table is in view, so is the way to fold it again. That needs a
+   panel that doesn't scroll on its own; the table inside it still does. */
+.panel.section:has(.rtableFold) {
+  overflow-x: visible;
+}
+
+.rtableFold > details[open] {
+  position: sticky;
+  bottom: 0;
+  /* Paper lets a little through; the page's own colour below it does not. */
+  background: linear-gradient(var(--paper), var(--paper)) var(--bg);
+  border-top: 1px solid var(--line);
+}
+
 @media print {
   .rtableFold > details {
     display: none;

@@ -1,5 +1,7 @@
 import React from "react";
 
+import { TableFold } from "@/components/table-fold";
+
 // A foldable table with more rows than this shows its first 12 (primitives.css).
 const FOLD_ABOVE = 24;
 
@@ -117,9 +119,7 @@ export function ResponsiveTable({ columns, rows, rowKey, label, caption, empty =
   return (
     <div className="rtableFold">
       {table}
-      <details>
-        <summary style={{ cursor: "pointer", color: "var(--text-2)" }}>Show all {rows.length} rows</summary>
-      </details>
+      <TableFold count={rows.length} />
     </div>
   );
 }
