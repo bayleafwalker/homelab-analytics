@@ -13,15 +13,18 @@ function storage() {
   }
 }
 
+/** What was asked about a row: a choice is only true for the same question. */
+const offered = ({ candidates }) => candidates.map((candidate) => candidate.key).sort().join("|");
+
 /** What one answer for all of them would say; another table needs another answer. */
 function table(questions) {
   const { together } = sortQuestions(questions);
   const likely = withSuggestions(together, {});
-  return together.map(({ row }) => `${row.key}=${likely[row.key]}`).sort().join("|");
+  return together
+    .map((question) => `${question.row.key}=${likely[question.row.key]}:${offered(question)}`)
+    .sort()
+    .join(" ");
 }
-
-/** What was asked about a row: a choice is only true for the same question. */
-const offered = ({ candidates }) => candidates.map((candidate) => candidate.key).sort().join("|");
 
 /** Keep what is on the page now; answers hidden by one for all of them are not. */
 export function keepDraft(runId, questions, near, { chosen, every, apart }) {

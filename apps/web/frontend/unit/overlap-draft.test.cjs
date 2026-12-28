@@ -69,6 +69,9 @@ test("one answer for all is not carried over to another table", () => {
   keepDraft("r1", QUESTIONS, NEAR, { ...CHOICES, every: "likely" });
   const other = [QUESTIONS[0], question("p2", ["b9"], true), QUESTIONS[2]];
   assert.equal(readDraft("r1", other, NEAR).every, null);
+  // The same suggestion, but one more booking that it could be.
+  const wider = [QUESTIONS[0], question("p2", ["b2", "b9"], true), QUESTIONS[2]];
+  assert.equal(readDraft("r1", wider, NEAR).every, null);
 });
 
 test("answers hidden by one for all of them don't come back", () => {
