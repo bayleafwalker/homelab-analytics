@@ -669,12 +669,13 @@ export async function getOverlap(runId: string) {
   };
 }
 
-// The files that count and still have a question about a shared booking.
+// Files that count and still have a question about a shared booking, and files
+// that wait for an answer before anything of them counts.
 export async function getOpenOverlaps() {
   const read = await backendJsonRequest("get", "/runs/overlaps", {
     cookieHeader: (await cookies()).toString()
   }).catch(() => null);
-  return read?.response.ok && read.data ? read.data.files : [];
+  return read?.response.ok && read.data ? read.data : { files: [], waiting: [] };
 }
 
 // What an update of the app counts differently, until somebody has seen it.

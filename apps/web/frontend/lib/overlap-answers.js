@@ -5,6 +5,9 @@
 export const NEW = "new";
 const FIELD = "row.";
 const LIKELY = "likely.";
+const COUNT = "count.";
+/** Instead of a number: decide about each row. */
+export const EACH = "each";
 /** One answer for the whole file, or a decision per booking. */
 export const EVERY = { field: "every", likely: "likely", apart: "apart", each: "each" };
 
@@ -14,6 +17,38 @@ export function fieldName(key) {
 
 export function likelyName(key) {
   return `${LIKELY}${key}`;
+}
+
+export function countName(number) {
+  return `${COUNT}${number}`;
+}
+
+/** The answers that a number of bookings stands for, as the value of its choice. */
+export function countValue(choice) {
+  return JSON.stringify(choice.answers.map(({ row, same_as }) => [row, same_as ?? null]));
+}
+
+function countedAnswers(value) {
+  try {
+    return JSON.parse(value).map(([row, same_as]) => ({ row: String(row), same_as }));
+  } catch {
+    return []; // Then the rows have no answer, and the page asks again.
+  }
+}
+
+/** The questions of a file by the way they are asked. */
+export function sortQuestions({ questions = [], repeated = [] }) {
+  const counted = new Set(repeated.flatMap(({ rows }) => rows.map(({ key }) => key)));
+  const rest = questions.filter(({ row }) => !counted.has(row.key));
+  const certain = rest.filter((question) => question.certain);
+  return {
+    together: certain.length > 1 ? certain : [],
+    repeated: repeated.map((group) => {
+      const keys = new Set(group.rows.map(({ key }) => key));
+      return { ...group, questions: questions.filter(({ row }) => keys.has(row.key)) };
+    }),
+    single: certain.length > 1 ? rest.filter((question) => !question.certain) : rest
+  };
 }
 
 /** The answers in a sent form. `paired` rows are only sent when they are not the same. */
@@ -28,6 +63,13 @@ export function readAnswers(form) {
     forAll.add(row);
     const alone = every === EVERY.apart || value === NEW;
     answers.push({ row, same_as: alone ? null : String(value) });
+  }
+  for (const [name, value] of form.entries()) {
+    if (!name.startsWith(COUNT) || value === EACH) continue;
+    for (const answer of countedAnswers(String(value))) {
+      forAll.add(answer.row);
+      answers.push(answer);
+    }
   }
   for (const [name, value] of form.entries()) {
     if (!name.startsWith(FIELD) || forAll.has(name.slice(FIELD.length))) continue;

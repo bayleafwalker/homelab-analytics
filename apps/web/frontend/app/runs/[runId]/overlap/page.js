@@ -105,7 +105,9 @@ export default async function OverlapPage(props) {
   const blockedBy = await getBlockingRun(blockedByRunId);
   const error = overlapError(searchParams?.error);
   const done = DONE[searchParams?.done];
-  const near = (overlap?.pairs || []).filter((pair) => pair.why === "near_day");
+  const near = (overlap?.pairs || []).filter((pair) =>
+    ["near_day", "same_day_near_end"].includes(pair.why)
+  );
   const questions = overlap?.questions || [];
   const waiting = overlap?.state === "waiting";
   const canSend = overlap && (overlap.state !== "counts" || questions.length || near.length);
@@ -148,6 +150,7 @@ export default async function OverlapPage(props) {
                 : ""}
               Each booking counts once, with the bank&apos;s own row where there is one. You can take
               back the file and every answer afterwards.
+              {waiting ? " If you go away now, the file waits, and the front page says so." : ""}
             </p>
           </article>
         ) : null}
@@ -156,12 +159,19 @@ export default async function OverlapPage(props) {
             runId={runId}
             state={overlap.state}
             questions={questions}
+            repeated={overlap.repeated || []}
             near={near}
             requestId={crypto.randomUUID()}
           >
-            <Link className="ghostButton" href={waiting ? "/upload" : `/runs/${runId}`}>
-              {waiting ? "Leave it: import nothing" : "Leave as it is"}
-            </Link>
+            {waiting ? (
+              <button className="ghostButton" type="submit" name="leave_out" value="1" formNoValidate>
+                Leave it: import nothing
+              </button>
+            ) : (
+              <Link className="ghostButton" href={`/runs/${runId}`}>
+                Leave as it is
+              </Link>
+            )}
           </OverlapQuestions>
         ) : (
           <div className="buttonRow">

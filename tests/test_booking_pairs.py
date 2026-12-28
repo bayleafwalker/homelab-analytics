@@ -10,6 +10,8 @@ import time
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from packages.domains.finance.pipelines.booking_pairs import (
     Booking,
     Pairing,
@@ -282,10 +284,131 @@ def test_years_of_a_daily_ticket_are_quick() -> None:
     result = pairing(plain, export, whole_month=False)
     assert time.monotonic() - started < 5
     [doubt] = result.doubts
-    assert len(doubt.suggested) == len(plain)
+    # The first and last few may be alone, so the number is asked for.
+    assert doubt.suggested is None
+    assert dict(doubt.choices)[2499] == {(f"p{day:05}", f"e{day:05}") for day in days}
+    assert len(doubt.choices) < 12
     # On the same days too: posted a day later, the first and last would be alone.
     same = pairing(plain, [row(f"e{day:05}", day) for day in days], whole_month=False)
     [doubt] = same.doubts
-    assert {(one[1:], other[1:]) for one, other in doubt.suggested} == {
+    number, nearest = doubt.choices[0]
+    assert (doubt.suggested, number) == (None, 2499)
+    assert {(one[1:], other[1:]) for one, other in nearest} == {
         (f"{day:05}", f"{day:05}") for day in days
     }
+
+
+def _purchases(kind: str, rng: random.Random) -> list[tuple[int, str]]:
+    """(day, amount) over ten weeks; all of one shop."""
+    if kind == "daily":
+        return [(day, "-4.5") for day in range(70) for _ in range(rng.choice([0, 1, 1, 1, 2]))]
+    if kind == "weekly":
+        return [(day, "-60") for day in range(rng.randrange(7), 70, 7)]
+    return [
+        (rng.randrange(70), rng.choice(["-4.5", "-10", "4.5"])) for _ in range(rng.randint(3, 25))
+    ]
+
+
+def _posted(how: str, day: int, rng: random.Random) -> int:
+    if how == "same day":
+        return day
+    if how == "two days later":
+        return day + 2
+    day += rng.choice([0, 1, 1, 2, 3])
+    while (FIRST + timedelta(days=day)).weekday() >= 5:
+        day += 1
+    return day
+
+
+@pytest.mark.parametrize("how", ["same day", "two days later", "working days"])
+@pytest.mark.parametrize("kind", ["daily", "weekly", "random"])
+def test_one_answer_never_gives_a_wrong_sum(kind: str, how: str) -> None:
+    """Against households whose purchases are known: what is proposed has the right
+    sum in every month, and where nothing is proposed the right number is offered."""
+    proposed = numbers = 0
+    for seed in range(120):
+        rng = random.Random(seed)
+        bought = _purchases(kind, rng)
+        dates = [(day, _posted(how, day, rng), amount) for day, amount in bought]
+        length = rng.choice([7, 14, 31])
+        if rng.random() < 0.5:
+            start = rng.randrange(70 - length)
+            plain_days = bank_days = (start, start + length)
+        else:
+            plain_days, bank_days = (0, 35 + length // 4), (35 - length // 4, 70)
+            if rng.random() < 0.5:
+                plain_days, bank_days = bank_days, plain_days
+
+        def file(kind: str, days: tuple[int, int], column: int) -> list[Booking]:
+            inside = [n for n, seen in enumerate(dates) if days[0] <= seen[column] <= days[1]]  # noqa: B023
+            edges = [row(f"{kind}-edge{n}", day, "-98" if column else "-99") for n, day in enumerate(days)]
+            return edges + [row(f"{kind}{n}", dates[n][column], dates[n][2]) for n in inside]  # noqa: B023
+
+        plain, export = file("p", plain_days, 0), file("e", bank_days, 1)
+        booked = {one.key: f"{one.booked_at:%Y-%m}" for one in plain}
+        here = {one.key[1:] for one in export}
+        result = pairing(plain, export, whole_month=False)
+        shared = len(result.pairs)
+        for doubt in result.doubts:
+            ones, others = ({option[side] for option in doubt.options} for side in (0, 1))
+            true = {one for one in ones if one[1:] in here}
+            shared += len(true)
+            if doubt.suggested is None:
+                assert len(ones) + len(others) - len(true) in dict(doubt.choices), seed
+                numbers += 1
+                continue
+            same = {one for one, _ in doubt.suggested}
+            assert sorted(booked[one] for one in same) == sorted(booked[one] for one in true), seed
+            proposed += 1
+        # What was paired without asking is right too.
+        assert shared == len({one.key[1:] for one in plain} & here - {"-edge0", "-edge1"}), seed
+    assert numbers or how == "same day"
+    assert proposed or kind == "daily" or how == "same day"
+
+
+def test_a_row_whose_partner_may_be_outside_is_not_proposed() -> None:
+    """A daily coffee; the plain file starts on day 31, where the bank's ends on 33."""
+    plain = [row("p-edge", 31, "-1", "a"), *(row(f"p{day}", day) for day in range(31, 64))]
+    export = [row("e-edge", 1, "-1", "b"), *(row(f"e{day}", day) for day in range(1, 34))]
+    [doubt] = pairing(plain, export, whole_month=False).doubts
+    assert doubt.suggested is None
+    ones, others = ({option[side] for option in doubt.options} for side in (0, 1))
+    assert dict(doubt.choices)[len(ones | others) - 3] == {
+        (f"p{day}", f"e{day}") for day in (31, 32, 33)
+    }
+
+
+def test_a_row_without_the_partner_it_must_have_gets_a_free_choice() -> None:
+    """Paid in cash and written down by hand: the bank never saw one of them."""
+    result = pairing([row("p1", 14), row("p2", 15)], [row("e", 16)])
+    [doubt] = result.doubts
+    assert doubt.suggested is None
+    assert [number for number, _ in doubt.choices] == [2, 3]
+
+
+def test_a_same_day_pair_near_the_end_of_both_files_is_marked() -> None:
+    """The bank ends two days after it and the plain file began the day before."""
+    result = pairing(
+        [row("p-edge", 9, "-1"), row("p", 10), row("p-end", 40, "-3")],
+        [row("e-edge", 1, "-2"), row("e", 10), row("e-end", 12, "-4")],
+        whole_month=False,
+    )
+    assert [pair.why for pair in result.pairs] == ["same_day_near_end"]
+    assert pairing([row("p", 10)], [row("e", 10)]).pairs[0].why == "same_day"
+
+
+def test_a_row_left_over_beside_a_sure_pair_need_not_have_a_partner() -> None:
+    """The bank's row of day 3 is from before the file; the plain one belongs to day 6."""
+    plain = [row("p1", 3), row("p2", 7, payee="cafe"), row("p3", 13)]
+    export = [row("e0", 3), row("e1", 6), row("e2", 10, payee="cafe")]
+    edges = [row("edge", 1, "-1"), row("end", 14, "-1")]
+    result = pairing(
+        [*edges[:1], *plain, *edges[1:]],
+        [row("e-edge", 1, "-2"), *export, row("e-end", 14, "-2")],
+        whole_month=False,
+    )
+    assert paired(result) == {("p1", "e0")}
+    [doubt] = result.doubts
+    assert doubt.suggested is None
+    # Only the cafe is shared, so three bookings.
+    assert 3 in dict(doubt.choices)

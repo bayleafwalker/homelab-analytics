@@ -9511,10 +9511,18 @@
             },
             "title": "Files",
             "type": "array"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingFileModel"
+            },
+            "title": "Waiting",
+            "type": "array"
           }
         },
         "required": [
-          "files"
+          "files",
+          "waiting"
         ],
         "title": "OpenOverlapsModel",
         "type": "object"
@@ -9544,6 +9552,11 @@
             "maxItems": 20000,
             "title": "Answers",
             "type": "array"
+          },
+          "leave_out": {
+            "default": false,
+            "title": "Leave Out",
+            "type": "boolean"
           },
           "request_id": {
             "anyOf": [
@@ -9640,6 +9653,13 @@
             "title": "Questions",
             "type": "array"
           },
+          "repeated": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapRepeatedModel"
+            },
+            "title": "Repeated",
+            "type": "array"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -9668,6 +9688,28 @@
         "title": "OverlapModel",
         "type": "object"
       },
+      "OverlapNumberModel": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapRowAnswerModel"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "bookings": {
+            "title": "Bookings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bookings",
+          "answers"
+        ],
+        "title": "OverlapNumberModel",
+        "type": "object"
+      },
       "OverlapPairModel": {
         "additionalProperties": false,
         "properties": {
@@ -9680,6 +9722,7 @@
           "why": {
             "enum": [
               "same_day",
+              "same_day_near_end",
               "near_day",
               "answered"
             ],
@@ -9705,6 +9748,11 @@
             "title": "Candidates",
             "type": "array"
           },
+          "certain": {
+            "default": false,
+            "title": "Certain",
+            "type": "boolean"
+          },
           "row": {
             "$ref": "#/components/schemas/OverlapRowModel"
           },
@@ -9725,6 +9773,45 @@
           "candidates"
         ],
         "title": "OverlapQuestionModel",
+        "type": "object"
+      },
+      "OverlapRepeatedModel": {
+        "additionalProperties": false,
+        "description": "Equal amounts near the end of a file: only a person knows how many there were.",
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapNumberModel"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "months_open": {
+            "title": "Months Open",
+            "type": "boolean"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapRowModel"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapRowModel"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "others",
+          "choices",
+          "months_open"
+        ],
+        "title": "OverlapRepeatedModel",
         "type": "object"
       },
       "OverlapResultModel": {
@@ -9758,6 +9845,31 @@
           "figures_updated"
         ],
         "title": "OverlapResultModel",
+        "type": "object"
+      },
+      "OverlapRowAnswerModel": {
+        "additionalProperties": false,
+        "properties": {
+          "row": {
+            "title": "Row",
+            "type": "string"
+          },
+          "same_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same As"
+          }
+        },
+        "required": [
+          "row"
+        ],
+        "title": "OverlapRowAnswerModel",
         "type": "object"
       },
       "OverlapRowModel": {
@@ -15586,6 +15698,30 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WaitingFileModel": {
+        "additionalProperties": false,
+        "properties": {
+          "bookings": {
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_name",
+          "bookings"
+        ],
+        "title": "WaitingFileModel",
         "type": "object"
       },
       "WallboardDevicesModel": {

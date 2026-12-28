@@ -56,7 +56,8 @@ const OVERLAP = {
     {
       row: row("p1", "EXAMPLE SHOP 12"),
       candidates: [row("b1", "Example Shop", "2026-03-05", "bank.csv")],
-      suggested: "b1"
+      suggested: "b1",
+      certain: true
     }
   ],
   pairs: [
@@ -181,6 +182,7 @@ test("the form is sent as answers and leads to what happened", async () => {
       { row: "p1", same_as: "b1" },
       { row: "p2", same_as: null }
     ],
+    leave_out: false,
     take_back: [],
     request_id: "q"
   });
@@ -199,7 +201,8 @@ test("several questions take one answer for the whole file", async () => {
   const more = {
     row: row("p3", "Bus", "2026-03-30"),
     candidates: [row("b3", "Bus", "2026-03-31", "bank.csv")],
-    suggested: null
+    suggested: null,
+    certain: true
   };
   const html = await show(found({ ...OVERLAP, questions: [...OVERLAP.questions, more] }));
   assert.match(html, /As in the table: 1 count once, 1 on their own/);
@@ -271,4 +274,96 @@ test("what an update counts differently is shown with why and the way to correct
   assert.match(html, /action="\/review\/recount\/n1"/);
   const reader = renderToStaticMarkup(React.createElement(RecountNotice, { recounts, canAnswer: false }));
   assert.doesNotMatch(reader, /<form/);
+});
+
+const REPEATED = (() => {
+  const own = ["p7", "p8"].map((key, n) => row(key, "Cafe", `2026-03-0${n + 3}`));
+  const others = ["b7", "b8"].map((key, n) => row(key, "Cafe", `2026-03-0${n + 3}`, "bank.csv"));
+  return {
+    questions: own.map((one) => ({ row: one, candidates: others, suggested: null, certain: false })),
+    group: {
+      rows: own,
+      others,
+      choices: [
+        { bookings: 2, answers: [{ row: "p7", same_as: "b7" }, { row: "p8", same_as: "b8" }] },
+        { bookings: 3, answers: [{ row: "p7", same_as: "b8" }, { row: "p8", same_as: null }] }
+      ],
+      months_open: false
+    }
+  };
+})();
+
+test("equal amounts that the files leave open are asked by number, outside the one answer", async () => {
+  const sure = { ...OVERLAP.questions[0], row: row("p9", "Bus"), candidates: [row("b9", "Bus")], suggested: "b9" };
+  const lone = { ...sure, row: row("p5", "Kiosk"), candidates: [row("b5", "Kiosk")], suggested: null, certain: false };
+  const html = await show(
+    found({
+      ...OVERLAP,
+      questions: [...OVERLAP.questions, sure, lone, ...REPEATED.questions],
+      repeated: [REPEATED.group]
+    })
+  );
+  const likely = [...html.matchAll(/name="likely\.(\w+)"/g)].map((match) => match[1]);
+  assert.deepEqual(likely, ["p1", "p9"]);
+  assert.match(html, /How many of these did you actually make\?/);
+  assert.match(html, /3 Mar 2026, 4 Mar 2026/);
+  assert.match(html, />2: 2 are in both files</);
+  assert.match(html, />3: 1 is in both files</);
+  const inputs = (name) => html.match(/<input[^>]*>/g).filter((input) => input.includes(`name="${name}"`));
+  assert.ok(inputs("row.p5").every((input) => input.includes("required")));
+  assert.ok(inputs("row.p7").every((input) => !input.includes("required")));
+  assert.doesNotMatch(html, /checked/);
+  assert.doesNotMatch(html, /likeliest guess/);
+});
+
+test("a number is sent as the answers it stands for", () => {
+  const { readAnswers, countValue } = load("lib/overlap-answers.js");
+  const [, three] = REPEATED.group.choices;
+  const read = (value, ...more) => readAnswers(new URLSearchParams([["count.0", value], ...more]));
+  assert.deepEqual(read(countValue(three), ["row.p7", "new"]), three.answers);
+  assert.deepEqual(read("each", ["row.p7", "new"]), [{ row: "p7", same_as: null }]);
+  assert.deepEqual(read("broken"), []);
+});
+
+test("a month that the number leaves open is said", async () => {
+  const group = { ...REPEATED.group, months_open: true };
+  const html = await show(found({ ...OVERLAP, questions: REPEATED.questions, repeated: [group] }));
+  assert.match(html, /Which month each belongs to is then the likeliest guess/);
+});
+
+test("a file can be left out without answering", async () => {
+  const html = await show(found(OVERLAP));
+  assert.match(html, /<button[^>]*formNoValidate=""[^>]*name="leave_out"|<button[^>]*name="leave_out"[^>]*formNoValidate=""/i);
+  const left = await send([["leave_out", "1"], ["row.p1", "b1"]], {
+    response: { ok: true, status: 200 },
+    data: { run_id: "r1", state: "waiting", figures_updated: true }
+  });
+  assert.deepEqual([left.body.leave_out, left.body.answers, left.to], [true, [], "/upload"]);
+});
+
+test("a waiting file is shown on Review and on the front page", () => {
+  const waiting = [{ run_id: "r9", file_name: "new.csv", bookings: 41 }];
+  const { OpenOverlaps } = load("components/open-overlaps.js", stubs(null));
+  const review = (canAnswer) =>
+    renderToStaticMarkup(React.createElement(OpenOverlaps, { files: [], waiting, canAnswer }));
+  assert.match(review(true), /A file is waiting for you/);
+  assert.match(review(true), /new\.csv: its 41 bookings don&#x27;t count\s+yet/);
+  assert.match(review(true), /href="\/runs\/r9\/overlap"/);
+  assert.doesNotMatch(review(false), /href/);
+
+  const { ToLookAt } = load("components/almanac/to-look-at.js", stubs(null));
+  const { TEXTS } = load("lib/almanac/texts.js");
+  const front = (language) =>
+    renderToStaticMarkup(
+      React.createElement(ToLookAt, { t: TEXTS[language], recounts: [], overlaps: { files: [], waiting } })
+    );
+  assert.match(front("en"), /A file is waiting for you: its 41 bookings don&#x27;t count yet\./);
+  assert.match(front("fi"), /Tiedosto odottaa sinua: sen 41 tapahtumaa/);
+});
+
+test("a pair that both files' ends leave open is shown and can be corrected", async () => {
+  const pair = { row: row("p6", "Lunch"), partner: row("b6", "Lunch", "2026-03-05", "bank.csv"), why: "same_day_near_end" };
+  const html = await show(found({ ...OVERLAP, questions: [], pairs: [pair, { ...pair, row: row("p4", "Tram"), why: "same_day" }] }));
+  assert.match(html, /name="paired" value="p6"/);
+  assert.doesNotMatch(html, /value="p4"/);
 });

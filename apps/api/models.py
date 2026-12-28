@@ -206,6 +206,8 @@ class OverlapAnswerRequest(BaseModel):
     answers: list[SameBookingAnswer] = Field(default_factory=list, max_length=20_000)
     #: Rows whose earlier answer is taken back instead.
     take_back: list[str] = Field(default_factory=list, max_length=20_000)
+    #: Import nothing of a waiting file, and stop asking about it.
+    leave_out: bool = False
     #: The same id sent again changes nothing more.
     request_id: str | None = Field(default=None, min_length=1, max_length=100)
 

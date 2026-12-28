@@ -15,6 +15,7 @@ from packages.domains.finance.pipelines.account_transaction_service import (
 from packages.pipelines.transformation_facets import transactions as transactions_facet
 from packages.pipelines.transformation_service import TransformationService
 from packages.storage.run_metadata import RunMetadataRepository
+from tests.overlap_support import as_shared
 from tests.test_saved_uploads import Install, _facts
 
 SOURCE = (Path(__file__).parent / "fixtures" / "op_account_export_synthetic.csv").read_bytes()
@@ -103,8 +104,8 @@ def test_rows_from_another_format_in_the_same_period_count_once(tmp_path: Path) 
     held = _import(client, account_id=ACCOUNT)
     assert held.status_code == 409
     page = f"/runs/{held.json()['run']['run_id']}/overlap"
-    questions = client.get(page).json()["questions"]
-    answers = [{"row": q["row"]["key"], "same_as": q["suggested"]} for q in questions]
+    shared = as_shared(client.get(page).json())
+    answers = [{"row": row, "same_as": same} for row, same in shared.items()]
     assert client.post(page, json={"answers": answers}).status_code == 200
     counted = "SELECT COUNT(*) FROM fact_transaction_current"
     assert install.warehouse.fetchall(counted) == [(5,)]

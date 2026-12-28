@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+
+from packages.domains.finance.pipelines.booking_counts import count_bookings
 
 #: Covers a purchase on a Thursday that is posted after a long weekend.
 WINDOW_DAYS = 5
@@ -27,6 +29,9 @@ _WINDOW_DAYS = [timedelta(days=n) for n in range(-WINDOW_DAYS, WINDOW_DAYS + 1)]
 
 SAME_REFERENCE = "same_reference"
 SAME_DAY = "same_day"
+#: As above, but both files end so near that they could be two bookings. Rare, so
+#: it isn't asked, but shown.
+SAME_DAY_NEAR_END = "same_day_near_end"
 NEAR_DAY = "near_day"
 ANSWERED = "answered"
 
@@ -114,8 +119,12 @@ class Doubt:
 
     #: Every (plain, export) that is possible.
     options: frozenset[tuple[str, str]]
-    #: One to one, as many as possible, nearest first. Only ever proposed.
-    suggested: frozenset[tuple[str, str]]
+    #: What to propose, one to one. None if the number of bookings isn't certain.
+    suggested: frozenset[tuple[str, str]] | None
+    #: The numbers of bookings that these rows can be, each with its pairs.
+    choices: tuple[tuple[int, frozenset[tuple[str, str]]], ...] = ()
+    #: Even the right number leaves open in which month each booking is.
+    months_open: bool = False
 
 
 @dataclass(frozen=True)
@@ -188,7 +197,9 @@ def _pair_equal_amounts(
     # What a person said goes first. A booking said to be two others is only the
     # first of them; the other stays open.
     taken: set[str] = set()
-    here = {row.key for row in (*left, *right)}
+    everything = [*left, *right]
+    here = {row.key for row in everything}
+    free: set[str] = set()
     for (one, other), same in sorted(answers.items()):
         if same and {one, other} <= here - taken:
             pairs.append(Pair(one, other, ANSWERED))
@@ -217,14 +228,36 @@ def _pair_equal_amounts(
         if sure is not None:
             pairs += sure
             taken |= {key for pair in sure for key in (pair.plain, pair.export)}
+            free |= {row.key for row in (*ones, *others)}
+    # Of two equal rows either can be the one that is left over here.
+    said = {key for pair in pairs if pair.why == ANSWERED for key in (pair.plain, pair.export)}
+    answered = [row for row in everything if row.key in said]
     left = [row for row in left if row.key not in taken]
     right = [row for row in right if row.key not in taken]
+    free |= {
+        row.key
+        for row in (*left, *right)
+        if any(days_apart(row, other) <= 2 * WINDOW_DAYS for other in answered)
+    }
 
     doubts = []
     for ones, others in _clusters(left, right, possible):
         edges = _edges(ones, others, possible)
         options = frozenset((one, other.key) for one, found in edges.items() for other in found)
-        doubts.append(Doubt(options, _suggested(ones, others, possible)))
+        # A pair that was ruled out, or a row with two dates: ask one by one.
+        plain_case = all(len(row.days) == 1 for row in (*ones, *others)) and all(
+            possible(one, other) for one in ones for other in others
+        )
+        if not plain_case:
+            doubts.append(Doubt(options, None))
+            continue
+        counted = count_bookings(ones, others, plain, export, _WINDOW, free)
+        nearest = _nearest(ones, others, possible)
+        months = {one.key: f"{one.booked_at:%Y-%m}" for one in ones}
+        same_sums = counted.certain is not None and Counter(
+            months[one] for one, _ in counted.certain
+        ) == Counter(months[one] for one, _ in nearest)
+        doubts.append(Doubt(options, nearest if same_sums else counted.certain, counted.choices, counted.months_open))
     return Pairing(tuple(pairs), tuple(doubts))
 
 
@@ -295,7 +328,8 @@ def _sure_pairs(
 
     ``repeats``: the payee has this amount again somewhere in these files.
     """
-    if repeats and not _one_file_is_whole(left, right, plain, export):
+    whole = _one_file_is_whole(left, right, plain, export)
+    if repeats and not whole:
         return None
     pairs = []
     rest_left = []
@@ -310,7 +344,7 @@ def _sure_pairs(
             rest_left.append(one)
         else:
             taken.add(match.key)
-            pairs.append(Pair(one.key, match.key, SAME_DAY))
+            pairs.append(Pair(one.key, match.key, SAME_DAY if whole else SAME_DAY_NEAR_END))
     rest_right = [other for other in right if other.key not in taken]
     for ones, others in _clusters(rest_left, rest_right, linked):
         if len(ones) != 1 or len(others) != 1:
@@ -374,9 +408,10 @@ def _as_many_as_possible(left: list[Booking], edges: Edges) -> dict[str, str]:
     return partner
 
 
-def _suggested(
+def _nearest(
     left: list[Booking], right: list[Booking], linked: Callable[[Booking, Booking], bool]
 ) -> frozenset[tuple[str, str]]:
+    """One to one: the same payee first, then the same day, then the nearest."""
     edges = _edges(left, right, linked)
     options = sorted(
         (one.payees.isdisjoint(other.payees), days_apart(one, other), one, other)
@@ -389,7 +424,4 @@ def _suggested(
         if one.key not in nearest and other.key not in taken:
             nearest[one.key] = other.key
             taken.add(other.key)
-    most = _as_many_as_possible(left, edges)
-    if len(most) > len(nearest):
-        return frozenset((one, other) for other, one in most.items())
     return frozenset(nearest.items())

@@ -18,6 +18,7 @@ from packages.pipelines import import_changes
 from tests.overlap_support import (
     JOINT,
     Overlapping,
+    as_shared,
     bank,
     month_of_bank,
     month_of_plain,
@@ -221,7 +222,7 @@ def test_three_files_in_any_order(tmp_path: Path) -> None:
 def test_an_answer_can_be_taken_back(tmp_path: Path) -> None:
     home = only(tmp_path, "bank", TWO)
     run_id = home.answer_all(home.held(home.plain(OTHER_NAME)), same=True)["run_id"]
-    assert home.client.get("/runs/overlaps").json() == {"files": []}
+    assert home.client.get("/runs/overlaps").json() == {"files": [], "waiting": []}
     [answered] = [p for p in home.overlap(run_id)["pairs"] if p["why"] == "answered"]
 
     taken = home.client.post(
@@ -235,7 +236,7 @@ def test_an_answer_can_be_taken_back(tmp_path: Path) -> None:
     ]
     assert home.answer_all(run_id, same=False)["run_id"] == run_id
     assert home.total() == (5, 27.5)
-    assert home.client.get("/runs/overlaps").json() == {"files": []}
+    assert home.client.get("/runs/overlaps").json() == {"files": [], "waiting": []}
     [apart] = home.overlap(run_id)["apart"]
     assert [other["payee"] for other in apart["others"]] == ["Example Shop"]
     home.client.post(f"/runs/{run_id}/overlap", json={"take_back": [apart["row"]["key"]]})
@@ -445,7 +446,7 @@ def test_an_answered_import_that_was_stopped_is_finished(
         ("2026-03-05", "-10.00", "EXAMPLE SHOP 12 HELSINKI"), CAFE, ("2026-03-20", "-6.00", "Kiosk")
     )
     run_id = home.held(home.plain(more))
-    answers = {q["row"]["key"]: q["suggested"] for q in home.overlap(run_id)["questions"]}
+    answers = as_shared(home.overlap(run_id))
     with monkeypatch.context() as patched:
 
         def stop(*args: Any, **kwargs: Any) -> None:
@@ -513,3 +514,59 @@ def test_figures_whose_writing_was_stopped_are_written_again(
         )
         home.client.get(f"/runs/{run_id}/take-back")  # Asks for current figures first.
     assert published == [None]
+
+
+def _purchases(days: list[tuple[int, int]], amount: str) -> list[tuple[str, str, str]]:
+    return [(f"2026-{month:02}-{day:02}", amount, "Example Cafe") for month, day in days]
+
+
+@pytest.mark.parametrize("first", ["bank", "plain"])
+def test_a_daily_coffee_at_the_end_of_a_file_is_asked_about_by_number(
+    tmp_path: Path, first: str
+) -> None:
+    """The bank's file ends on 5 March, the plain one begins on 3 March."""
+    early = [(2, day) for day in range(1, 29)] + [(3, day) for day in range(1, 6)]
+    late = [(3, day) for day in range(3, 32)] + [(4, day) for day in range(1, 6)]
+    seen_by_bank = _purchases(early, "-4.50")
+    files = {
+        "bank": bank(*((*row, f"R{number}") for number, row in enumerate(seen_by_bank))),
+        "plain": plain(*_purchases(late, "-4.50")),
+    }
+    home = only(tmp_path, first, files[first])
+    second = "plain" if first == "bank" else "bank"
+    run_id = home.held(getattr(home, second)(files[second]))
+    overlap = home.overlap(run_id)
+    assert not [question for question in overlap["questions"] if question["suggested"]]
+    [group] = overlap["repeated"]
+    rows = len(group["rows"]) + len(group["others"])
+    [said] = [c["answers"] for c in group["choices"] if c["bookings"] == rows - 3]
+    done = home.answer(run_id, {answer["row"]: answer["same_as"] for answer in said})
+    assert done.status_code == 200, done.text
+    assert home.total() == (64, 288.0)
+    assert home.client.get("/runs/overlaps").json() == {"files": [], "waiting": []}
+
+
+def test_a_waiting_file_is_listed_until_somebody_decides(tmp_path: Path) -> None:
+    home = only(tmp_path, "bank", TWO)
+    listed = lambda: home.client.get("/runs/overlaps").json()["waiting"]  # noqa: E731
+    run_id = home.held(home.plain(OTHER_NAME))
+    rows = home.client.get(f"/runs/{run_id}").json()["run"]["row_count"]
+    assert listed() == [{"run_id": run_id, "file_name": "plain.csv", "bookings": rows}]
+    # The same file again is still one file that waits.
+    again = home.held(home.plain(OTHER_NAME))
+    assert [file["run_id"] for file in listed()] == [again]
+
+    before = home.total()
+    left = home.client.post(f"/runs/{again}/overlap", json={"leave_out": True})
+    assert (left.status_code, left.json()["state"]) == (200, "waiting"), left.text
+    assert (listed(), home.total()) == ([], before)
+    # Uploading it once more asks again, and leaving it out was no last word.
+    home.held(home.plain(OTHER_NAME))
+    assert len(listed()) == 1
+    counts_as = home.answer_all(again, same=True)["run_id"]
+    assert listed() == []
+    refused = home.client.post(f"/runs/{again}/overlap", json={"leave_out": True})
+    assert refused.status_code == 409
+    # Taken back is decided too.
+    home.client.post(f"/runs/{counts_as}/take-back", json={})
+    assert listed() == []

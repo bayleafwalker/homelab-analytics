@@ -26,6 +26,7 @@ from packages.domains.finance.pipelines.bootstrap_account_transaction_watch impo
 from packages.shared.settings import AppSettings
 from packages.storage.ingestion_config import IngestionConfigRepository
 from packages.storage.run_metadata import RunMetadataRepository
+from tests.overlap_support import as_shared
 from tests.test_saved_uploads import Install
 
 SOURCE = (Path(__file__).parent / "fixtures" / "op_account_export_synthetic.csv").read_bytes()
@@ -149,12 +150,15 @@ def test_a_doubtful_plain_file_waits_for_a_person(tmp_path: Path, route: str) ->
     run_id = assert_held(api, lambda: api.plain(route, source))
     # Trying again, or retrying what was recorded, books nothing either.
     assert_held(api, lambda: api.plain(route, source))
+    # Whichever way it came, a person learns that it waits.
+    [waiting] = api.client.get("/runs/overlaps").json()["waiting"]
+    assert waiting["bookings"] == len(source.splitlines()) - 1
     before = api.state()
     api.client.post(f"/runs/{run_id}/retry")
     assert api.state() == before
-    [question] = api.client.get(f"/runs/{run_id}/overlap").json()["questions"]
-    answer = {"row": question["row"]["key"], "same_as": question["suggested"]}
-    done = api.client.post(f"/runs/{run_id}/overlap", json={"answers": [answer]})
+    [(row, same)] = as_shared(api.client.get(f"/runs/{run_id}/overlap").json()).items()
+    answers = {"answers": [{"row": row, "same_as": same}]}
+    done = api.client.post(f"/runs/{run_id}/overlap", json=answers)
     assert done.status_code == 200, done.text
     assert counted(api.install) == 5
 

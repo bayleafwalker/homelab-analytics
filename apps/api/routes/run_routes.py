@@ -220,7 +220,7 @@ def register_run_routes(
 
     @app.get("/runs/overlaps", response_model=OpenOverlapsModel)
     async def list_open_overlaps() -> dict[str, Any]:
-        return {"files": overlapping_files.open()}
+        return {"files": overlapping_files.open(), "waiting": overlapping_files.waiting()}
 
     @app.get("/runs/recounts", response_model=RecountsModel)
     async def list_recounts() -> dict[str, Any]:
@@ -241,6 +241,8 @@ def register_run_routes(
     ) -> dict[str, Any]:
         actor = request_actor(request).name or NOT_SIGNED_IN
         request_id = body.request_id or uuid4().hex
+        if body.leave_out:
+            return overlapping_files.leave_out(run_id, actor=actor, request_id=request_id)
         if body.take_back:
             return overlapping_files.take_back(
                 run_id, body.take_back, actor=actor, request_id=request_id

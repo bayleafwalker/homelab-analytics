@@ -19,6 +19,7 @@ from packages.domains.finance.pipelines.same_bookings import (
     read_pair_answers,
 )
 from packages.pipelines.account_overlap import (
+    LEFT_OUT,
     NEEDS_ANSWERS,
     UNREADABLE,
     AccountFile,
@@ -34,6 +35,7 @@ from packages.pipelines.account_overlap import (
     read_stored_files,
     reference_conflict,
     undecided_files,
+    waiting_files,
 )
 from packages.pipelines.runs_in_force import (
     SAME_BOOKING,
@@ -79,6 +81,33 @@ class OverlappingFiles:
             for entry, count in undecided_files(self._runs, self._service.blob_store)
         ]
 
+    def waiting(self) -> list[dict[str, Any]]:
+        """The files of which nothing counts until somebody decides."""
+        return [
+            {"run_id": run.run_id, "file_name": run.file_name, "bookings": run.row_count}
+            for run in waiting_files(self._runs)
+        ]
+
+    def leave_out(self, run_id: str, *, actor: str, request_id: str) -> dict[str, Any]:
+        """Import nothing of a waiting file and stop asking; it can be answered later."""
+        run = self._runs.get_run(run_id)
+        with self._service.blob_store.lock():
+            if self._state(run)[0] != WAITING:
+                raise HTTPException(status_code=409, detail=ALREADY_IMPORTED)
+            records = self._runs.list_changes(LEFT_OUT, run_id)
+            if not records:
+                self._runs.record_change(
+                    ChangeRequest(
+                        target_kind=LEFT_OUT,
+                        target_id=run_id,
+                        value={"left_out": True},
+                        actor=actor,
+                        request_id=request_id,
+                        prior_seq=0,
+                    )
+                )
+        return self._result(run_id, WAITING, True)
+
     def show(self, run_id: str) -> dict[str, Any]:
         run = self._runs.get_run(run_id)
         state, counts_as = self._state(run)
@@ -102,8 +131,24 @@ class OverlappingFiles:
                     "row": _row(question.row),
                     "candidates": [_row(candidate) for candidate in question.candidates],
                     "suggested": question.suggested,
+                    "certain": question.certain,
                 }
                 for question in overlap.questions
+            ],
+            "repeated": [
+                {
+                    "rows": [_row(row) for row in group.rows],
+                    "others": [_row(row) for row in group.others],
+                    "choices": [
+                        {
+                            "bookings": number,
+                            "answers": [{"row": row, "same_as": same} for row, same in said.items()],
+                        }
+                        for number, said in group.choices
+                    ],
+                    "months_open": group.months_open,
+                }
+                for group in overlap.repeated
             ],
             "pairs": [
                 {"row": _row(row), "partner": _row(partner), "why": why}

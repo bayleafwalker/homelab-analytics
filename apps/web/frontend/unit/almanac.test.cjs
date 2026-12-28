@@ -172,7 +172,7 @@ async function page(rel, backend, props = { searchParams: {} }) {
     "@/lib/backend": {
       getCurrentUser: async () => ({ role: "admin" }),
       getOwnAccounts: async () => ({ questions: [], answers: [] }),
-      getOpenOverlaps: async () => [],
+      getOpenOverlaps: async () => ({ files: [], waiting: [] }),
       getRecounts: async () => [],
       getImportHistory: async () => ({ entries: [], timezone: "UTC" }),
       ...backend

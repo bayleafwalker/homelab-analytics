@@ -96,7 +96,7 @@ export default async function ReviewPage(props) {
           later={Boolean(searchParams?.later)}
         />
         <RecountNotice recounts={recounts} canAnswer={canAnswer} />
-        <OpenOverlaps files={overlaps} canAnswer={canAnswer} />
+        <OpenOverlaps files={overlaps.files} waiting={overlaps.waiting} canAnswer={canAnswer} />
         <OwnAccountSection questions={own.questions} answers={own.answers} canAnswer={canAnswer} />
         <article className="panel section">
           <div className="sectionHeader">

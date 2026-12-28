@@ -7169,6 +7169,8 @@ export interface components {
         OpenOverlapsModel: {
             /** Files */
             files: components["schemas"]["OpenOverlapModel"][];
+            /** Waiting */
+            waiting: components["schemas"]["WaitingFileModel"][];
         };
         /** OperatingBaselineResponse */
         OperatingBaselineResponse: {
@@ -7179,6 +7181,11 @@ export interface components {
         OverlapAnswerRequest: {
             /** Answers */
             answers?: components["schemas"]["SameBookingAnswer"][];
+            /**
+             * Leave Out
+             * @default false
+             */
+            leave_out: boolean;
             /** Request Id */
             request_id?: string | null;
             /** Take Back */
@@ -7212,6 +7219,8 @@ export interface components {
             pairs?: components["schemas"]["OverlapPairModel"][];
             /** Questions */
             questions?: components["schemas"]["OverlapQuestionModel"][];
+            /** Repeated */
+            repeated?: components["schemas"]["OverlapRepeatedModel"][];
             /** Run Id */
             run_id: string;
             /**
@@ -7225,6 +7234,13 @@ export interface components {
              */
             undecided: number;
         };
+        /** OverlapNumberModel */
+        OverlapNumberModel: {
+            /** Answers */
+            answers: components["schemas"]["OverlapRowAnswerModel"][];
+            /** Bookings */
+            bookings: number;
+        };
         /** OverlapPairModel */
         OverlapPairModel: {
             partner: components["schemas"]["OverlapRowModel"];
@@ -7233,15 +7249,34 @@ export interface components {
              * Why
              * @enum {string}
              */
-            why: "same_day" | "near_day" | "answered";
+            why: "same_day" | "same_day_near_end" | "near_day" | "answered";
         };
         /** OverlapQuestionModel */
         OverlapQuestionModel: {
             /** Candidates */
             candidates: components["schemas"]["OverlapRowModel"][];
+            /**
+             * Certain
+             * @default false
+             */
+            certain: boolean;
             row: components["schemas"]["OverlapRowModel"];
             /** Suggested */
             suggested?: string | null;
+        };
+        /**
+         * OverlapRepeatedModel
+         * @description Equal amounts near the end of a file: only a person knows how many there were.
+         */
+        OverlapRepeatedModel: {
+            /** Choices */
+            choices: components["schemas"]["OverlapNumberModel"][];
+            /** Months Open */
+            months_open: boolean;
+            /** Others */
+            others: components["schemas"]["OverlapRowModel"][];
+            /** Rows */
+            rows: components["schemas"]["OverlapRowModel"][];
         };
         /** OverlapResultModel */
         OverlapResultModel: {
@@ -7259,6 +7294,13 @@ export interface components {
              * @default 0
              */
             undecided: number;
+        };
+        /** OverlapRowAnswerModel */
+        OverlapRowAnswerModel: {
+            /** Row */
+            row: string;
+            /** Same As */
+            same_as?: string | null;
         };
         /** OverlapRowModel */
         OverlapRowModel: {
@@ -9083,6 +9125,15 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** WaitingFileModel */
+        WaitingFileModel: {
+            /** Bookings */
+            bookings: number;
+            /** File Name */
+            file_name: string;
+            /** Run Id */
+            run_id: string;
         };
         /** WallboardDevicesModel */
         WallboardDevicesModel: {

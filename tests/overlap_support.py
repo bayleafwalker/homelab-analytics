@@ -38,6 +38,21 @@ def month_of_plain(*rows: Row) -> bytes:
     return plain(EDGES[0], *rows, EDGES[1])
 
 
+def as_shared(overlap: dict[str, Any]) -> dict[str, str | None]:
+    """The answers of a person who says that as many rows as possible are shared."""
+    answers = {
+        answer["row"]: answer["same_as"]
+        for group in overlap["repeated"]
+        for answer in group["choices"][0]["answers"]
+    }
+    for question in overlap["questions"]:
+        # What isn't certain has no suggestion.
+        assert question["certain"] or question["suggested"] is None
+        same = question["suggested"] if question["certain"] else question["candidates"][0]["key"]
+        answers.setdefault(question["row"]["key"], same)
+    return answers
+
+
 class Overlapping(Household):
     def bank(self, source: bytes, name: str = "bank.csv"):
         return self.upload(source, name, JOINT)
@@ -64,13 +79,10 @@ class Overlapping(Household):
         )
 
     def answer_all(self, run_id: str, *, same: bool, **body: Any) -> dict[str, Any]:
-        """Take every suggestion, or call every row another booking."""
-        questions = self.overlap(run_id)["questions"]
-        response = self.answer(
-            run_id,
-            {q["row"]["key"]: q["suggested"] if same else None for q in questions},
-            **body,
-        )
+        """Say that the rows are shared, or call every row another booking."""
+        overlap = self.overlap(run_id)
+        shared = as_shared(overlap)
+        response = self.answer(run_id, shared if same else dict.fromkeys(shared), **body)
         assert response.status_code == 200, response.text
         return response.json()
 

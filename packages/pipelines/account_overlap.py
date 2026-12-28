@@ -59,6 +59,9 @@ UNREADABLE_ISSUE = "unreadable_import"
 #: Why a file is held: a person has to say which of its rows are here already,
 #: or asked to see that first. Not a fault of the file.
 NEEDS_ANSWERS = "needs_answers"
+#: ``change_record.target_kind`` of a held file that a person left out; the target
+#: is its run id. It can still be answered.
+LEFT_OUT = "left_out_file"
 PUT_FILES_BACK = (
     "Put the stored files back and try again: run copy-s3-files if they are still in "
     "the S3 or MinIO storage used before (\"Coming from the MinIO example\" in "
@@ -307,6 +310,22 @@ class Question:
     #: What it may be the same as, nearest day first.
     candidates: tuple[SeenIn, ...]
     suggested: str | None
+    #: The suggestion gives the right sums, whichever rows belong together. If
+    #: not, there is none, and only a person knows.
+    certain: bool = False
+
+
+@dataclass(frozen=True)
+class Repeated:
+    """Equal amounts of which only a person knows how many there were."""
+
+    #: The rows that are asked about, and those they may be the same as.
+    rows: tuple[SeenIn, ...]
+    others: tuple[SeenIn, ...]
+    #: For each possible number of bookings, what each row is then the same as.
+    choices: tuple[tuple[int, dict[str, str | None]], ...]
+    #: The total is right with the right number, but perhaps not each month.
+    months_open: bool
 
 
 @dataclass(frozen=True)
@@ -317,6 +336,8 @@ class Overlap:
     already: int
     new: int
     questions: tuple[Question, ...]
+    #: Questions, by their rows, that one number answers together.
+    repeated: tuple[Repeated, ...]
     #: Pairs of bookings with something to look at: (row, partner, why).
     pairs: tuple[tuple[SeenIn, SeenIn, str], ...]
     #: What a person said is not the same as others that count.
@@ -361,10 +382,11 @@ def overlap_of(
     mine = {booking.key for booking in own}
     before, after = _pairing(rest, answers), _pairing(keyed, answers)
     side = 1 if file.is_export else 0
+    earlier = {doubt.options for doubt in before.doubts}
     doubts = [
         doubt
         for doubt in after.doubts
-        if (doubt not in before.doubts if only_new else any(o[side] in mine for o in doubt.options))
+        if (doubt.options not in earlier if only_new else any(o[side] in mine for o in doubt.options))
     ]
     known = mine & {
         booking.key for kind, found in rest if kind == file.is_export for booking in found
@@ -385,6 +407,7 @@ def overlap_of(
         already=len(known),
         new=len(mine - known - asked),
         questions=tuple(_questions(doubts, side, shown)),
+        repeated=tuple(_repeated(doubts, side, shown)),
         pairs=tuple(sorted(pairs, key=lambda p: (p[0].booked_at, p[0].payee, p[0].key))),
         apart=tuple(
             (shown[key], tuple(others))
@@ -423,6 +446,27 @@ def undecided_files(
     return open_overlaps(stored, read_pair_answers(metadata_repository)[0])
 
 
+def waiting_files(metadata_repository: RunMetadataStore) -> list[IngestionRunRecord]:
+    """Held files that nobody has decided about or left out, the newest upload of each."""
+    left_out = {
+        record.target_id
+        for record in metadata_repository.list_changes(LEFT_OUT)
+        if (record.value or {}).get("left_out")
+    }
+    runs = metadata_repository.list_runs()
+    # Also if it was taken back later: then somebody has decided.
+    imported = {(run.dataset_name, run.sha256) for run in runs if run.passed}
+    waiting: dict[tuple[str, str], IngestionRunRecord] = {}
+    for run in sorted(runs, key=lambda run: run.created_at):
+        same = run.dataset_name, run.sha256
+        if blocked_reason(run) == NEEDS_ANSWERS and same not in imported:
+            if run.run_id in left_out:
+                waiting.pop(same, None)
+            else:
+                waiting[same] = run
+    return list(waiting.values())
+
+
 def _pairing(
     files: list[tuple[bool, list[Booking]]], answers: Mapping[tuple[str, str], bool]
 ) -> Pairing:
@@ -436,13 +480,36 @@ def _pairing(
 def _questions(doubts: list[Doubt], side: int, shown: dict[str, SeenIn]) -> list[Question]:
     questions = []
     for doubt in doubts:
-        suggested = {pair[side]: pair[1 - side] for pair in doubt.suggested}
+        suggested = {pair[side]: pair[1 - side] for pair in doubt.suggested or ()}
         for key in {option[side] for option in doubt.options}:
             row = shown[key]
             candidates = [shown[o[1 - side]] for o in doubt.options if o[side] == key]
             candidates.sort(key=lambda c: (abs(c.booked_at - row.booked_at), c.booked_at, c.key))  # noqa: B023
-            questions.append(Question(row, tuple(candidates), suggested.get(key)))
+            questions.append(Question(row, tuple(candidates), suggested.get(key), doubt.suggested is not None))
     return sorted(questions, key=lambda q: (q.row.booked_at, q.row.payee, q.row.key))
+
+
+def _repeated(doubts: list[Doubt], side: int, shown: dict[str, SeenIn]) -> list[Repeated]:
+    found = []
+    for doubt in doubts:
+        rows, others = (
+            tuple(
+                sorted(
+                    (shown[key] for key in {option[which] for option in doubt.options}),
+                    key=lambda row: (row.booked_at, row.payee, row.key),
+                )
+            )
+            for which in (side, 1 - side)
+        )
+        # Of two rows the plain question is easier: the same or not?
+        if doubt.suggested is not None or not doubt.choices or len(rows) + len(others) < 3:
+            continue
+        choices = []
+        for number, same in doubt.choices:
+            partner = {pair[side]: pair[1 - side] for pair in same}
+            choices.append((number, {row.key: partner.get(row.key) for row in rows}))
+        found.append(Repeated(rows, others, tuple(choices), doubt.months_open))
+    return sorted(found, key=lambda r: (r.rows[0].booked_at, r.rows[0].payee, r.rows[0].key))
 
 
 def overlap_refusal(

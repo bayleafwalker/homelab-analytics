@@ -13,12 +13,14 @@ import { redirectTo } from "@/lib/redirect";
 export async function POST(request, context) {
   const { runId } = await context.params;
   const form = await request.formData();
+  const leaveOut = form.get("leave_out") === "1";
   const takeBack = form.getAll("take_back").map(String);
   const { response, data, error } = await backendJsonRequest("post", "/runs/{run_id}/overlap", {
     cookieHeader: request.headers.get("cookie") || "",
     params: { path: { run_id: runId } },
     body: {
-      answers: takeBack.length ? [] : readAnswers(form),
+      leave_out: leaveOut,
+      answers: leaveOut || takeBack.length ? [] : readAnswers(form),
       take_back: takeBack,
       request_id: String(form.get("request_id") || "") || null
     }
@@ -30,6 +32,7 @@ export async function POST(request, context) {
   }
   const later = data.figures_updated ? "" : "&later=1";
   const result = `/runs/${encodeURIComponent(data.run_id)}`;
+  if (leaveOut) return redirectTo("/upload", { status: 303 });
   if (data.state === "waiting") {
     return redirectTo(`${result}/overlap?error=again`, { status: 303 });
   }

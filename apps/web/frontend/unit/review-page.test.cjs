@@ -55,7 +55,7 @@ const { default: ReviewPage } = compile("app/review/page.js", {
   "@/components/recount-notice": { RecountNotice: () => null },
   "@/components/responsive-table": compile("components/responsive-table.js", {}),
   "@/lib/backend": {
-    getOpenOverlaps: rows([]),
+    getOpenOverlaps: rows({ files: [], waiting: [] }),
     getRecounts: rows([]),
     getOwnAccounts: rows({ questions: [], answers: [] }),
     getCurrentUser: rows({}),

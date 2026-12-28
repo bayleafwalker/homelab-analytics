@@ -257,6 +257,8 @@ const en = {
   decideShared: "Look at the shared bookings",
   takenBackTitle: "Taken back",
   broughtBackTitle: "Brought back",
+  waiting: (files, n) =>
+    `${files === 1 ? "A file is" : `${files} files are`} waiting for you: ${files === 1 ? "its" : "their"} ${n === 1 ? "1 booking doesn't" : `${n} bookings don't`} count yet.`,
   recounted: (n) => `Since an update, ${n === 1 ? "1 booking counts" : `${n} bookings count`} differently.`,
   seeWhy: "See which and why",
   undecided: (n) => `${n === 1 ? "1 booking is" : `${n} bookings are`} perhaps in two files and may count twice.`,
@@ -545,6 +547,10 @@ const fi = {
   decideShared: "Katso yhteiset tapahtumat",
   takenBackTitle: "Tuonti peruttu",
   broughtBackTitle: "Palautettu",
+  waiting: (files, n) =>
+    files === 1
+      ? `Tiedosto odottaa sinua: sen ${n} ${n === 1 ? "tapahtuma ei ole" : "tapahtumaa eivät ole"} vielä mukana.`
+      : `${files} tiedostoa odottaa sinua: niiden ${n} tapahtumaa eivät ole vielä mukana.`,
   recounted: (n) => (n === 1 ? "1 tapahtuma lasketaan päivityksen jälkeen eri tavalla." : `${n} tapahtumaa lasketaan päivityksen jälkeen eri tavalla.`),
   seeWhy: "Katso mitkä ja miksi",
   undecided: (n) => (n === 1 ? "1 tapahtuma on ehkä kahdessa tiedostossa ja voi olla laskettu kahdesti." : `${n} tapahtumaa on ehkä kahdessa tiedostossa ja voi olla laskettu kahdesti.`),

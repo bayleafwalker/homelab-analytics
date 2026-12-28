@@ -245,10 +245,19 @@ amount on the same day is one booking, one to one, so two equal purchases stay t
 payee and amount up to five days apart, if there is only one candidate and both files also cover
 the five days before and after the two. A payee and amount that comes more than once is only
 matched where no booking can be hidden outside one of the files. Anything less clear is a question:
-the file waits, nothing of it counts, and `/runs/<id>/overlap` shows the rows side by side. Several
-questions are one table with one answer for the file, or one answer each. `-10` and `-10.00` in
-plain files are the same amount. A file from a watched folder or a schedule waits
-in the same way, and is in the failed folder. Each answer is a `change_record` (`same_booking`) and
+the file waits, nothing of it counts, and `/runs/<id>/overlap` shows the rows side by side.
+
+One answer covers several questions only where every pairing that the files allow gives the same
+number of bookings in every month. Where equal purchases repeat near the end of a file, the page
+asks how many there really were, and offers only the numbers that are possible. The total is then
+right; if the dates leave the month open, the page says so, and answers one by one settle it. A
+pair on the same day near the end of a file counts once, and is shown so that it can be corrected.
+
+Waiting files, also from a watched folder or a schedule (there the file is in the failed folder),
+are listed on Review, on the front page and in `GET /runs/overlaps` (`waiting`), with the number of
+bookings that don't count yet. "Leave it: import nothing" ends the reminder (`left_out_file` in
+`change_record`); the file can still be answered on its own page. `-10` and `-10.00` in plain files
+are the same amount. Each answer is a `change_record` (`same_booking`) and
 can be taken back on the same page; the question is then open again, listed on Review, and until it
 is answered both bookings count. Taking back a long file can open questions in the shorter ones; the
 answer to the request (`undecided`), Review and the front page say how many. An import that stops
