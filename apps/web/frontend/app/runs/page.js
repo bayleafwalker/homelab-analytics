@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { getCurrentUser, getRunsPage } from "@/lib/backend";
 
 export default async function RunsPage(props) {
@@ -91,46 +92,43 @@ export default async function RunsPage(props) {
           {runs.length === 0 ? (
             <div className="empty">No runs matched the current filters.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Created</th>
-                    <th>Status</th>
-                    <th>Source</th>
-                    <th>Dataset</th>
-                    <th>File</th>
-                    <th>Rows</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {runs.map((run) => (
-                    <tr key={run.run_id}>
-                      <td>
-                        <Link className="inlineLink" href={`/runs/${run.run_id}`}>
-                          {run.created_at}
-                        </Link>
-                      </td>
-                      <td>
-                        <span className={`statusPill status-${run.status}`}>{run.status}</span>
-                        {run.awaiting_reports ? (
-                          <div>
-                            <Link className="inlineLink" href={`/runs/${run.run_id}`}>
-                              saved, not yet in reports
-                            </Link>
-                          </div>
-                        ) : null}
-                        {run.taken_back ? <div>Taken back</div> : null}
-                      </td>
-                      <td>{run.source_name}</td>
-                      <td>{run.dataset_name}</td>
-                      <td>{run.file_name}</td>
-                      <td>{run.row_count}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Recent runs"
+              rows={runs}
+              rowKey="run_id"
+              columns={[
+                {
+                  key: "created_at",
+                  header: "Created",
+                  cell: (run) => (
+                    <Link className="inlineLink" href={`/runs/${run.run_id}`}>
+                      {run.created_at}
+                    </Link>
+                  )
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  cell: (run) => (
+                    <>
+                      <span className={`statusPill status-${run.status}`}>{run.status}</span>
+                      {run.awaiting_reports ? (
+                        <div>
+                          <Link className="inlineLink" href={`/runs/${run.run_id}`}>
+                            saved, not yet in reports
+                          </Link>
+                        </div>
+                      ) : null}
+                      {run.taken_back ? <div>Taken back</div> : null}
+                    </>
+                  )
+                },
+                { key: "source_name", header: "Source" },
+                { key: "dataset_name", header: "Dataset" },
+                { key: "file_name", header: "File", primary: true },
+                { key: "row_count", header: "Rows", align: "end" },
+              ]}
+            />
           )}
         </article>
       </section>

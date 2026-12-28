@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
 import { ControlNav } from "@/components/control-nav";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { ServiceTokenPanel } from "@/components/service-token-panel";
 import {
   getAuthAuditEvents,
@@ -278,36 +279,32 @@ export default async function ControlPage(props) {
           {authAuditEvents.length === 0 ? (
             <div className="empty">No auth events recorded yet.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>Event</th>
-                    <th>Actor</th>
-                    <th>Subject</th>
-                    <th>Remote</th>
-                    <th>Detail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {authAuditEvents.map((event) => (
-                    <tr key={event.event_id}>
-                      <td>{event.occurred_at}</td>
-                      <td>
-                        <span className={`statusPill ${event.success ? "status-landed" : "status-rejected"}`}>
-                          {event.event_type}
-                        </span>
-                      </td>
-                      <td>{event.actor_username || "system"}</td>
-                      <td>{event.subject_username || event.subject_user_id || "n/a"}</td>
-                      <td>{event.remote_addr || "n/a"}</td>
-                      <td>{event.detail || "n/a"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Recent auth events"
+              rows={authAuditEvents}
+              rowKey="event_id"
+              columns={[
+                { key: "occurred_at", header: "When" },
+                {
+                  key: "event_type",
+                  header: "Event",
+                  primary: true,
+                  cell: (event) => (
+                    <span className={`statusPill ${event.success ? "status-landed" : "status-rejected"}`}>
+                      {event.event_type}
+                    </span>
+                  )
+                },
+                { key: "actor", header: "Actor", cell: (event) => event.actor_username || "system" },
+                {
+                  key: "subject",
+                  header: "Subject",
+                  cell: (event) => event.subject_username || event.subject_user_id || "n/a"
+                },
+                { key: "remote_addr", header: "Remote", cell: (event) => event.remote_addr || "n/a" },
+                { key: "detail", header: "Detail", cell: (event) => event.detail || "n/a" },
+              ]}
+            />
           )}
         </article>
 
@@ -321,26 +318,17 @@ export default async function ControlPage(props) {
           {publicationAuditSummary.length === 0 ? (
             <p className="muted">No audit records yet.</p>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Publication</th>
-                    <th>Last run</th>
-                    <th>Published at</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {publicationAuditSummary.map((record) => (
-                    <tr key={record.publication_key}>
-                      <td>{record.publication_key}</td>
-                      <td>{record.run_id || "n/a"}</td>
-                      <td>{record.published_at || "n/a"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Publication audit"
+              foldable
+              rows={publicationAuditSummary}
+              rowKey="publication_key"
+              columns={[
+                { key: "publication_key", header: "Publication", primary: true },
+                { key: "run_id", header: "Last run", cell: (record) => record.run_id || "n/a" },
+                { key: "published_at", header: "Published at", cell: (record) => record.published_at || "n/a" },
+              ]}
+            />
           )}
         </article>
 
@@ -360,34 +348,31 @@ export default async function ControlPage(props) {
           {terminalCommands.length === 0 ? (
             <div className="empty">No terminal commands registered.</div>
           ) : (
-            <div className="tableWrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Command</th>
-                    <th>Description</th>
-                    <th>Kind</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {terminalCommands.map((cmd) => (
-                    <tr key={cmd.name}>
-                      <td>
-                        <code style={{ fontFamily: "monospace", fontSize: "0.85rem" }}>
-                          {cmd.usage}
-                        </code>
-                      </td>
-                      <td>{cmd.description}</td>
-                      <td>
-                        <span className={`statusPill ${cmd.mutating ? "status-pending" : "status-landed"}`}>
-                          {cmd.mutating ? "mutating" : "read-only"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label="Terminal command library"
+              rows={terminalCommands}
+              rowKey="name"
+              columns={[
+                {
+                  key: "usage",
+                  header: "Command",
+                  primary: true,
+                  cell: (cmd) => (
+                    <code style={{ fontFamily: "monospace", fontSize: "0.85rem" }}>{cmd.usage}</code>
+                  )
+                },
+                { key: "description", header: "Description" },
+                {
+                  key: "kind",
+                  header: "Kind",
+                  cell: (cmd) => (
+                    <span className={`statusPill ${cmd.mutating ? "status-pending" : "status-landed"}`}>
+                      {cmd.mutating ? "mutating" : "read-only"}
+                    </span>
+                  )
+                },
+              ]}
+            />
           )}
         </article>
       </section>

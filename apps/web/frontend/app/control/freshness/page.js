@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
 import { ControlNav } from "@/components/control-nav";
+import { ResponsiveTable } from "@/components/responsive-table";
 import { getCurrentUser, getRuns } from "@/lib/backend";
 
 const BUILTIN_DATASETS = [
@@ -21,7 +22,7 @@ function stalenessLabel(lastRunAt) {
   const then = new Date(lastRunAt);
   const diffDays = (now - then) / (1000 * 60 * 60 * 24);
   if (diffDays < 2)  return { label: "Fresh", color: "var(--ok)", indicator: "green" };
-  if (diffDays < 7)  return { label: `${Math.floor(diffDays)}d ago`, color: "var(--warning)", indicator: "yellow" };
+  if (diffDays < 7)  return { label: `${Math.floor(diffDays)}d ago`, color: "var(--warn)", indicator: "yellow" };
   return { label: `${Math.floor(diffDays)}d ago — stale`, color: "var(--error)", indicator: "red" };
 }
 
@@ -90,78 +91,88 @@ export default async function FreshnessPage() {
               <h2>Ingestion freshness</h2>
             </div>
           </div>
-          <div className="tableWrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Status</th>
-                  <th>Dataset</th>
-                  <th>Last run</th>
-                  <th>Run status</th>
-                  <th>Source</th>
-                  <th>Next action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {BUILTIN_DATASETS.map(({ dataset, label, uploadPath }) => {
-                  const last = lastRunByDataset[dataset];
-                  const { label: staleLabel, color, indicator } = stalenessLabel(last?.created_at);
-                  const nextAction = nextActionFor(last, uploadPath);
+          <ResponsiveTable
+            label="Ingestion freshness"
+            rows={BUILTIN_DATASETS}
+            rowKey="dataset"
+            columns={[
+              {
+                key: "status",
+                header: "Status",
+                cell: ({ dataset }) => {
+                  const { label: staleLabel, color } = stalenessLabel(lastRunByDataset[dataset]?.created_at);
                   return (
-                    <tr key={dataset}>
-                      <td>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            width: "10px",
-                            height: "10px",
-                            borderRadius: "50%",
-                            background: color,
-                          }}
-                          title={staleLabel}
-                        />
-                      </td>
-                      <td>{label}</td>
-                      <td>
-                        {last ? (
-                          <Link className="inlineLink" href={`/runs/${last.run_id}`}>
-                            {last.created_at}
-                          </Link>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        {last ? (
-                          <span
-                            className={`statusPill ${
-                              last.status === "landed" || last.status === "promoted"
-                                ? "status-landed"
-                                : last.status === "rejected"
-                                ? "status-rejected"
-                                : "status-pending"
-                            }`}
-                          >
-                            {last.status}
-                          </span>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        <span className="muted">{last?.source_name || "—"}</span>
-                      </td>
-                      <td>
-                        <Link className="inlineLink" href={nextAction.href}>
-                          {nextAction.label}
-                        </Link>
-                      </td>
-                    </tr>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        width: "10px",
+                        height: "10px",
+                        borderRadius: "50%",
+                        background: color,
+                      }}
+                      title={staleLabel}
+                    />
                   );
-                })}
-              </tbody>
-            </table>
-          </div>
+                }
+              },
+              { key: "label", header: "Dataset", primary: true },
+              {
+                key: "last_run",
+                header: "Last run",
+                cell: ({ dataset }) => {
+                  const last = lastRunByDataset[dataset];
+                  return last ? (
+                    <Link className="inlineLink" href={`/runs/${last.run_id}`}>
+                      {last.created_at}
+                    </Link>
+                  ) : (
+                    <span className="muted">—</span>
+                  );
+                }
+              },
+              {
+                key: "run_status",
+                header: "Run status",
+                cell: ({ dataset }) => {
+                  const last = lastRunByDataset[dataset];
+                  return last ? (
+                    <span
+                      className={`statusPill ${
+                        last.status === "landed" || last.status === "promoted"
+                          ? "status-landed"
+                          : last.status === "rejected"
+                          ? "status-rejected"
+                          : "status-pending"
+                      }`}
+                    >
+                      {last.status}
+                    </span>
+                  ) : (
+                    <span className="muted">—</span>
+                  );
+                }
+              },
+              {
+                key: "source",
+                header: "Source",
+                cell: ({ dataset }) => (
+                  <span className="muted">{lastRunByDataset[dataset]?.source_name || "—"}</span>
+                )
+              },
+              {
+                key: "next_action",
+                header: "Next action",
+                cell: ({ dataset, uploadPath }) => {
+                  const nextAction = nextActionFor(lastRunByDataset[dataset], uploadPath);
+                  return (
+                    <Link className="inlineLink" href={nextAction.href}>
+                      {nextAction.label}
+                    </Link>
+                  );
+                }
+              },
+            ]}
+          />
         </article>
       </section>
     </AppShell>

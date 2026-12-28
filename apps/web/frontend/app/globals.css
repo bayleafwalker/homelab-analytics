@@ -268,7 +268,7 @@ textarea,
   font-size: 1.7rem;
 }
 
-.tableWrap {
+.tableRegion {
   overflow-x: auto;
 }
 
@@ -1734,4 +1734,8 @@ th {
 
 .sectionHeader {
   flex-wrap: wrap;
+}
+
+.kvGrid dd {
+  overflow-wrap: anywhere;
 }

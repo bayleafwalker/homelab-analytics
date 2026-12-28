@@ -38,8 +38,8 @@ const STUBS = {
   },
 };
 
-function loadPage() {
-  const filename = path.join(FRONTEND, "app/utilities/battery-plan/page.js");
+function compile(rel) {
+  const filename = path.join(FRONTEND, rel);
   const { code } = esbuild.transformSync(fs.readFileSync(filename, "utf8"), {
     loader: "jsx",
     format: "cjs",
@@ -58,10 +58,12 @@ function loadPage() {
   } finally {
     Module._load = load;
   }
-  return mod.exports.default;
+  return mod.exports;
 }
 
-const Page = loadPage();
+STUBS["@/components/table-fold"] = compile("components/table-fold.js");
+STUBS["@/components/responsive-table"] = compile("components/responsive-table.js");
+const Page = compile("app/utilities/battery-plan/page.js").default;
 
 function value(key, role, numeric, extra = {}) {
   return {
@@ -109,7 +111,7 @@ function month(overrides = {}) {
 async function render(row, { values = [], sourceChecks = [], assessmentsStopped = null } = {}) {
   outcome = { rows: row ? [row] : [], values, sourceChecks, assessmentsStopped, decision: {}, publicationKeys: [] };
   const html = renderToStaticMarkup(await Page({ searchParams: {} }));
-  return html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return html.replace(/<!-- -->|<wbr\/>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
 test("a qualified month states its estimate and labels freshness as at assessment", async () => {

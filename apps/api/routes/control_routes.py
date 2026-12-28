@@ -109,13 +109,11 @@ def register_control_routes(
             publication_key=publication_key,
         )
         if summary:
-            seen: set[str] = set()
-            latest: list[Any] = []
-            for record in records:
-                if record.publication_key not in seen:
-                    seen.add(record.publication_key)
-                    latest.append(record)
-            records = latest
+            # The records come oldest first; the last run of each is wanted.
+            latest: dict[str, Any] = {}
+            for record in reversed(records):
+                latest.setdefault(record.publication_key, record)
+            records = list(latest.values())
         return {"publication_audit": to_jsonable(records)}
 
     @app.get("/control/operational-summary")

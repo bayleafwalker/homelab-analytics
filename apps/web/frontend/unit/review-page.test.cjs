@@ -51,7 +51,9 @@ const { default: ReviewPage } = compile("app/review/page.js", {
     OwnAccountSection: () => null,
     ownAccountError: () => "",
   },
-  "@/components/responsive-table": compile("components/responsive-table.js", {}),
+  "@/components/responsive-table": compile("components/responsive-table.js", {
+    "@/components/table-fold": compile("components/table-fold.js", {}),
+  }),
   "@/lib/backend": {
     getOwnAccounts: rows({ questions: [], answers: [] }),
     getCurrentUser: rows({}),

@@ -515,7 +515,7 @@
   display: none;
 }
 
-.almanac .months + p {
+.almanac .monthsRegion + p {
   margin-top: 12px;
   font-size: 0.86rem;
 }
@@ -594,20 +594,6 @@
   text-decoration: line-through;
 }
 
-.almanac .chg .n {
-  padding-left: 12px;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.almanac .chg tbody th {
-  color: inherit;
-  font-size: inherit;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
 @media (max-width: 860px) {
   .almanacColumns {
     grid-template-columns: minmax(0, 1fr);
@@ -659,8 +645,7 @@
   }
 
   /* Into the panel's padding, so that each month is wide enough to press. */
-  .almanac .months {
-    width: calc(100% + 16px);
+  .almanac .monthsRegion {
     margin-inline: -8px;
   }
 

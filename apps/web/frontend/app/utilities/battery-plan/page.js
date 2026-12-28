@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { ResponsiveTable } from "@/components/responsive-table";
 import {
   getBatteryPlanOutcome,
   getCurrentUser,
@@ -88,39 +89,39 @@ function formatValue(value, withheld) {
   return `${shown}${value.unit ? ` ${value.unit}` : ""}`;
 }
 
-function ValuesTable({ values, withheld = false }) {
+function ValuesTable({ label, values, withheld = false }) {
   if (values.length === 0) {
     return <div className="empty">No values in this group.</div>;
   }
   return (
-    <div className="tableWrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Value</th>
-            <th>Amount</th>
-            <th>Status</th>
-            <th>Source</th>
-            <th>Note</th>
-          </tr>
-        </thead>
-        <tbody>
-          {values.map((value) => (
-            <tr key={value.value_key}>
-              <td>{value.value_label}</td>
-              <td>{formatValue(value, withheld)}</td>
-              <td>
-                <span className="pill" data-tone={STATUS_TONES[value.value_status] || "neutral"}>
-                  {value.value_status}
-                </span>
-              </td>
-              <td className="muted">{value.source_reference || "—"}</td>
-              <td className="muted">{value.note || ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable
+      label={label}
+      rows={values}
+      rowKey="value_key"
+      columns={[
+        { key: "value_label", header: "Value", primary: true },
+        { key: "amount", header: "Amount", align: "end", cell: (value) => formatValue(value, withheld) },
+        {
+          key: "status",
+          header: "Status",
+          cell: (value) => (
+            <span className="pill" data-tone={STATUS_TONES[value.value_status] || "neutral"}>
+              {value.value_status}
+            </span>
+          )
+        },
+        {
+          key: "source",
+          header: "Source",
+          cell: (value) => <span className="muted">{value.source_reference || "—"}</span>
+        },
+        {
+          key: "note",
+          header: "Note",
+          cell: (value) => <span className="muted">{value.note || ""}</span>
+        },
+      ]}
+    />
   );
 }
 
@@ -290,6 +291,7 @@ export default async function BatteryPlanPage(props) {
                     <h2>{section.title}</h2>
                   </div>
                   <ValuesTable
+                    label={section.title}
                     values={values.filter((value) => value.value_role === section.role)}
                     withheld={insufficient && section.role === "estimate"}
                   />

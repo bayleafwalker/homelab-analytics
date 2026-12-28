@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
 import { ControlNav } from "@/components/control-nav";
+import { ResponsiveTable } from "@/components/responsive-table";
 import {
   getCurrentUser,
   getPackCatalog,
@@ -146,73 +147,91 @@ function PackCard({ pack }) {
         </div>
       ) : null}
 
-      <div className="tableWrap">
-        <table className={styles.versionTable}>
-          <thead>
-            <tr>
-              <th>Version</th>
-              <th>Compatibility</th>
-              <th>Publications</th>
-              <th>Registry source</th>
-              <th>Preview</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pack.versions.map((row) => {
-              const action = versionAction(pack, row);
-              return (
-                <tr key={row.version} data-relation={row.relation}>
-                  <td>
-                    <strong>{row.version}</strong>
-                    <div className="muted">{row.relation}</div>
-                  </td>
-                  <td>
-                    <CompatibilityPill status={row.compatibility_status} />
-                    {row.issues.length > 0 ? (
-                      <ul className={styles.diagnostics}>
-                        {row.issues.map((issue) => (
-                          <li key={issue}>{issue}</li>
-                        ))}
-                      </ul>
-                    ) : null}
-                    {row.warnings.length > 0 ? (
-                      <ul className={styles.diagnostics} data-severity="warning">
-                        {row.warnings.map((warning) => (
-                          <li key={warning}>{warning}</li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </td>
-                  <td>
-                    {row.publications.length === 0 ? (
-                      <span className="muted">none</span>
-                    ) : (
-                      row.publications.map((publication) => (
-                        <div key={publication.publication_key}>
-                          <code>{publication.publication_key}</code>{" "}
-                          <span className="muted">@{publication.schema_version}</span>
-                        </div>
-                      ))
-                    )}
-                  </td>
-                  <td>
-                    {row.source_name}
-                    <div className="muted">
-                      <code>{row.extension_registry_revision_id}</code>
+      <div className={styles.versionTable}>
+        <ResponsiveTable
+          label={pack.display_name}
+          rows={pack.versions}
+          rowKey="version"
+        rowProps={(row) => ({ "data-relation": row.relation })}
+          columns={[
+            {
+              key: "version",
+              header: "Version",
+              primary: true,
+              cell: (row) => (
+                <>
+                  <strong>{row.version}</strong>
+                  <div className="muted">{row.relation}</div>
+                </>
+              )
+            },
+            {
+              key: "compatibility",
+              header: "Compatibility",
+              cell: (row) => (
+                <>
+                  <CompatibilityPill status={row.compatibility_status} />
+                  {row.issues.length > 0 ? (
+                    <ul className={styles.diagnostics}>
+                      {row.issues.map((issue) => (
+                        <li key={issue}>{issue}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {row.warnings.length > 0 ? (
+                    <ul className={styles.diagnostics} data-severity="warning">
+                      {row.warnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
+              )
+            },
+            {
+              key: "publications",
+              header: "Publications",
+              cell: (row) =>
+                row.publications.length === 0 ? (
+                  <span className="muted">none</span>
+                ) : (
+                  row.publications.map((publication) => (
+                    <div key={publication.publication_key}>
+                      <code>{publication.publication_key}</code>{" "}
+                      <span className="muted">@{publication.schema_version}</span>
                     </div>
-                  </td>
-                  <td>
-                    {action ? (
-                      <Link className="ghostButton" href={packPlanHref(pack.pack_key, action, row.version)}>
-                        Preview {PACK_ACTION_LABELS[action].toLowerCase()}
-                      </Link>
-                    ) : null}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  ))
+                )
+            },
+            {
+              key: "source",
+              header: "Registry source",
+              cell: (row) => (
+                <>
+                  {row.source_name}
+                  <div className="muted">
+                    <code>{row.extension_registry_revision_id}</code>
+                  </div>
+                </>
+              )
+            },
+            {
+              key: "preview",
+              header: "Preview",
+              hideLabel: true,
+              cell: (row) => {
+                const action = versionAction(pack, row);
+                return action ? (
+                  <Link className="ghostButton" href={packPlanHref(pack.pack_key, action, row.version)}>
+                    Preview {PACK_ACTION_LABELS[action].toLowerCase()}
+                  </Link>
+                ) : (
+                  ""
+                );
+              }
+            },
+          ]}
+        />
       </div>
 
       {stateActions(pack).length > 0 ? (
@@ -279,36 +298,47 @@ function PlanPreview({ plan, version }) {
         {plan.publication_changes.length === 0 ? (
           <div className="muted">No publication contracts change.</div>
         ) : (
-          <div className="tableWrap">
-            <table className={styles.versionTable}>
-              <thead>
-                <tr>
-                  <th>Publication</th>
-                  <th>Change</th>
-                  <th>Schema</th>
-                  <th>Required by</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plan.publication_changes.map((change) => (
-                  <tr key={change.publication_key} data-breaking={change.breaking}>
-                    <td>
-                      <code>{change.publication_key}</code>
-                    </td>
-                    <td>
+          <div className={styles.versionTable}>
+            <ResponsiveTable
+              label="Publications this change touches"
+              rows={plan.publication_changes}
+              rowKey="publication_key"
+            rowProps={(change) => ({ "data-breaking": change.breaking })}
+              columns={[
+                {
+                  key: "publication_key",
+                  header: "Publication",
+                  primary: true,
+                  cell: (change) => <code>{change.publication_key}</code>
+                },
+                {
+                  key: "change",
+                  header: "Change",
+                  cell: (change) => (
+                    <>
                       <span className="pill" data-tone={CHANGE_TONES[change.change] || "neutral"}>
                         {change.change.replace("_", " ")}
                       </span>
                       {change.breaking ? <div className="muted">breaking</div> : null}
-                    </td>
-                    <td>
+                    </>
+                  )
+                },
+                {
+                  key: "schema",
+                  header: "Schema",
+                  cell: (change) => (
+                    <>
                       {change.from_schema_version || "—"} → {change.to_schema_version || "—"}
-                    </td>
-                    <td>{change.dependents.length ? change.dependents.join(", ") : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </>
+                  )
+                },
+                {
+                  key: "dependents",
+                  header: "Required by",
+                  cell: (change) => (change.dependents.length ? change.dependents.join(", ") : "—")
+                },
+              ]}
+            />
           </div>
         )}
         <div className="muted">
@@ -367,32 +397,37 @@ function HistoryTable({ events }) {
     return <div className="muted">No lifecycle changes have been made or refused yet.</div>;
   }
   return (
-    <div className="tableWrap">
-      <table className={styles.versionTable}>
-        <thead>
-          <tr>
-            <th>When</th>
-            <th>Pack</th>
-            <th>Change</th>
-            <th>Outcome</th>
-            <th>Actor</th>
-            <th>Reason</th>
-          </tr>
-        </thead>
-        <tbody>
-          {events.map((event) => (
-            <tr key={event.event_id} data-outcome={event.outcome}>
-              <td>{formatTime(event.occurred_at)}</td>
-              <td>
-                <code>{event.pack_key}</code>
-              </td>
-              <td>
+    <div className={styles.versionTable}>
+      <ResponsiveTable
+        label="History"
+        rows={events}
+        rowKey="event_id"
+      rowProps={(event) => ({ "data-outcome": event.outcome })}
+        columns={[
+          { key: "occurred_at", header: "When", cell: (event) => formatTime(event.occurred_at) },
+          {
+            key: "pack_key",
+            header: "Pack",
+            primary: true,
+            cell: (event) => <code>{event.pack_key}</code>
+          },
+          {
+            key: "action",
+            header: "Change",
+            cell: (event) => (
+              <>
                 {PACK_ACTION_LABELS[event.action] || event.action}
                 <div className="muted">
                   {event.from_version || "—"} → {event.to_version || "—"}
                 </div>
-              </td>
-              <td>
+              </>
+            )
+          },
+          {
+            key: "outcome",
+            header: "Outcome",
+            cell: (event) => (
+              <>
                 <span className="pill" data-tone={event.outcome === "applied" ? "ok" : "warn"}>
                   {event.outcome}
                 </span>
@@ -403,16 +438,22 @@ function HistoryTable({ events }) {
                     ))}
                   </ul>
                 ) : null}
-              </td>
-              <td>
+              </>
+            )
+          },
+          {
+            key: "actor",
+            header: "Actor",
+            cell: (event) => (
+              <>
                 {event.actor}
                 {event.actor_role ? <div className="muted">{event.actor_role}</div> : null}
-              </td>
-              <td>{event.reason}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </>
+            )
+          },
+          { key: "reason", header: "Reason", cell: (event) => event.reason },
+        ]}
+      />
     </div>
   );
 }

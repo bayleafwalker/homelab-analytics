@@ -1,6 +1,6 @@
 const STATE_COPY = {
   good: { label: "Good", color: "var(--ok)" },
-  warning: { label: "Warning", color: "var(--warning)" },
+  warning: { label: "Warning", color: "var(--warn)" },
   needs_action: { label: "Needs action", color: "var(--error)" },
 };
 

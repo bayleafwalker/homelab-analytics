@@ -206,7 +206,7 @@ export default async function BudgetsPage(props) {
               )}
             </div>
             <div className="field" style={{ alignSelf: "flex-end" }}>
-              <button type="submit" className="btn">Apply</button>
+              <button type="submit" className="primaryButton inlineButton">Apply</button>
             </div>
           </form>
         </article>

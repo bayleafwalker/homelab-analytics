@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ResponsiveTable } from "@/components/responsive-table";
 
 function fmt(val, currency) {
   if (val == null) return "—";
@@ -160,69 +161,80 @@ export function IncomeScenarioPanel() {
               </div>
 
               {cashflow && cashflow.cashflow_rows && cashflow.cashflow_rows.length > 0 && (
-                <div className="tableWrap" style={{ marginTop: "1rem" }}>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Period</th>
-                        <th>Month</th>
-                        <th>Baseline income</th>
-                        <th>Scenario income</th>
-                        <th>Expenses</th>
-                        <th>Baseline net</th>
-                        <th>Scenario net</th>
-                        <th>Net delta</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {cashflow.cashflow_rows.map((row) => {
-                        const netDelta = Number(row.net_delta);
-                        return (
-                          <tr key={row.period}>
-                            <td>{row.period}</td>
-                            <td>{row.projected_month}</td>
-                            <td>{fmt(row.baseline_income)}</td>
-                            <td>{fmt(row.scenario_income)}</td>
-                            <td>{fmt(row.baseline_expense)}</td>
-                            <td>{fmt(row.baseline_net)}</td>
-                            <td className={Number(row.scenario_net) < 0 ? "status-failed" : ""}>
-                              {fmt(row.scenario_net)}
-                            </td>
-                            <td className={netDelta < 0 ? "status-failed" : netDelta > 0 ? "status-completed" : ""}>
-                              {netDelta >= 0 ? "+" : ""}{fmt(row.net_delta)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                <div style={{ marginTop: "1rem" }}>
+                  <ResponsiveTable
+                    label="Income change what-if"
+                    rows={cashflow.cashflow_rows}
+                    rowKey="period"
+                    columns={[
+                      { key: "period", header: "Period" },
+                      { key: "projected_month", header: "Month", primary: true },
+                      {
+                        key: "baseline_income",
+                        header: "Baseline income",
+                        align: "end",
+                        cell: (row) => fmt(row.baseline_income)
+                      },
+                      {
+                        key: "scenario_income",
+                        header: "Scenario income",
+                        align: "end",
+                        cell: (row) => fmt(row.scenario_income)
+                      },
+                      {
+                        key: "baseline_expense",
+                        header: "Expenses",
+                        align: "end",
+                        cell: (row) => fmt(row.baseline_expense)
+                      },
+                      {
+                        key: "baseline_net",
+                        header: "Baseline net",
+                        align: "end",
+                        cell: (row) => fmt(row.baseline_net)
+                      },
+                      {
+                        key: "scenario_net",
+                        header: "Scenario net",
+                        align: "end",
+                        cell: (row) => (
+                          <span className={Number(row.scenario_net) < 0 ? "status-failed" : ""}>{fmt(row.scenario_net)}</span>
+                        )
+                      },
+                      {
+                        key: "net_delta",
+                        header: "Net delta",
+                        align: "end",
+                        cell: (row) => {
+                          const netDelta = Number(row.net_delta);
+                          return (
+                            <span className={netDelta < 0 ? "status-failed" : netDelta > 0 ? "status-completed" : ""}>
+                              {netDelta >= 0 ? "+" : ""}
+                              {fmt(row.net_delta)}
+                            </span>
+                          );
+                        }
+                      },
+                    ]}
+                  />
                 </div>
               )}
 
               {cashflow && cashflow.assumptions && cashflow.assumptions.length > 0 && (
                 <details style={{ marginTop: "0.75rem" }}>
                   <summary style={{ cursor: "pointer", color: "var(--text-2)" }}>Assumptions</summary>
-                  <div className="tableWrap" style={{ marginTop: "0.5rem" }}>
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Parameter</th>
-                          <th>Baseline</th>
-                          <th>Override</th>
-                          <th>Unit</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cashflow.assumptions.map((a, i) => (
-                          <tr key={i}>
-                            <td>{a.assumption_key}</td>
-                            <td>{fmt(a.baseline_value)}</td>
-                            <td>{fmt(a.override_value)}</td>
-                            <td>{a.unit || "—"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div style={{ marginTop: "0.5rem" }}>
+                    <ResponsiveTable
+                      label="Assumptions"
+                      rows={cashflow.assumptions}
+                      rowKey={(a, i) => i}
+                      columns={[
+                        { key: "assumption_key", header: "Parameter", primary: true },
+                        { key: "baseline", header: "Baseline", align: "end", cell: (a) => fmt(a.baseline_value) },
+                        { key: "override", header: "Override", align: "end", cell: (a) => fmt(a.override_value) },
+                        { key: "unit", header: "Unit", cell: (a) => a.unit || "—" },
+                      ]}
+                    />
                   </div>
                 </details>
               )}
