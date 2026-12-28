@@ -393,6 +393,13 @@ def test_rows_are_only_proposed_if_the_ones_left_over_are_certain() -> None:
     assert {key for pair in doubt.suggested for key in pair} == {"p1", "p2", "e1", "e2"}
 
 
+def test_two_like_rows_are_not_interchangeable() -> None:
+    """One of them can be a purchase that only the next plain file shows."""
+    result = pairing([row("p", 4, payee="CAFE OY")], [row("e1", 4), row("e2", 4)])
+    [doubt] = result.doubts
+    assert doubt.suggested is None
+
+
 def test_a_row_without_the_partner_it_must_have_gets_a_free_choice() -> None:
     """Paid in cash and written down by hand: the bank never saw one of them."""
     result = pairing([row("p1", 14), row("p2", 15)], [row("e", 16)])

@@ -217,7 +217,15 @@ def step(name: str, arguments: list[str], state: dict[str, Any]) -> None:
         waiting = upload("Current", PLAIN, expected=409)
         same(state["figures"], figures(), "a file that waits for an answer")
         _, shown = call("GET", f"/runs/{waiting}/overlap")
-        answers = [{"row": q["row"]["key"], "same_as": q["suggested"]} for q in shown["questions"]]
+        # The bank has the cafe twice on that day: nothing is suggested then, and a
+        # person says that it is one of them.
+        answers = [
+            {
+                "row": q["row"]["key"],
+                "same_as": q["suggested"] if q["certain"] else q["candidates"][0]["key"],
+            }
+            for q in shown["questions"]
+        ]
         assert answers, shown
         status, answer = call(
             "POST", f"/runs/{waiting}/overlap", json.dumps({"answers": answers}).encode()
