@@ -198,8 +198,8 @@ export function OverlapQuestions({ runId, state, questions, near, requestId, chi
   }, []);
   useEffect(() => {
     const some = every || Object.keys(chosen).length || Object.keys(apart).length;
-    if (waits && some) keepDraft(runId, questions, { chosen, every, apart });
-  }, [waits, runId, questions, chosen, every, apart]);
+    if (waits && some) keepDraft(runId, questions, near, { chosen, every, apart });
+  }, [waits, runId, questions, near, chosen, every, apart]);
   const choose = (key, value) => setChosen((now) => ({ ...now, [key]: value }));
   const asked = sortQuestions(questions);
   // What is shown one by one now; an answer that covers several rows hides them.

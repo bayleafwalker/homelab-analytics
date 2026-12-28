@@ -20,15 +20,33 @@ function table(questions) {
   return together.map(({ row }) => `${row.key}=${likely[row.key]}`).sort().join("|");
 }
 
-export function keepDraft(runId, questions, { chosen, every, apart }) {
+/** What was asked about a row: a choice is only true for the same question. */
+const offered = ({ candidates }) => candidates.map((candidate) => candidate.key).sort().join("|");
+
+/** Keep what is on the page now; answers hidden by one for all of them are not. */
+export function keepDraft(runId, questions, near, { chosen, every, apart }) {
+  const { together, single } = sortQuestions(questions);
+  const open = every === EVERY.each ? [...together, ...single] : single;
+  const rows = open
+    .filter(({ row }) => chosen[row.key])
+    .map((question) => [question.row.key, { value: chosen[question.row.key], of: offered(question) }]);
+  const pairs = near.filter(({ row }) => apart[row.key]).map(({ row, partner }) => [row.key, partner.key]);
   try {
-    storage()?.setItem(PREFIX + runId, JSON.stringify({ chosen, every, apart, table: table(questions) }));
+    storage()?.setItem(
+      PREFIX + runId,
+      JSON.stringify({
+        chosen: Object.fromEntries(rows),
+        every,
+        table: table(questions),
+        apart: Object.fromEntries(pairs)
+      })
+    );
   } catch {
     // Full or blocked: nothing is kept.
   }
 }
 
-/** The kept choices that the questions of today still offer, or null. */
+/** The kept choices whose question is still exactly the same, or null. */
 export function readDraft(runId, questions, near) {
   let kept;
   try {
@@ -38,14 +56,16 @@ export function readDraft(runId, questions, near) {
   }
   if (!kept) return null;
   const chosen = {};
-  for (const { row, candidates } of questions) {
-    const value = kept.chosen?.[row.key];
-    if (value === NEW || candidates.some((candidate) => candidate.key === value)) chosen[row.key] = value;
+  for (const question of questions) {
+    const { row, candidates } = question;
+    const { value, of } = kept.chosen?.[row.key] || {};
+    const possible = value === NEW || candidates.some((candidate) => candidate.key === value);
+    if (possible && of === offered(question)) chosen[row.key] = value;
   }
   const known = [EVERY.likely, EVERY.apart, EVERY.each].includes(kept.every);
   const every = known && kept.table === table(questions) ? kept.every : null;
   const apart = {};
-  for (const { row } of near) if (kept.apart?.[row.key] === true) apart[row.key] = true;
+  for (const { row, partner } of near) if (kept.apart?.[row.key] === partner.key) apart[row.key] = true;
   return Object.keys(chosen).length || every || Object.keys(apart).length ? { chosen, every, apart } : null;
 }
 
