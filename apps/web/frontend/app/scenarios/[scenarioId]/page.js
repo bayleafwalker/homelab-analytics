@@ -84,7 +84,7 @@ export default async function ScenarioDetailPage(props) {
               </div>
             </div>
             <ResponsiveTable
-              label="Baseline vs scenario"
+              label="Repayments, baseline vs scenario"
               rows={comparison.variance_rows}
               foldable
               rowKey="period"
@@ -221,7 +221,7 @@ export default async function ScenarioDetailPage(props) {
               </div>
             </div>
             <ResponsiveTable
-              label="Baseline vs scenario"
+              label="Summary, baseline vs scenario"
               rows={summaryRows}
               rowKey={(row, i) => i}
               columns={[

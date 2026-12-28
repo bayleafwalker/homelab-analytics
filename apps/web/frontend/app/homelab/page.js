@@ -346,7 +346,7 @@ export default async function HomelabPage(props) {
           )}
           {pendingProposals.length > 0 && (
             <ResponsiveTable
-              label="Outbound Actions"
+              label="Actions waiting for approval"
               rows={pendingProposals}
               rowKey="action_id"
               columns={[

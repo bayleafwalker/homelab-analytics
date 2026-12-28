@@ -2,6 +2,7 @@ import { AppShell } from "@/components/app-shell";
 import { LoanWhatIfPanel } from "@/components/loan-whatif-panel";
 import { ResponsiveTable } from "@/components/responsive-table";
 import { getCurrentUser, getLoanOverview, getLoanVariance } from "@/lib/backend";
+import { varianceByLoan } from "@/lib/loan-variance";
 
 function formatAmount(val, currency) {
   if (val == null) return "—";
@@ -149,18 +150,27 @@ export default async function LoansPage(props) {
         </article>
 
         {/* Variance table */}
-        <article className="panel section">
-          {variance.length === 0 ? (
+        {variance.length === 0 ? (
+          <article className="panel section">
             <p className="muted">No repayment variance data available.</p>
-          ) : (
+          </article>
+        ) : null}
+        {varianceByLoan(variance, new Date().toISOString().slice(0, 7)).map((loan) => (
+          <article className="panel section stack" key={loan.loanId}>
+            <div className="sectionHeader">
+              <div>
+                <div className="eyebrow">Repayment variance</div>
+                <h2>{loan.name}</h2>
+              </div>
+            </div>
+            <p className="muted">The latest month first, then the months to come.</p>
             <ResponsiveTable
-              label="Repayment variance"
+              label={`Repayment variance: ${loan.name}`}
               foldable
-              rows={variance}
-              rowKey={(row, i) => i}
+              rows={loan.rows}
+              rowKey="repayment_month"
               columns={[
-                { key: "loan_name", header: "Loan", primary: true },
-                { key: "repayment_month", header: "Month" },
+                { key: "repayment_month", header: "Month", primary: true },
                 {
                   key: "projected",
                   header: "Projected",
@@ -200,8 +210,8 @@ export default async function LoansPage(props) {
                 },
               ]}
             />
-          )}
-        </article>
+          </article>
+        ))}
       </section>
     </AppShell>
   );

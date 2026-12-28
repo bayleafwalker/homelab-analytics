@@ -288,8 +288,17 @@
   white-space: nowrap;
 }
 
-.rtableFold:has(> details:not([open])) tbody tr:nth-child(n + 13) {
-  display: none;
+/* On paper there is nothing to press, so every row is printed. */
+@media screen {
+  .rtableFold:has(> details:not([open])) tbody tr:nth-child(n + 13) {
+    display: none;
+  }
+}
+
+@media print {
+  .rtableFold > details {
+    display: none;
+  }
 }
 
 .rtable th + th,

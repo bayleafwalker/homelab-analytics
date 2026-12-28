@@ -133,7 +133,7 @@ function ComparisonPanel({ snapshot, title }) {
               </div>
             </div>
             <ResponsiveTable
-              label="Baseline vs scenario"
+              label={`${title}: repayments, baseline vs scenario`}
               rows={comparison.variance_rows}
               foldable
               rowKey="period"
@@ -193,7 +193,7 @@ function ComparisonPanel({ snapshot, title }) {
               </div>
             </div>
             <ResponsiveTable
-              label="12-month outlook"
+              label={`${title}: 12-month outlook`}
               rows={cashflow.cashflow_rows}
               rowKey="period"
               showCaption
@@ -270,7 +270,7 @@ function ComparisonPanel({ snapshot, title }) {
               </div>
             </div>
             <ResponsiveTable
-              label="Baseline vs scenario"
+              label={`${title}: summary, baseline vs scenario`}
               rows={summaryRows}
               rowKey={(row, i) => i}
               columns={[
@@ -326,7 +326,7 @@ function ComparisonPanel({ snapshot, title }) {
               </div>
             </div>
             <ResponsiveTable
-              label="Assumptions"
+              label={`${title}: assumptions`}
               rows={assumptions}
               rowKey={(a, i) => i}
               columns={[

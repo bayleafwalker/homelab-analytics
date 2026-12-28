@@ -119,7 +119,11 @@ const table = (count, props, row = {}) =>
 test("a long foldable schedule shows twelve rows and folds the rest without script", () => {
   const html = table(25, { foldable: true });
   assert.match(html, /^<div class="rtableFold">.*<details><summary[^>]*>Show all 25 rows<\/summary><\/details><\/div>$/);
-  assert.match(read("app/primitives.css"), /\.rtableFold:has\(> details:not\(\[open\]\)\) tbody tr:nth-child\(n \+ 13\)/);
+  // Only on a screen: a printed table has every row.
+  assert.match(
+    read("app/primitives.css"),
+    /@media screen \{\s*\.rtableFold:has\(> details:not\(\[open\]\)\) tbody tr:nth-child\(n \+ 13\) \{\s*display: none;\s*\}\s*\}/,
+  );
   assert.doesNotMatch(table(24, { foldable: true }), /<details/);
   assert.doesNotMatch(table(25), /<details/);
 });
@@ -143,4 +147,23 @@ test("a long identifier gets places to break and keeps its text", () => {
 test("a row header column is a th with the row scope", () => {
   const html = table(1, { columns: [{ key: "id", header: "Id", rowHeader: true }] });
   assert.match(html, /<th scope="row"[^>]*><span class="rtableValue">0<\/span><\/th>/);
+});
+
+test("each loan has its latest repayment month first and the months to come after them", () => {
+  const { varianceByLoan } = component("../lib/loan-variance.js");
+  const row = (loan_id, repayment_month) => ({ loan_id, loan_name: `Loan ${loan_id}`, repayment_month });
+  const months = ["2026-11", "2026-12", "2027-01", "2027-02"];
+  const loans = varianceByLoan([...months.map((m) => row("a", m)), ...months.map((m) => row("b", m))], "2026-12");
+  assert.deepEqual(
+    loans.map((loan) => [loan.name, loan.rows.map((one) => one.repayment_month)]),
+    ["Loan a", "Loan b"].map((name) => [name, ["2026-12", "2026-11", "2027-01", "2027-02"]]),
+  );
+});
+
+test("no page gives two tables one name", () => {
+  for (const page of sources("app").filter((rel) => rel.endsWith("page.js"))) {
+    const labels = [...code(page).matchAll(/<ResponsiveTable\s+label="([^"]+)"/g)].map((m) => m[1]);
+    const twice = labels.filter((label, n) => labels.indexOf(label) !== n);
+    assert.deepEqual(twice, [], page);
+  }
 });
